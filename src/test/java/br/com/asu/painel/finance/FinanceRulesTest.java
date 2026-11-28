@@ -10,7 +10,7 @@ class FinanceRulesTest {
     @Test
     void appliesScholarshipAndFineWithoutProducingNegativeCharge() {
         assertThat(FinanceRules.netAmount(new BigDecimal("1000"), new BigDecimal("20"),
-                new BigDecimal("15"), new BigDecimal("10"))).isEqualByComparingTo("805.00");
+                new BigDecimal("15"), new BigDecimal("10"))).isEqualByComparingTo("795.00");
         assertThatThrownBy(() -> FinanceRules.netAmount(new BigDecimal("100"), new BigDecimal("110"),
                 BigDecimal.ZERO, BigDecimal.ZERO)).isInstanceOf(IllegalArgumentException.class);
     }

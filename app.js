@@ -12,6 +12,7 @@ let currentUnit = Number(localStorage.getItem("asu-unit") || 1);
 
 const navGroups = {
   "Rede e pessoas": [["inicio","Visão geral"],["unidades","Unidades"],["pessoas","Pessoas"]],
+  "Plataforma completa": [["funcoes","Central das 264 funções"]],
   "Matrículas": [["alunos","Ficha dos alunos"],["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
   "Acadêmico": [["anos","Anos letivos"],["turmas","Turmas e vagas"],["disciplinas","Disciplinas"],["diario","Diário de classe"],["resultados","Resultados"]],
   "Operações": [["acervo","Obras"],["exemplares","Exemplares"],["emprestimos","Empréstimos"],["materiais","Materiais"],["almoxarifado","Almoxarifado"]],
@@ -57,6 +58,54 @@ async function dashboard() {
     .map(([label,value,route])=>`<article class="metric"><span>${label}</span><strong>${value}</strong><a href="#${route}">Consultar</a></article>`).join("");
   const rows=data.units.map(unit=>`<tr><td>${esc(unit.name)}</td><td>${unit.students}</td><td>${unit.classes}</td><td>${unit.active_enrollments}</td><td>${unit.subjects_without_teacher}</td></tr>`).join("");
   return pageTitle("Visão geral")+`${previewMode?'<p class="notice preview-notice"><strong>Modo de visualização:</strong> os dados são demonstrativos e reiniciam ao atualizar a página.</p>':""}<section class="overview">${cards}</section><section class="dashboard-block"><h2>Resumo por unidade</h2>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section>`;
+}
+
+const featureFieldSets = {
+  "Estrutura acadêmica": [["descricao","Descrição"],["disciplina","Disciplina"],["professor","Professor"],["periodo","Período"]],
+  "Docência e aulas": [["descricao","Descrição"],["conteudo","Conteúdo"],["dataAula","Data da aula","date"],["material","Material ou link"]],
+  "Avaliações e aprendizagem": [["descricao","Descrição"],["tipoAvaliacao","Tipo de avaliação"],["peso","Peso","number"],["dataAplicacao","Data de aplicação","date"]],
+  "Notas, frequência e resultados": [["descricao","Descrição"],["etapa","Etapa avaliativa"],["criterio","Critério ou fórmula"],["resultado","Resultado"]],
+  "Documentos e secretaria": [["tipoDocumento","Tipo de documento"],["solicitante","Solicitante"],["finalidade","Finalidade"],["assinatura","Assinatura necessária"]],
+  "Contratos, bolsas e preços": [["contrato","Contrato ou serviço"],["beneficiario","Beneficiário"],["percentual","Percentual","number"],["competencia","Competência"]],
+  "Financeiro e pagamentos": [["documento","Documento financeiro"],["pagador","Pagador/fornecedor"],["competencia","Competência"],["formaPagamento","Forma de pagamento"]],
+  "Fiscal, contabilidade e orçamento": [["conta","Conta contábil"],["centroCusto","Centro de custo"],["competencia","Competência"],["documento","Documento fiscal"]],
+  "Captação e processo seletivo": [["candidato","Candidato"],["origem","Origem"],["processo","Processo seletivo"],["contato","Contato"]],
+  "Comunicação e calendário": [["destinatarios","Destinatários"],["canal","Canal"],["mensagem","Mensagem"],["dataEvento","Data do evento","datetime-local"]],
+  "Ocorrências e atendimento": [["tipo","Tipo"],["classificacao","Classificação"],["relato","Relato"],["providencia","Providência"]],
+  "Pessoas, cargos e RH": [["cargo","Cargo/função"],["setor","Setor"],["regime","Regime"],["formacao","Formação"]],
+  "Biblioteca e acervo": [["obra","Obra/item"],["autor","Autor"],["tombo","Tombo"],["detalhes","Detalhes"]],
+  "Estoque, patrimônio e compras": [["item","Item ou bem"],["codigo","Código/patrimônio"],["quantidade","Quantidade","number"],["fornecedor","Fornecedor"]],
+  "Transporte e alimentação": [["fornecedor","Fornecedor"],["rotaCardapio","Rota/cardápio"],["beneficiarios","Beneficiários"],["vigencia","Vigência"]],
+  "Acesso físico à escola": [["movimento","Entrada/saída"],["horario","Horário","datetime-local"],["responsavel","Responsável"],["observacao","Observação"]],
+  "Indicadores e relatórios": [["periodo","Período"],["filtros","Filtros"],["agrupamento","Agrupamento"],["formato","Formato"]],
+  "Permissões e administração": [["usuario","Usuário"],["perfil","Perfil"],["escopo","Escopo"],["restricao","Restrição"]],
+  "Portais e integrações": [["integracao","Integração"],["conta","Conta"],["escopo","Escopo"],["configuracao","Configuração"]],
+  "Automação e IA": [["agente","Agente"],["processo","Processo"],["gatilho","Gatilho"],["instrucoes","Instruções"]]
+};
+
+async function featuresPage() {
+  const features=await request("/api/v1/features");
+  const params=new URLSearchParams(location.hash.split("?")[1]||"");
+  const area=params.get("area")||""; const query=(params.get("q")||"").toLowerCase();
+  const areas=[...new Set(features.map(item=>item.area))];
+  const filtered=features.filter(item=>(!area||item.area===area)&&(!query||`${item.code} ${item.name}`.toLowerCase().includes(query)));
+  const rows=filtered.map(item=>`<tr><td><strong>${esc(item.code)}</strong></td><td>${esc(item.area)}</td><td>${esc(item.name)}</td><td>${esc(item.capability)}</td><td><a href="#operacao?code=${item.code}">Abrir função</a></td></tr>`).join("");
+  return pageTitle("Central das 264 funções")+`<section class="dashboard-block"><p>Catálogo executável organizado por contexto de negócio. Cada função mantém registros próprios da unidade e histórico de alterações.</p><form class="panel filter-panel" id="feature-filter-form"><label>Área<select name="area"><option value="">Todas as áreas</option>${areas.map(item=>`<option ${item===area?"selected":""}>${esc(item)}</option>`).join("")}</select></label>${input("q","Buscar por código ou nome","search",false,value(params.get("q")||""))}<button>Filtrar</button></form><p><strong>${filtered.length}</strong> funções encontradas.</p>${table(["Código","Área","Função","Capacidade","Operação"],rows)}</section>`;
+}
+
+function operationDynamicFields(feature) {
+  const fields=featureFieldSets[feature.area]||[["descricao","Descrição"],["referencia","Referência"],["responsavel","Responsável"],["observacao","Observação"]];
+  return fields.map(([name,label,type="text"])=>input(`field_${name}`,label,type,false,type==="number"?'step="0.01"':"")).join("");
+}
+
+async function featureOperationPage() {
+  const code=new URLSearchParams(location.hash.split("?")[1]||"").get("code")||"";
+  if(!code)return pageTitle("Função ASU")+'<p class="notice">Selecione uma função no catálogo.</p>';
+  const [feature,records,people,classes,enrollments]=await Promise.all([
+    request(`/api/v1/features/${encodeURIComponent(code)}`),request(`/api/v1/units/${currentUnit}/features/${encodeURIComponent(code)}/records`),request(`/api/v1/units/${currentUnit}/people`),request(`/api/v1/units/${currentUnit}/academic/classes`),request(`/api/v1/units/${currentUnit}/enrollments`)
+  ]);
+  const rows=records.map(item=>`<tr><td>${item.id}</td><td>${esc(item.title)}</td><td><span class="status">${esc(item.status)}</span></td><td>${esc(item.priority)}</td><td>${Number(item.amount||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</td><td>${esc(item.dueOn||"—")}</td><td>${new Date(item.updatedAt).toLocaleString("pt-BR")}</td><td class="row-actions">${item.status!=="CONCLUIDO"&&item.status!=="CANCELADO"?`<button type="button" class="link-button" data-operation-transition="${item.id}" data-status="${item.status==="ABERTO"?"EM_ANALISE":"CONCLUIDO"}">${item.status==="ABERTO"?"Iniciar análise":"Concluir"}</button><button type="button" class="link-button danger" data-operation-transition="${item.id}" data-status="CANCELADO">Cancelar</button>`:"Encerrado"}</td></tr>`).join("");
+  return pageTitle(`${feature.code} — ${feature.name}`)+`<div class="actions"><a class="button-secondary" href="#funcoes">Voltar ao catálogo</a><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/features/${feature.code}/report.csv">Exportar CSV</a></div><section class="dashboard-block"><p><strong>Área:</strong> ${esc(feature.area)} · <strong>Contexto:</strong> ${esc(feature.boundedContext)} · <strong>Stakeholders:</strong> ${feature.stakeholders.map(esc).join(", ")}</p><form class="stacked-form" id="feature-operation-form" data-code="${feature.code}"><fieldset><legend>Identificação e vínculos</legend><div class="form-grid">${input("title","Título do registro")}<label>Prioridade<select name="priority"><option>NORMAL</option><option>BAIXA</option><option>ALTA</option><option>URGENTE</option></select></label><label>Pessoa<select name="person">${options(people)}</select></label><label>Turma<select name="schoolClass">${options(classes)}</select></label><label>Matrícula<select name="enrollment">${options(enrollments.map(item=>({...item,name:`${item.studentName} — ${item.yearName}/${item.className}`})))}</select></label>${input("amount","Valor (quando aplicável)","number",false,'min="0" step="0.01" value="0"')}${input("dueOn","Prazo","date",false)}</div></fieldset><fieldset><legend>Dados da função</legend><div class="form-grid">${operationDynamicFields(feature)}</div></fieldset><button>Salvar registro</button></form></section><section class="dashboard-block"><h2>Registros da função</h2>${table(["ID","Título","Situação","Prioridade","Valor","Prazo","Atualização","Ações"],rows)}</section>`;
 }
 
 async function unitsPage() {
@@ -318,6 +367,8 @@ async function bind(route) {
   const documentForm=$("#document-form"); if(documentForm)documentForm.onsubmit=async event=>{event.preventDefault();try{const raw=new FormData(documentForm);const student=Number(documentForm.dataset.student);const multipart=new FormData();multipart.append("data",new Blob([JSON.stringify({documentType:raw.get("documentType"),displayName:raw.get("displayName"),status:raw.get("status"),returnedOn:null,notes:raw.get("notes")||"",enrollment:null})],{type:"application/json"}));multipart.append("file",raw.get("file"));await request(`/api/v1/units/${currentUnit}/students/${student}/documents`,{method:"POST",body:multipart});toast("Documento salvo.");await render();}catch(error){toast(error.message);}};
   const uniformForm=$("#uniform-form"); if(uniformForm)uniformForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformForm));await request(`/api/v1/units/${currentUnit}/students/${Number(raw.student)}/uniforms`,{method:"POST",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity),enrollment:null,notes:raw.notes||""})});toast("Solicitação de uniforme registrada.");await render();}catch(error){toast(error.message);}};
   const settingsForm=$("#enrollment-settings-form"); if(settingsForm)settingsForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(settingsForm));await request(`/api/v1/units/${currentUnit}/enrollment-settings/${settingsForm.dataset.year}`,{method:"PUT",body:JSON.stringify({portalEnabled:raw.portalEnabled==="on",reenrollmentEnabled:raw.reenrollmentEnabled==="on",financialStageRequired:raw.financialStageRequired==="on",documentsRequiredBeforeApproval:raw.documentsRequiredBeforeApproval==="on",instructions:raw.instructions||"",terms:raw.terms||""})});toast("Configurações salvas.");await render();}catch(error){toast(error.message);}};
+  const featureFilter=$("#feature-filter-form"); if(featureFilter)featureFilter.onsubmit=event=>{event.preventDefault();const form=new FormData(featureFilter);location.hash=`funcoes?area=${encodeURIComponent(form.get("area")||"")}&q=${encodeURIComponent(form.get("q")||"")}`;};
+  const featureOperationForm=$("#feature-operation-form"); if(featureOperationForm)featureOperationForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(featureOperationForm));const data={};Object.entries(raw).filter(([key])=>key.startsWith("field_")).forEach(([key,val])=>data[key.slice(6)]=val);await request(`/api/v1/units/${currentUnit}/features/${featureOperationForm.dataset.code}/records`,{method:"POST",body:JSON.stringify({title:raw.title,priority:raw.priority,person:raw.person?Number(raw.person):null,enrollment:raw.enrollment?Number(raw.enrollment):null,schoolClass:raw.schoolClass?Number(raw.schoolClass):null,amount:Number(raw.amount||0),dueOn:raw.dueOn||null,data})});toast("Registro operacional salvo.");await render();}catch(error){toast(error.message);}};
   submitJson("#phase-form",`/api/v1/units/${currentUnit}/enrollment-settings/${$("#phase-form")?.dataset.year}/phases`,value=>({...value,position:Number(value.position),required:value.required==="on",active:value.active==="true"}));
   submitJson("#required-document-form",`/api/v1/units/${currentUnit}/required-documents`,value=>({...value,required:value.required==="on",active:value.active==="true"}));
   const operationForm=async(form,path,payload)=>{if(!form)return;form.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(form));await request(path(raw),{method:"POST",body:JSON.stringify(payload(raw))});toast("Operação concluída.");await render();}catch(error){toast(error.message);}};};
@@ -343,11 +394,12 @@ async function bind(route) {
   document.querySelectorAll("[data-enrollment-status]").forEach(button=>button.onclick=async()=>{if(!confirm("Confirmar alteração da situação da matrícula?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.enrollmentStatus}/status`,{method:"PATCH",body:JSON.stringify({status:button.dataset.status})});toast("Situação alterada.");await render();}catch(error){toast(error.message);}});
   document.querySelectorAll("[data-undo-reenrollment]").forEach(button=>button.onclick=async()=>{if(!confirm("Desfazer esta rematrícula preservando o histórico?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.undoReenrollment}/undo-reenrollment`,{method:"POST",body:"{}"});toast("Rematrícula desfeita.");await render();}catch(error){toast(error.message);}});
   document.querySelectorAll("[data-delete-phase]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir esta fase?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollment-settings/${$("#phase-form").dataset.year}/phases/${button.dataset.deletePhase}`,{method:"DELETE"});toast("Fase excluída.");await render();}catch(error){toast(error.message);}});
+  document.querySelectorAll("[data-operation-transition]").forEach(button=>button.onclick=async()=>{try{await request(`/api/v1/units/${currentUnit}/feature-records/${button.dataset.operationTransition}/transition`,{method:"POST",body:JSON.stringify({status:button.dataset.status,description:"Atualização realizada pelo painel",details:{}})});toast("Situação atualizada.");await render();}catch(error){toast(error.message);}});
 }
 
 async function render() {
   const route=(location.hash.slice(1)||"inicio").split("?")[0]; renderNav(route);
-  const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,diario:diaryPage,resultados:resultsPage,acervo:booksPage,exemplares:copiesPage,emprestimos:loansPage,materiais:materialsPage,almoxarifado:stockPage,conexao:connectionPage};
+  const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,funcoes:featuresPage,operacao:featureOperationPage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,diario:diaryPage,resultados:resultsPage,acervo:booksPage,exemplares:copiesPage,emprestimos:loansPage,materiais:materialsPage,almoxarifado:stockPage,conexao:connectionPage};
   try {
     if(route!=="conexao"){await loadUnits();}
     $("#app").innerHTML=await (renderers[route]||dashboard)(); await bind(route);
