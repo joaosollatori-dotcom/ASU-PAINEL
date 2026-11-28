@@ -155,6 +155,7 @@ button:hover { background: var(--blue); }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 14px 0; }
 .inline { display: inline-block; margin-right: 12px; }
 .notice { padding: 12px 15px; border-radius: 12px; background: #fff0ee; color: #8b2c21; }
+.preview-notice { background: #eaf3ff; color: var(--navy); border: 1px solid #c8dff9; }
 .success { background: #e9f6ef; color: #205b3f; }
 
 table {

@@ -5,6 +5,8 @@ const esc = (value = "") => String(value ?? "").replace(/[&<>"']/g, char => ({"&
 const githubPages = location.hostname.endsWith("github.io");
 const configuredApi = document.querySelector('meta[name="asu-api-url"]')?.content || "";
 let apiBase = (configuredApi || localStorage.getItem("asu-api-url") || (githubPages ? "" : location.origin)).replace(/\/$/, "");
+const previewMode = githubPages && !apiBase;
+const previewApi = previewMode ? window.createPreviewApi() : null;
 let units = [];
 let currentUnit = Number(localStorage.getItem("asu-unit") || 1);
 
@@ -16,6 +18,7 @@ const navGroups = {
 };
 
 async function request(path, options = {}) {
+  if (previewApi) return previewApi.request(path, options);
   if (!apiBase) throw new Error("Configure a URL do servidor Java para usar o painel.");
   const response = await fetch(apiBase + path, {
     ...options,
@@ -26,7 +29,7 @@ async function request(path, options = {}) {
   return body;
 }
 
-const pageTitle = text => `<div class="page-heading"><div><span class="eyebrow">${esc(units.find(unit => unit.id === currentUnit)?.name || "Rede ASU")}</span><h1>${esc(text)}</h1></div><span class="mode-badge">Dados do servidor</span></div>`;
+const pageTitle = text => `<div class="page-heading"><div><span class="eyebrow">${esc(units.find(unit => unit.id === currentUnit)?.name || "Rede ASU")}</span><h1>${esc(text)}</h1></div><span class="mode-badge">${previewMode ? "Visualização gratuita" : "Dados do servidor"}</span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}>${esc(item.name)}</option>`).join("")}`;
 const table = (headers, rows) => `<div class="table-wrap"><table><thead><tr>${headers.map(header=>`<th>${esc(header)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${headers.length}" class="empty-state">Nenhum registro encontrado.</td></tr>`}</tbody></table></div>`;
 const input = (name,label,type="text",required=true,extra="") => `<label>${esc(label)}<input name="${name}" type="${type}" ${required?"required":""} ${extra}></label>`;
@@ -48,7 +51,7 @@ async function dashboard() {
   const cards = [["Alunos cadastrados",data.totals.students,"pessoas"],["Turmas",data.totals.classes,"turmas"],["Matrículas ativas",data.totals.activeEnrollments,"matriculas"],["Disciplinas sem professor",data.totals.subjectsWithoutTeacher,"disciplinas"]]
     .map(([label,value,route])=>`<article class="metric"><span>${label}</span><strong>${value}</strong><a href="#${route}">Consultar</a></article>`).join("");
   const rows=data.units.map(unit=>`<tr><td>${esc(unit.name)}</td><td>${unit.students}</td><td>${unit.classes}</td><td>${unit.active_enrollments}</td><td>${unit.subjects_without_teacher}</td></tr>`).join("");
-  return pageTitle("Visão geral")+`<section class="overview">${cards}</section><section class="dashboard-block"><h2>Resumo por unidade</h2>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section>`;
+  return pageTitle("Visão geral")+`${previewMode?'<p class="notice preview-notice"><strong>Modo de visualização:</strong> os dados são demonstrativos e reiniciam ao atualizar a página.</p>':""}<section class="overview">${cards}</section><section class="dashboard-block"><h2>Resumo por unidade</h2>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section>`;
 }
 
 async function unitsPage() {
@@ -137,7 +140,7 @@ async function stockPage() {
 }
 
 function connectionPage() {
-  return pageTitle("Conexão do servidor")+`<section class="dashboard-block"><p>Este painel usa exclusivamente a API Java e o banco Supabase. Informe a URL pública do servidor Java.</p><form class="panel" id="connection-form">${input("url","URL da API","url",true,`value="${esc(apiBase)}" placeholder="https://api.exemplo.com"`)}<button>Salvar e conectar</button></form></section>`;
+  return pageTitle("Conexão do servidor")+`<section class="dashboard-block">${previewMode?'<p class="notice preview-notice">Você está visualizando gratuitamente pelo GitHub Pages. Esta conexão só será necessária quando o servidor Java for colocado em operação.</p>':""}<p>Para operar com dados persistentes do Supabase, informe a URL pública do servidor Java.</p><form class="panel" id="connection-form">${input("url","URL da API","url",true,`value="${esc(apiBase)}" placeholder="https://api.exemplo.com"`)}<button>Salvar e conectar</button></form></section>`;
 }
 
 async function bind(route) {
