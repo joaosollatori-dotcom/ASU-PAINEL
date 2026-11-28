@@ -15,24 +15,41 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-  <div class="layout">
-    <aside class="sidebar">
-      <a class="brand" href="#inicio"><span class="brand-mark">ASU</span><strong>Painel ASU</strong></a>
-      <nav id="main-nav" aria-label="Menu principal"></nav>
-    </aside>
-    <div class="workspace">
-      <header class="topbar">
-        <div>
-          <span class="eyebrow">Rede de ensino</span>
-          <strong class="current-school" id="current-school">ASU - Mutuns</strong>
-        </div>
-        <div class="school-switch">
-          <label for="unit-picker">Unidade</label>
-          <select id="unit-picker" aria-label="Selecionar unidade"></select>
-        </div>
-      </header>
-      <main id="app" tabindex="-1"></main>
+  <div class="desktop-shell">
+    <header class="application-titlebar">
+      <a class="brand" href="#inicio"><span class="brand-mark">ASU</span><strong>Painel ASU — Sistema Integrado de Gestão Escolar</strong></a>
+      <div class="titlebar-meta"><span>Produção</span><span>Usuário: Administrador</span><time id="system-clock">--:--</time></div>
+    </header>
+    <nav class="application-menu" aria-label="Menu da aplicação">
+      <a href="#inicio">Arquivo</a><a href="#pessoas">Cadastros</a><a href="#anos">Acadêmico</a>
+      <a href="#matriculas">Secretaria</a><a href="#funcoes">Operações</a><a href="#indicadores">Relatórios</a>
+      <a href="#conexao">Administração</a><a href="#inicio">Ajuda</a>
+    </nav>
+    <div class="quick-toolbar" aria-label="Acesso rápido">
+      <a href="#inicio"><span>⌂</span>Início</a><a href="#alunos"><span>＋</span>Novo aluno</a>
+      <a href="#matriculas"><span>▤</span>Matrículas</a><a href="#diario"><span>✎</span>Diário</a>
+      <a href="#indicadores"><span>▥</span>Relatórios</a><a href="#funcoes"><span>☷</span>264 funções</a>
     </div>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="navigation-caption">Navegação do sistema</div>
+        <nav id="main-nav" aria-label="Menu principal"></nav>
+      </aside>
+      <div class="workspace">
+        <header class="topbar">
+          <div><span class="eyebrow">Rede de ensino / Unidade ativa</span><strong class="current-school" id="current-school">ASU - Mutuns</strong></div>
+          <div class="school-switch"><label for="unit-picker">Unidade:</label><select id="unit-picker" aria-label="Selecionar unidade"></select></div>
+        </header>
+        <section class="workspace-window">
+          <div class="window-caption"><span>Área de trabalho</span><div class="window-controls" aria-hidden="true"><i>—</i><i>□</i><i>×</i></div></div>
+          <main id="app" tabindex="-1"></main>
+        </section>
+      </div>
+    </div>
+    <footer class="status-bar">
+      <span class="status-ready">● Sistema operacional</span><span id="status-school">ASU - Mutuns</span>
+      <span>Servidor: asu-hub.onrender.com</span><span class="status-spacer"></span><span>ASU Gestão Escolar v3.0</span>
+    </footer>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
