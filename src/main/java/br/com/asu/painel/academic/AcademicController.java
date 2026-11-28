@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -34,4 +35,8 @@ public class AcademicController {
     AcademicService.Subject createSubject(@PathVariable int unitId, @Valid @RequestBody AcademicService.SubjectInput input) {
         return service.createSubject(unitId, input);
     }
+    @PutMapping("/years/{id}") AcademicService.AcademicYear updateYear(@PathVariable int unitId, @PathVariable int id, @Valid @RequestBody AcademicService.AcademicYearInput input) { return service.updateYear(unitId, id, input); }
+    @PutMapping("/classes/{id}") AcademicService.SchoolClass updateClass(@PathVariable int unitId, @PathVariable int id, @Valid @RequestBody AcademicService.ClassInput input) { return service.updateClass(unitId, id, input); }
+    @PutMapping("/subjects/{id}") AcademicService.Subject updateSubject(@PathVariable int unitId, @PathVariable int id, @Valid @RequestBody AcademicService.SubjectInput input) { return service.updateSubject(unitId, id, input); }
+
 }

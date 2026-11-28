@@ -91,7 +91,7 @@ public class LibraryService {
         Copy copy = copies(unit).stream().filter(item -> item.id() == input.copy()).findFirst()
                 .orElseThrow(() -> new NotFoundException("Exemplar não encontrado."));
         if (!copy.available()) throw new BusinessException("Exemplar já está emprestado.");
-        boolean student = jdbc.sql("SELECT EXISTS(SELECT 1 FROM people WHERE id=:id AND unit=:unit AND category='Aluno')")
+        boolean student = jdbc.sql("SELECT EXISTS(SELECT 1 FROM people WHERE id=:id AND unit=:unit AND (category='Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=people.id AND pr.role='Aluno')))")
                 .param("id", input.student()).param("unit", unit).query(Boolean.class).single();
         if (!student) throw new BusinessException("Aluno inválido para esta unidade.");
         int id = jdbc.sql("INSERT INTO book_loans(unit,copy,student,due_on) VALUES (:unit,:copy,:student,:due) RETURNING id")

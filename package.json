@@ -1,0 +1,13 @@
+{
+  "name": "asu-painel-checks",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.cjs",
+    "test:browser": "node --test tests/flows.cjs",
+    "test:database": "node --test tests/database.cjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.14",
+    "playwright": "1.62.1"
+  }
+}

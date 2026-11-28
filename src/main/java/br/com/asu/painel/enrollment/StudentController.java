@@ -35,4 +35,9 @@ public class StudentController {
             @PathVariable int studentId, @Valid @RequestBody StudentService.StudentInput input) {
         return service.update(unitId, studentId, input);
     }
+    @PutMapping("/{studentId}/guardians") StudentService.StudentDetail linkGuardian(@PathVariable int unitId,
+            @PathVariable int studentId, @Valid @RequestBody StudentService.ResponsibilityInput input) {
+        return service.linkGuardian(unitId, studentId, input);
+    }
+
 }

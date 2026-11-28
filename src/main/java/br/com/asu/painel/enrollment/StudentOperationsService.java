@@ -24,10 +24,12 @@ public class StudentOperationsService {
 
     private final JdbcClient jdbc;
     private final StudentService students;
+    private final br.com.asu.painel.stock.StockService stock;
 
-    public StudentOperationsService(JdbcClient jdbc, StudentService students) {
+    public StudentOperationsService(JdbcClient jdbc, StudentService students, br.com.asu.painel.stock.StockService stock) {
         this.jdbc = jdbc;
         this.students = students;
+        this.stock = stock;
     }
 
     public record RequiredDocument(int id, int unit, String name, String appliesTo,
@@ -41,14 +43,31 @@ public class StudentOperationsService {
             OffsetDateTime createdAt, OffsetDateTime updatedAt) {}
     public record DocumentInput(@NotBlank String documentType, @NotBlank String displayName,
             @NotBlank String status, LocalDate returnedOn, String notes, Integer enrollment) {}
+    public record Expectation(int requirement, String status, String notes) {}
+    public record ExpectationInput(int requirement, @NotBlank String status, String notes) {}
+    public List<Expectation> expectations(int unit, int student) {
+        students.require(unit, student);
+        return jdbc.sql("SELECT requirement,status,notes FROM student_document_expectations WHERE unit=:unit AND student=:student")
+                .param("unit", unit).param("student", student).query(Expectation.class).list();
+    }
+    @Transactional
+    public List<Expectation> saveExpectation(int unit, int student, ExpectationInput input) {
+        students.require(unit, student);
+        if (requiredDocuments(unit).stream().noneMatch(item -> item.id() == input.requirement() && item.active())) throw new BusinessException("Exigência não encontrada nesta unidade.");
+        if (!List.of("Não entregue", "Dispensado").contains(input.status())) throw new BusinessException("Situação inválida.");
+        if ("Dispensado".equals(input.status()) && clean(input.notes()).isEmpty()) throw new BusinessException("Informe o motivo da dispensa.");
+        jdbc.sql("INSERT INTO student_document_expectations(unit,student,requirement,status,notes) VALUES (:unit,:student,:requirement,:status,:notes) ON CONFLICT (student,requirement) DO UPDATE SET status=excluded.status,notes=excluded.notes,updated_at=now()")
+                .param("unit", unit).param("student", student).param("requirement", input.requirement()).param("status", input.status()).param("notes", clean(input.notes())).update();
+        return expectations(unit, student);
+    }
     public record StoredFile(String fileName, String mimeType, byte[] content) {}
 
     public record UniformRequest(long id, int unit, int student, String studentName, Integer enrollment,
-            String item, String size, int quantity, String status, LocalDate requestedOn,
+            String item, String size, int quantity, String status, Integer stockItem, LocalDate requestedOn,
             LocalDate deliveredOn, LocalDate returnedOn, String conditionOnReturn, String notes,
             OffsetDateTime createdAt, OffsetDateTime updatedAt) {}
     public record UniformInput(@NotBlank String item, @NotBlank String size,
-            @Min(1) @Max(20) int quantity, Integer enrollment, String notes) {}
+            @Min(1) @Max(20) int quantity, Integer enrollment, String notes, Integer stockItem) {}
     public record UniformStatusInput(@NotBlank String status, String conditionOnReturn, String notes) {}
 
     public List<RequiredDocument> requiredDocuments(int unit) {
@@ -127,15 +146,15 @@ public class StudentOperationsService {
 
     @Transactional
     public Document updateDocument(int unit, int student, long documentId, DocumentInput input) {
-        requireDocument(unit, student, documentId);
+        Document current = requireDocument(unit, student, documentId);
         validateDocumentStatus(input.status());
         jdbc.sql("""
                 UPDATE student_documents SET enrollment=:enrollment,document_type=:type,
                   display_name=:displayName,status=:status,returned_on=:returnedOn,notes=:notes,updated_at=now()
                 WHERE id=:id AND unit=:unit AND student=:student
-                """).param("enrollment", input.enrollment()).param("type", input.documentType().trim())
+                """).param("enrollment", input.enrollment() == null ? current.enrollment() : input.enrollment()).param("type", input.documentType().trim())
                 .param("displayName", input.displayName().trim()).param("status", input.status())
-                .param("returnedOn", input.returnedOn()).param("notes", clean(input.notes()))
+                .param("returnedOn", input.returnedOn() == null ? current.returnedOn() : input.returnedOn()).param("notes", input.notes() == null ? current.notes() : clean(input.notes()))
                 .param("id", documentId).param("unit", unit).param("student", student).update();
         return requireDocument(unit, student, documentId);
     }
@@ -144,6 +163,10 @@ public class StudentOperationsService {
     public Document replaceFile(int unit, int student, long documentId, MultipartFile file) {
         requireDocument(unit, student, documentId);
         validateFile(file);
+        jdbc.sql("SELECT id FROM student_documents WHERE id=:id AND unit=:unit AND student=:student FOR UPDATE")
+                .param("id", documentId).param("unit", unit).param("student", student).query(Long.class).single();
+        jdbc.sql("INSERT INTO student_document_versions(document,version,file_name,mime_type,size_bytes,content) SELECT id,version,file_name,mime_type,size_bytes,content FROM student_documents WHERE id=:id")
+                .param("id", documentId).update();
         try {
             jdbc.sql("""
                     UPDATE student_documents SET file_name=:fileName,mime_type=:mimeType,size_bytes=:size,
@@ -168,6 +191,19 @@ public class StudentOperationsService {
                 .query(StoredFile.class).single();
     }
 
+    public record FileVersion(int version, String fileName, int sizeBytes, OffsetDateTime archivedAt) {}
+    public List<FileVersion> versions(int unit, int student, long documentId) {
+        requireDocument(unit, student, documentId);
+        return jdbc.sql("SELECT version,file_name fileName,size_bytes sizeBytes,archived_at archivedAt FROM student_document_versions WHERE document=:id ORDER BY version DESC")
+                .param("id", documentId).query(FileVersion.class).list();
+    }
+    public StoredFile downloadVersion(int unit, int student, long documentId, int version) {
+        requireDocument(unit, student, documentId);
+        return jdbc.sql("SELECT file_name fileName,mime_type mimeType,content FROM student_document_versions WHERE document=:id AND version=:version")
+                .param("id", documentId).param("version", version).query(StoredFile.class).optional()
+                .orElseThrow(() -> new NotFoundException("Versão não encontrada."));
+    }
+
     private Document requireDocument(int unit, int student, long id) {
         return jdbc.sql("""
                 SELECT id,unit,student,enrollment,document_type documentType,display_name displayName,
@@ -181,7 +217,7 @@ public class StudentOperationsService {
 
     public List<UniformRequest> uniforms(int unit, Integer student) {
         String select = """
-                SELECT u.id,u.unit,u.student,p.name studentName,u.enrollment,u.item,u.size,u.quantity,u.status,
+                SELECT u.id,u.unit,u.student,p.name studentName,u.enrollment,u.item,u.size,u.quantity,u.status,u.stock_item stockItem,
                   u.requested_on requestedOn,u.delivered_on deliveredOn,u.returned_on returnedOn,
                   u.condition_on_return conditionOnReturn,u.notes,u.created_at createdAt,u.updated_at updatedAt
                 FROM uniform_requests u JOIN people p ON p.id=u.student WHERE u.unit=:unit
@@ -196,19 +232,29 @@ public class StudentOperationsService {
     @Transactional
     public UniformRequest requestUniform(int unit, int student, UniformInput input) {
         students.require(unit, student);
+        if (input.stockItem() != null && stock.items(unit).stream().noneMatch(item -> item.id() == input.stockItem())) throw new BusinessException("Material não encontrado nesta unidade.");
         long id = jdbc.sql("""
-                INSERT INTO uniform_requests(unit,student,enrollment,item,size,quantity,notes)
-                VALUES (:unit,:student,:enrollment,:item,:size,:quantity,:notes) RETURNING id
+                INSERT INTO uniform_requests(unit,student,enrollment,item,size,quantity,notes,stock_item)
+                VALUES (:unit,:student,:enrollment,:item,:size,:quantity,:notes,:stockItem) RETURNING id
                 """).param("unit", unit).param("student", student).param("enrollment", input.enrollment())
                 .param("item", input.item().trim()).param("size", input.size().trim())
-                .param("quantity", input.quantity()).param("notes", clean(input.notes()))
+                .param("quantity", input.quantity()).param("notes", clean(input.notes())).param("stockItem", input.stockItem())
                 .query(Long.class).single();
         return requireUniform(unit, id);
     }
 
     @Transactional
     public UniformRequest updateUniformStatus(int unit, long id, UniformStatusInput input) {
+        jdbc.sql("SELECT id FROM uniform_requests WHERE unit=:unit AND id=:id FOR UPDATE").param("unit", unit).param("id", id).query(Long.class).optional().orElseThrow(() -> new NotFoundException("Solicitação não encontrada."));
         UniformRequest current = requireUniform(unit, id);
+        if ("Entregue".equals(input.status()) && !List.of("Solicitado","Separado").contains(current.status())) throw new BusinessException("Entrega já registrada ou solicitação indisponível.");
+        if ("Devolvido".equals(input.status()) && !"Entregue".equals(current.status())) throw new BusinessException("Somente uniforme entregue pode ser devolvido.");
+        if (current.stockItem() != null && List.of("Entregue","Devolvido").contains(input.status())) {
+            boolean delivery = "Entregue".equals(input.status());
+            var movement = stock.move(unit, new br.com.asu.painel.stock.StockService.MovementInput(current.stockItem(), delivery ? "Saída" : "Entrada", java.math.BigDecimal.valueOf(current.quantity()), "Uniforme: solicitação " + id, delivery ? "Distribuição" : "Movimento", delivery ? "Pessoa" : "", delivery ? current.student() : null, ""));
+            jdbc.sql(delivery ? "UPDATE uniform_requests SET delivered_movement=:movement WHERE unit=:unit AND id=:id" : "UPDATE uniform_requests SET returned_movement=:movement WHERE unit=:unit AND id=:id")
+                .param("movement", movement.id()).param("unit", unit).param("id", id).update();
+        }
         if (!UNIFORM_STATUSES.contains(input.status())) throw new BusinessException("Situação de uniforme inválida.");
         LocalDate delivered = "Entregue".equals(input.status()) ? LocalDate.now() : current.deliveredOn();
         LocalDate returned = "Devolvido".equals(input.status()) ? LocalDate.now() : current.returnedOn();
@@ -224,7 +270,7 @@ public class StudentOperationsService {
 
     private UniformRequest requireUniform(int unit, long id) {
         return jdbc.sql("""
-                SELECT u.id,u.unit,u.student,p.name studentName,u.enrollment,u.item,u.size,u.quantity,u.status,
+                SELECT u.id,u.unit,u.student,p.name studentName,u.enrollment,u.item,u.size,u.quantity,u.status,u.stock_item stockItem,
                   u.requested_on requestedOn,u.delivered_on deliveredOn,u.returned_on returnedOn,
                   u.condition_on_return conditionOnReturn,u.notes,u.created_at createdAt,u.updated_at updatedAt
                 FROM uniform_requests u JOIN people p ON p.id=u.student WHERE u.unit=:unit AND u.id=:id

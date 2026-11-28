@@ -36,6 +36,9 @@ public class StudentOperationsController {
         return service.updateRequiredDocument(unitId, id, input);
     }
 
+    @GetMapping("/students/{studentId}/document-expectations") List<StudentOperationsService.Expectation> expectations(@PathVariable int unitId, @PathVariable int studentId) { return service.expectations(unitId, studentId); }
+    @PutMapping("/students/{studentId}/document-expectations") List<StudentOperationsService.Expectation> expectation(@PathVariable int unitId, @PathVariable int studentId, @Valid @RequestBody StudentOperationsService.ExpectationInput input) { return service.saveExpectation(unitId, studentId, input); }
+
     @GetMapping("/students/{studentId}/documents") List<StudentOperationsService.Document> documents(
             @PathVariable int unitId, @PathVariable int studentId) { return service.documents(unitId, studentId); }
     @PostMapping(value = "/students/{studentId}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -60,6 +63,17 @@ public class StudentOperationsController {
                 .filename(file.fileName(), StandardCharsets.UTF_8).build());
         headers.setContentType(MediaType.parseMediaType(file.mimeType()));
         return ResponseEntity.ok().headers(headers).body(file.content());
+    }
+
+    @GetMapping("/students/{studentId}/documents/{documentId}/versions")
+    List<StudentOperationsService.FileVersion> versions(@PathVariable int unitId, @PathVariable int studentId, @PathVariable long documentId) {
+        return service.versions(unitId, studentId, documentId);
+    }
+    @GetMapping("/students/{studentId}/documents/{documentId}/versions/{version}/download")
+    ResponseEntity<byte[]> downloadVersion(@PathVariable int unitId, @PathVariable int studentId, @PathVariable long documentId, @PathVariable int version) {
+        var file = service.downloadVersion(unitId, studentId, documentId, version);
+        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(file.fileName(), StandardCharsets.UTF_8).build().toString())
+                .contentType(MediaType.parseMediaType(file.mimeType())).body(file.content());
     }
 
     @GetMapping("/uniforms") List<StudentOperationsService.UniformRequest> uniforms(@PathVariable int unitId,

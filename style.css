@@ -363,3 +363,16 @@ td form.panel { display: inline-block; margin: 0; padding: 0; border: 0; box-sha
   .content-frame { max-width: none; padding: 0; }
   .dashboard-block, .metric, .table-wrap { box-shadow: none; }
 }
+
+/* Operational sections remain plain and sized to their content. */
+details { margin: 1rem 0; }
+summary { cursor: pointer; font-weight: 600; padding: .6rem 0; }
+dialog { max-width: 900px; width: min(900px, 90vw); max-height: 85vh; overflow: auto; padding: 24px; border: 1px solid #94a3b8; border-radius: 8px; }
+dialog form { display: grid; gap: 12px; }
+dialog::backdrop { background: #0005; }
+[hidden] { display: none !important; }
+.field-error { color: #991b1b; }
+[aria-invalid="true"] { border-color: #991b1b; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+
+.workspace-areas { display: flex; gap: 24px; padding: 12px 32px; border-bottom: 1px solid #e2e8f0; }

@@ -29,7 +29,7 @@ public class PeopleService {
                        coalesce(birth,'') birth,coalesce(education,'') education,coalesce(contract,'') contract
                 FROM people
                 WHERE unit=:unit
-                  AND (:category='' OR category=:category)
+                  AND (:category='' OR category=:category OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=people.id AND pr.role=:category))
                   AND (:term='%%' OR lower(name) LIKE :term OR lower(coalesce(email,'')) LIKE :term OR coalesce(phone,'') LIKE :term)
                   AND (:missing='' OR (:missing='email' AND coalesce(email,'')='') OR (:missing='phone' AND coalesce(phone,'')=''))
                 ORDER BY name
@@ -62,15 +62,35 @@ public class PeopleService {
 
     @Transactional
     public Person update(int unit, int id, PersonInput input) {
-        require(unit, id);
+        Person current = require(unit, id);
+        if (!current.category().equals(input.category())) throw new br.com.asu.painel.common.BusinessException("A categoria deste cadastro não pode ser alterada sem revisar seus vínculos.");
         jdbc.sql("""
                 UPDATE people SET category=:category,name=:name,email=:email,phone=:phone,birth=:birth,
                   education=:education,contract=:contract WHERE unit=:unit AND id=:id
                 """).param("unit", unit).param("id", id).param("category", input.category().trim())
                 .param("name", input.name().trim()).param("email", clean(input.email())).param("phone", clean(input.phone()))
                 .param("birth", input.birth() == null ? "" : input.birth().toString())
-                .param("education", clean(input.education())).param("contract", clean(input.contract())).update();
+                .param("education", input.education() == null ? current.education() : clean(input.education())).param("contract", input.contract() == null ? current.contract() : clean(input.contract())).update();
         return require(unit, id);
+    }
+
+    public record RolesInput(java.util.List<String> roles) {}
+    public List<String> roles(int unit, int id) {
+        Person person = require(unit,id);
+        var roles = new java.util.LinkedHashSet<String>();roles.add(person.category());
+        roles.addAll(jdbc.sql("SELECT role FROM person_roles WHERE person=:id ORDER BY role").param("id",id).query(String.class).list());
+        return List.copyOf(roles);
+    }
+    @Transactional
+    public List<String> addRoles(int unit, int id, RolesInput input) {
+        Person person = require(unit,id);
+        if(input.roles()==null)throw new br.com.asu.painel.common.BusinessException("Selecione os papéis.");
+        for(String role:input.roles()){
+            if(!List.of("Aluno","Responsável","Professor","Funcionário","Fornecedor").contains(role))throw new br.com.asu.painel.common.BusinessException("Papel inválido.");
+            if("Aluno".equals(role) && person.birth().isBlank())throw new br.com.asu.painel.common.BusinessException("Complete o nascimento antes de vincular como participante.");
+            jdbc.sql("INSERT INTO person_roles(person,role) VALUES (:id,:role) ON CONFLICT DO NOTHING").param("id",id).param("role",role).update();
+        }
+        return roles(unit,id);
     }
 
     public List<Person> duplicateContacts(int unit) {

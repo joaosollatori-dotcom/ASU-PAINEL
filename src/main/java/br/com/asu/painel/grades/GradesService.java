@@ -27,7 +27,10 @@ public class GradesService {
     public record DiaryInput(@NotNull Integer subject, @Min(1) int period, @NotEmpty List<@Valid MarkInput> marks) {}
 
     public List<Mark> diary(int unit, int classId, int subjectId, int period) {
-        academic.schoolClass(unit, classId);
+        AcademicService.SchoolClass schoolClass = academic.schoolClass(unit, classId);
+        AcademicService.AcademicYear year = academic.year(unit, schoolClass.year());
+        if (!"Notas".equals(schoolClass.evaluationMode())) throw new BusinessException("Esta turma não utiliza notas. Use Encontros e presença.");
+        if (period < 1 || period > year.periods()) throw new BusinessException("Etapa fora do período configurado.");
         boolean validSubject = academic.subjects(unit, classId).stream().anyMatch(item -> item.id() == subjectId);
         if (!validSubject) throw new BusinessException("Disciplina não pertence à turma selecionada.");
         return jdbc.sql("""
@@ -80,6 +83,7 @@ public class GradesService {
 
     public List<Map<String, Object>> results(int unit, int classId) {
         AcademicService.SchoolClass schoolClass = academic.schoolClass(unit, classId);
+        if (!"Notas".equals(schoolClass.evaluationMode())) return List.of();
         AcademicService.AcademicYear year = academic.year(unit, schoolClass.year());
         return jdbc.sql("""
                 SELECT e.id enrollment,p.id student,p.name student_name,s.id subject,s.name subject_name,
@@ -87,13 +91,16 @@ public class GradesService {
                        round((100.0*(sum(m.lessons)-sum(m.absences))/nullif(sum(m.lessons),0))::numeric,2) attendance,
                        count(m.period) registered_periods,
                        CASE WHEN count(m.period)=0 THEN 'Sem lançamento'
+                            WHEN count(m.period) < :periods OR
+                              (SELECT count(*) FROM closures z WHERE z.class=:class AND z.period BETWEEN 1 AND :periods) < :periods
+                              THEN 'Parcial'
                             WHEN avg(m.grade)>=:grade AND 100.0*(sum(m.lessons)-sum(m.absences))/nullif(sum(m.lessons),0)>=:attendance
                               THEN 'Aprovado' ELSE 'Em recuperação' END status
                 FROM enrollments e JOIN people p ON p.id=e.student JOIN subjects s ON s.class=e.class
-                LEFT JOIN marks m ON m.enrollment=e.id AND m.subject=s.id
+                LEFT JOIN marks m ON m.enrollment=e.id AND m.subject=s.id AND m.period BETWEEN 1 AND :periods
                 WHERE e.unit=:unit AND e.class=:class AND e.status='Ativa'
                 GROUP BY e.id,p.id,p.name,s.id,s.name ORDER BY p.name,s.name
                 """).param("unit", unit).param("class", classId).param("grade", year.minGrade())
-                .param("attendance", year.minAttendance()).query().listOfRows();
+                .param("periods", year.periods()).param("attendance", year.minAttendance()).query().listOfRows();
     }
 }

@@ -23,7 +23,7 @@ public class EnrollmentOperationsService {
     private static final List<String> APPLICATION_STATUSES =
             List.of("Recebida", "Em análise", "Deferida", "Indeferida", "Cancelada");
     private static final List<String> PHASE_TYPES =
-            List.of("Cadastro", "Documentos", "Análise", "Financeiro", "Enturmação", "Conclusão");
+            List.of("Cadastro", "Documentos", "Análise", "Enturmação", "Conclusão");
 
     private final JdbcClient jdbc;
     private final AcademicService academic;
@@ -98,7 +98,7 @@ public class EnrollmentOperationsService {
                   documents_required_before_approval=excluded.documents_required_before_approval,
                   instructions=excluded.instructions,terms=excluded.terms,updated_at=now()
                 """).param("unit", unit).param("year", year).param("portal", input.portalEnabled())
-                .param("reenrollment", input.reenrollmentEnabled()).param("financial", input.financialStageRequired())
+                .param("reenrollment", input.reenrollmentEnabled()).param("financial", false)
                 .param("documents", input.documentsRequiredBeforeApproval())
                 .param("instructions", clean(input.instructions())).param("terms", clean(input.terms())).update();
         return settings(unit, year);
@@ -177,6 +177,9 @@ public class EnrollmentOperationsService {
     @Transactional
     public Application createApplication(int unit, ApplicationInput input) {
         academic.year(unit, input.year());
+        Settings configured = settings(unit, input.year());
+        if (!configured.portalEnabled()) throw new BusinessException("O portal de inscrições está fechado neste período.");
+        if ("Rematrícula".equals(input.kind()) && !configured.reenrollmentEnabled()) throw new BusinessException("A rematrícula está fechada neste período.");
         if (input.desiredClass() != null) {
             AcademicService.SchoolClass target = academic.schoolClass(unit, input.desiredClass());
             if (target.year() != input.year()) throw new BusinessException("Turma e ano letivo não correspondem.");
@@ -201,7 +204,7 @@ public class EnrollmentOperationsService {
                     .param("kind", input.kind()).param("studentName", input.student().name().trim())
                     .param("birthDate", input.student().birth()).param("cpf", clean(input.student().cpf()))
                     .param("school", clean(input.student().currentSchool())).param("guardianName", guardian.name().trim())
-                    .param("relationship", guardian == input.student().mother() ? "Mãe" : "Pai")
+                    .param("relationship", guardianRelationship(input.student(), guardian))
                     .param("guardianPhone", clean(guardian.phone())).param("guardianEmail", clean(guardian.email()))
                     .param("origin", defaulted(input.origin(), "Portal de pré-matrícula"))
                     .param("formData", json.writeValueAsString(input.student())).query(Long.class).single();
@@ -212,11 +215,48 @@ public class EnrollmentOperationsService {
         }
     }
 
+    public record ApplicationDocument(long id, String documentType, String status, String notes, String fileName) {}
+    public List<ApplicationDocument> applicationDocuments(int unit, long id) {
+        requireApplication(unit, id);
+        return jdbc.sql("SELECT id,document_type documentType,status,notes,file_name fileName FROM application_documents WHERE unit=:unit AND application=:id ORDER BY id DESC")
+                .param("unit", unit).param("id", id).query(ApplicationDocument.class).list();
+    }
+    @Transactional
+    public List<ApplicationDocument> addApplicationDocument(int unit, long id, String type, String status, String notes, org.springframework.web.multipart.MultipartFile file) {
+        Application application = requireApplication(unit, id);
+        if (application.createdEnrollment() != null) throw new BusinessException("A inscrição já foi convertida. Use os documentos do participante.");
+        if (clean(type).isEmpty() || !List.of("Entregue", "Validado", "Dispensado").contains(status)) throw new BusinessException("Documento ou situação inválida.");
+        boolean waived = "Dispensado".equals(status);
+        if (waived && clean(notes).isEmpty()) throw new BusinessException("Justifique a dispensa.");
+        if (!waived && (file == null || file.isEmpty() || file.getSize() > StudentOperationsService.MAX_FILE_SIZE)) throw new BusinessException("Envie um arquivo de até 10 MB.");
+        try {
+            jdbc.sql("INSERT INTO application_documents(unit,application,document_type,status,notes,file_name,mime_type,content) VALUES (:unit,:application,:type,:status,:notes,:name,:mime,:content)")
+                .param("unit", unit).param("application", id).param("type", type.trim()).param("status", status).param("notes", clean(notes))
+                .param("name", waived ? null : file.getOriginalFilename()).param("mime", waived ? null : file.getContentType()).param("content", waived ? null : file.getBytes()).update();
+        } catch (java.io.IOException error) { throw new BusinessException("Não foi possível ler o arquivo."); }
+        return applicationDocuments(unit, id);
+    }
+    public StudentOperationsService.StoredFile applicationFile(int unit, long id, long document) {
+        requireApplication(unit, id);
+        return jdbc.sql("SELECT file_name fileName,coalesce(mime_type,'application/octet-stream') mimeType,content FROM application_documents WHERE id=:document AND unit=:unit AND application=:id AND content IS NOT NULL")
+                .param("document", document).param("unit", unit).param("id", id).query(StudentOperationsService.StoredFile.class).optional()
+                .orElseThrow(() -> new NotFoundException("Arquivo não encontrado."));
+    }
+    private void checkRequiredDocuments(int unit, Application application) {
+        boolean required = settings(unit, application.year()).documentsRequiredBeforeApproval()
+            || phases(unit, application.year()).stream().anyMatch(item -> item.active() && item.required() && "Documentos".equals(item.phaseType()));
+        if (!required) return;
+        List<String> missing = jdbc.sql("SELECT r.name FROM required_documents r WHERE r.unit=:unit AND r.active AND r.required AND NOT EXISTS(SELECT 1 FROM application_documents d WHERE d.application=:application AND d.unit=:unit AND d.document_type=r.name AND d.status IN ('Validado','Dispensado'))")
+                .param("unit", unit).param("application", application.id()).query(String.class).list();
+        if (!missing.isEmpty()) throw new BusinessException("Documentos aguardando validação ou dispensa justificada: " + String.join(", ", missing));
+    }
+
     @Transactional
     public Application updateApplicationStatus(int unit, long id, ApplicationStatusInput input) {
         Application current = requireApplication(unit, id);
         if (!APPLICATION_STATUSES.contains(input.status())) throw new BusinessException("Situação de inscrição inválida.");
         if ("Convertida".equals(current.status())) throw new BusinessException("Inscrição já convertida em matrícula.");
+        if ("Deferida".equals(input.status())) checkRequiredDocuments(unit, current);
         jdbc.sql("""
                 UPDATE enrollment_applications SET status=:status,review_notes=:notes,reviewed_at=now()
                 WHERE id=:id AND unit=:unit
@@ -232,6 +272,9 @@ public class EnrollmentOperationsService {
         if (!"Deferida".equals(application.status()))
             throw new BusinessException("Defira a inscrição antes de convertê-la em matrícula.");
         if (application.createdEnrollment() != null) throw new BusinessException("Inscrição já convertida.");
+        checkRequiredDocuments(unit, application);
+        if (academic.schoolClass(unit, input.schoolClass()).year() != application.year())
+            throw new BusinessException("A turma deve pertencer ao período da inscrição.");
         try {
             StudentService.StudentInput studentInput = json.readValue(application.formData(), StudentService.StudentInput.class);
             StudentService.StudentDetail student = students.create(unit, studentInput);
@@ -243,6 +286,8 @@ public class EnrollmentOperationsService {
                       created_student=:student,created_enrollment=:enrollment WHERE id=:id AND unit=:unit
                     """).param("student", student.student().id()).param("enrollment", enrollment.id())
                     .param("id", id).param("unit", unit).update();
+            jdbc.sql("INSERT INTO student_documents(unit,student,enrollment,document_type,display_name,file_name,mime_type,size_bytes,content,status,notes) SELECT :unit,:student,:enrollment,document_type,document_type,file_name,coalesce(mime_type,'application/octet-stream'),octet_length(content),content,status,notes FROM application_documents WHERE unit=:unit AND application=:application AND content IS NOT NULL")
+                .param("unit", unit).param("student", student.student().id()).param("enrollment", enrollment.id()).param("application", id).update();
             jdbc.sql("UPDATE enrollments SET application=:application WHERE id=:enrollment")
                     .param("application", id).param("enrollment", enrollment.id()).update();
             event(unit, enrollment.id(), id, student.student().id(), "INSCRIÇÃO_CONVERTIDA", "Matrícula criada a partir da inscrição.");
@@ -305,6 +350,8 @@ public class EnrollmentOperationsService {
             throw new BusinessException("Este link de rematrícula não está disponível.");
         Integer destination = invitation.destinationClass() == null ? input.destinationClass() : invitation.destinationClass();
         if (destination == null) throw new BusinessException("Selecione a turma da rematrícula.");
+        if (!settings(invitation.unit(), academic.schoolClass(invitation.unit(), destination).year()).reenrollmentEnabled())
+            throw new BusinessException("A rematrícula online está fechada no período de destino.");
         EnrollmentService.Enrollment created = enrollments.reenroll(invitation.unit(), invitation.enrollment(),
                 new EnrollmentService.ReenrollmentInput(destination));
         jdbc.sql("UPDATE reenrollment_invitations SET status='Aceito',accepted_at=now() WHERE id=:id")
@@ -345,7 +392,14 @@ public class EnrollmentOperationsService {
     private static StudentService.GuardianInput primaryGuardian(StudentService.StudentInput student) {
         if (student.mother() != null && !clean(student.mother().name()).isEmpty()) return student.mother();
         if (student.father() != null && !clean(student.father().name()).isEmpty()) return student.father();
+        if (student.additionalGuardians() != null) for (var guardian : student.additionalGuardians())
+            if (guardian.person() != null && !clean(guardian.person().name()).isEmpty()) return guardian.person();
         return null;
+    }
+    private static String guardianRelationship(StudentService.StudentInput student, StudentService.GuardianInput guardian) {
+        if (guardian == student.mother()) return "Mãe";
+        if (guardian == student.father()) return "Pai";
+        return student.additionalGuardians().stream().filter(item -> item.person() == guardian).findFirst().map(StudentService.AdditionalGuardianInput::relationship).orElse("Responsável");
     }
     private static String normalize(String value) {
         return value.toUpperCase().replace(' ', '_').replace('Á', 'A').replace('Í', 'I');

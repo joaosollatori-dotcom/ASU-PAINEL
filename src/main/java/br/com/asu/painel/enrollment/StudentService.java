@@ -53,7 +53,9 @@ public class StudentService {
             String houseNumber, String complement, String district, String city, String state,
             String emergencyContactName, String emergencyContactPhone, String bloodType,
             String allergies, String medications, String disabilities, String specialNeeds,
-            boolean transportRequired, String notes, @Valid GuardianInput mother, @Valid GuardianInput father) {}
+            boolean transportRequired, String notes, @Valid GuardianInput mother, @Valid GuardianInput father,
+            List<@Valid AdditionalGuardianInput> additionalGuardians) {}
+    public record AdditionalGuardianInput(@NotBlank String relationship, @Valid @jakarta.validation.constraints.NotNull GuardianInput person) {}
 
     public List<StudentSummary> search(int unit, String query) {
         network.requireUnit(unit);
@@ -77,7 +79,7 @@ public class StudentService {
                   SELECT gp.name FROM guardians g JOIN people gp ON gp.id=g.guardian
                   WHERE g.student=p.id AND g.relationship='Pai' ORDER BY g.priority LIMIT 1
                 ) f ON true
-                WHERE p.unit=:unit AND p.category='Aluno'
+                WHERE p.unit=:unit AND (p.category='Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=p.id AND pr.role='Aluno'))
                   AND (:term='%%' OR lower(p.name) LIKE :term
                        OR (:queryDigits<>'' AND regexp_replace(coalesce(sp.cpf,''),'[^0-9]','','g') LIKE :digitsTerm)
                        OR lower(coalesce(m.name,'')) LIKE :term OR lower(coalesce(f.name,'')) LIKE :term)
@@ -107,7 +109,7 @@ public class StudentService {
                   coalesce(sp.special_needs,'') specialNeeds,coalesce(sp.transport_required,false) transportRequired,
                   coalesce(sp.notes,'') notes
                 FROM people p LEFT JOIN student_profiles sp ON sp.student=p.id
-                WHERE p.unit=:unit AND p.id=:student AND p.category='Aluno'
+                WHERE p.unit=:unit AND p.id=:student AND (p.category='Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=p.id AND pr.role='Aluno'))
                 """).param("unit", unit).param("student", studentId).query(Student.class).optional()
                 .orElseThrow(() -> new NotFoundException("Aluno não encontrado nesta unidade."));
         return new StudentDetail(student, guardians(unit, studentId));
@@ -127,10 +129,35 @@ public class StudentService {
                 """).param("unit", unit).param("student", studentId).query(Guardian.class).list();
     }
 
+    public record ResponsibilityInput(@jakarta.validation.constraints.NotNull Integer person, @NotBlank String relationship,
+            boolean legalResponsible, boolean authorizedPickup, boolean livesWithStudent, @jakarta.validation.constraints.Min(1) int priority) {}
+
+    @Transactional
+    public StudentDetail linkGuardian(int unit, int student, ResponsibilityInput input) {
+        require(unit, student);
+        if (student == input.person()) throw new BusinessException("Selecione outra pessoa como responsável.");
+        boolean exists = jdbc.sql("SELECT EXISTS(SELECT 1 FROM people WHERE unit=:unit AND id=:person)")
+                .param("unit", unit).param("person", input.person()).query(Boolean.class).single();
+        if (!exists) throw new BusinessException("Responsável não encontrado nesta unidade.");
+        jdbc.sql("""
+                INSERT INTO guardians(unit,student,guardian,relationship,legal_responsible,authorized_pickup,lives_with_student,priority)
+                VALUES (:unit,:student,:person,:relationship,:legal,:pickup,:lives,:priority)
+                ON CONFLICT (student,guardian) DO UPDATE SET relationship=excluded.relationship,
+                  legal_responsible=excluded.legal_responsible,authorized_pickup=excluded.authorized_pickup,
+                  lives_with_student=excluded.lives_with_student,priority=excluded.priority
+                """).param("unit", unit).param("student", student).param("person", input.person())
+                .param("relationship", input.relationship().trim()).param("legal", input.legalResponsible())
+                .param("pickup", input.authorizedPickup()).param("lives", input.livesWithStudent()).param("priority", input.priority()).update();
+        return require(unit, student);
+    }
+
     @Transactional
     public StudentDetail create(int unit, StudentInput input) {
         network.requireUnit(unit);
         validate(input);
+        String cpf = digits(input.cpf());
+        if (!cpf.isEmpty() && jdbc.sql("SELECT EXISTS(SELECT 1 FROM student_profiles WHERE unit=:unit AND regexp_replace(cpf,'[^0-9]','','g')=:cpf)")
+                .param("unit", unit).param("cpf", cpf).query(Boolean.class).single()) throw new BusinessException("Já existe participante com este CPF. Localize a ficha para continuar o atendimento.");
         int id = jdbc.sql("""
                 INSERT INTO people(unit,category,name,email,phone,birth,education,contract)
                 VALUES (:unit,'Aluno',:name,:email,:phone,:birth,'','') RETURNING id
@@ -140,6 +167,7 @@ public class StudentService {
         upsertProfile(unit, id, input);
         syncGuardian(unit, id, "Mãe", input.mother(), 1);
         syncGuardian(unit, id, "Pai", input.father(), 2);
+        syncAdditionalGuardians(unit, id, input);
         return require(unit, id);
     }
 
@@ -149,13 +177,14 @@ public class StudentService {
         validate(input);
         jdbc.sql("""
                 UPDATE people SET name=:name,email=:email,phone=:phone,birth=:birth
-                WHERE id=:student AND unit=:unit AND category='Aluno'
+                WHERE id=:student AND unit=:unit AND (category='Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=people.id AND pr.role='Aluno'))
                 """).param("name", input.name().trim()).param("email", clean(input.email()))
                 .param("phone", clean(input.phone())).param("birth", date(input.birth()))
                 .param("student", studentId).param("unit", unit).update();
         upsertProfile(unit, studentId, input);
         syncGuardian(unit, studentId, "Mãe", input.mother(), 1);
         syncGuardian(unit, studentId, "Pai", input.father(), 2);
+        syncAdditionalGuardians(unit, studentId, input);
         return require(unit, studentId);
     }
 
@@ -199,11 +228,19 @@ public class StudentService {
                 .param("notes", clean(input.notes())).update();
     }
 
+    private void syncAdditionalGuardians(int unit, int student, StudentInput input) {
+        if (input.additionalGuardians() == null) return;
+        for (AdditionalGuardianInput guardian : input.additionalGuardians()) {
+            if (guardian.relationship() == null || guardian.relationship().isBlank() || guardian.person() == null) throw new BusinessException("Informe o vínculo e os dados do responsável adicional.");
+            syncGuardian(unit, student, guardian.relationship().trim(), guardian.person(), 3);
+        }
+    }
+
     private void syncGuardian(int unit, int student, String relationship, GuardianInput input, int defaultPriority) {
         if (input == null || clean(input.name()).isEmpty()) return;
         Integer guardian = jdbc.sql("SELECT guardian FROM guardians WHERE unit=:unit AND student=:student AND relationship=:relationship")
                 .param("unit", unit).param("student", student).param("relationship", relationship)
-                .query(Integer.class).optional().orElse(null);
+                .query(Integer.class).list().stream().findFirst().orElse(null);
         if (guardian == null) guardian = findGuardian(unit, input);
         if (guardian == null) {
             guardian = jdbc.sql("""
