@@ -2,7 +2,8 @@
   "name": "asu-painel-checks",
   "private": true,
   "scripts": {
-    "test": "node --test tests/*.cjs",
+    "test": "node --test tests/flows.cjs tests/database.cjs",
+    "test:stress": "node tests/stress.cjs",
     "test:browser": "node --test tests/flows.cjs",
     "test:database": "node --test tests/database.cjs"
   },
