@@ -1,0 +1,89 @@
+package br.com.asu.painel.people;
+
+import br.com.asu.painel.common.NotFoundException;
+import br.com.asu.painel.network.NetworkService;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class PeopleService {
+    private final JdbcClient jdbc;
+    private final NetworkService network;
+    public PeopleService(JdbcClient jdbc, NetworkService network) { this.jdbc = jdbc; this.network = network; }
+
+    public record Person(int id, int unit, String category, String name, String email, String phone,
+                         String birth, String education, String contract) {}
+    public record PersonInput(@NotBlank String category, @NotBlank String name, @Email String email,
+                              String phone, LocalDate birth, String education, String contract) {}
+
+    public List<Person> search(int unit, String query, String category, String missing) {
+        network.requireUnit(unit);
+        String term = "%" + clean(query).toLowerCase() + "%";
+        return jdbc.sql("""
+                SELECT id,unit,category,name,coalesce(email,'') email,coalesce(phone,'') phone,
+                       coalesce(birth,'') birth,coalesce(education,'') education,coalesce(contract,'') contract
+                FROM people
+                WHERE unit=:unit
+                  AND (:category='' OR category=:category)
+                  AND (:term='%%' OR lower(name) LIKE :term OR lower(coalesce(email,'')) LIKE :term OR coalesce(phone,'') LIKE :term)
+                  AND (:missing='' OR (:missing='email' AND coalesce(email,'')='') OR (:missing='phone' AND coalesce(phone,'')=''))
+                ORDER BY name
+                """).param("unit", unit).param("category", clean(category)).param("term", term).param("missing", clean(missing))
+                .query(Person.class).list();
+    }
+
+    public Person require(int unit, int id) {
+        return jdbc.sql("""
+                SELECT id,unit,category,name,coalesce(email,'') email,coalesce(phone,'') phone,
+                       coalesce(birth,'') birth,coalesce(education,'') education,coalesce(contract,'') contract
+                FROM people WHERE unit=:unit AND id=:id
+                """).param("unit", unit).param("id", id).query(Person.class).optional()
+                .orElseThrow(() -> new NotFoundException("Pessoa não encontrada nesta unidade."));
+    }
+
+    @Transactional
+    public Person create(int unit, PersonInput input) {
+        network.requireUnit(unit);
+        int id = jdbc.sql("""
+                INSERT INTO people(unit,category,name,email,phone,birth,education,contract)
+                VALUES (:unit,:category,:name,:email,:phone,:birth,:education,:contract) RETURNING id
+                """).param("unit", unit).param("category", input.category().trim()).param("name", input.name().trim())
+                .param("email", clean(input.email())).param("phone", clean(input.phone()))
+                .param("birth", input.birth() == null ? "" : input.birth().toString())
+                .param("education", clean(input.education())).param("contract", clean(input.contract()))
+                .query(Integer.class).single();
+        return require(unit, id);
+    }
+
+    @Transactional
+    public Person update(int unit, int id, PersonInput input) {
+        require(unit, id);
+        jdbc.sql("""
+                UPDATE people SET category=:category,name=:name,email=:email,phone=:phone,birth=:birth,
+                  education=:education,contract=:contract WHERE unit=:unit AND id=:id
+                """).param("unit", unit).param("id", id).param("category", input.category().trim())
+                .param("name", input.name().trim()).param("email", clean(input.email())).param("phone", clean(input.phone()))
+                .param("birth", input.birth() == null ? "" : input.birth().toString())
+                .param("education", clean(input.education())).param("contract", clean(input.contract())).update();
+        return require(unit, id);
+    }
+
+    public List<Person> duplicateContacts(int unit) {
+        network.requireUnit(unit);
+        return jdbc.sql("""
+                SELECT p.id,p.unit,p.category,p.name,coalesce(p.email,'') email,coalesce(p.phone,'') phone,
+                       coalesce(p.birth,'') birth,coalesce(p.education,'') education,coalesce(p.contract,'') contract
+                FROM people p WHERE p.unit=:unit AND (
+                  (coalesce(p.email,'')<>'' AND EXISTS (SELECT 1 FROM people x WHERE x.unit=p.unit AND x.id<>p.id AND lower(x.email)=lower(p.email))) OR
+                  (coalesce(p.phone,'')<>'' AND EXISTS (SELECT 1 FROM people x WHERE x.unit=p.unit AND x.id<>p.id AND x.phone=p.phone)))
+                ORDER BY p.name
+                """).param("unit", unit).query(Person.class).list();
+    }
+
+    private static String clean(String value) { return value == null ? "" : value.trim(); }
+}

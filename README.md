@@ -1,54 +1,61 @@
 # Painel ASU
 
-Sistema escolar em Java 21 para **ASU - Mutuns** e **ASU - R. de Palha**, com interface desktop em HTML e CSS e banco PostgreSQL no Supabase.
+Plataforma web de gestão escolar para **ASU - Mutuns** e **ASU - R. de Palha**. O projeto é uma aplicação Java real conectada ao PostgreSQL do Supabase; o navegador não usa dados fictícios nem localStorage como banco.
 
-## Tecnologia
+## Arquitetura
 
-- Java 21 com servidor HTTP nativo
-- JDBC PostgreSQL
-- Maven para compilação e empacotamento
-- Supabase PostgreSQL no esquema privado `asu`
-- HTML e CSS gerados pelo servidor
+- Java 21 e Spring Boot 4.1.3.
+- API REST Spring MVC com validação e transações.
+- PostgreSQL no Supabase, no esquema `asu`.
+- Frontend desktop em HTML, CSS e JavaScript, consumindo exclusivamente a API Java.
+- Docker multi-stage, usuário não privilegiado e health check.
+- Testes de contrato HTTP com JUnit, Spring MockMvc e Mockito.
+
+O código está organizado por domínio em `src/main/java/br/com/asu/painel`: rede, pessoas, estrutura acadêmica, matrículas e notas/resultados. Os próximos domínios seguem o catálogo ASU informado pelo cliente.
 
 ## Executar
 
-Copie no Supabase a URI do **Session pooler** e configure-a como variável secreta `DATABASE_URL`. A URI deve manter `sslmode=require` ou uma configuração mais restritiva.
+Use a conexão **Session pooler** do projeto Supabase. Não coloque credenciais no repositório.
 
 ```sh
-mvn clean package
-export DATABASE_URL='postgresql://usuario:senha@host:porta/postgres?sslmode=require'
-java -jar target/painel-asu-1.0.0.jar --init-db
-java -jar target/painel-asu-1.0.0.jar
+export DATABASE_URL='jdbc:postgresql://HOST:PORT/postgres?sslmode=require'
+export DATABASE_USER='USUARIO'
+export DATABASE_PASSWORD='SENHA'
+mvn clean test
+mvn spring-boot:run
 ```
 
-O servidor usa a porta informada em `PORT`, com `8080` como padrão. Também é possível informar `--port 8081`.
+Abra `http://localhost:8080`. A aplicação configura o `search_path` como `asu` em cada conexão.
 
-## Executar com Docker
+## Docker
 
 ```sh
 docker build -t painel-asu .
-docker run --rm -p 8080:8080 -e DATABASE_URL painel-asu
+docker run --rm -p 8080:8080 \
+  -e DATABASE_URL \
+  -e DATABASE_USER \
+  -e DATABASE_PASSWORD \
+  painel-asu
 ```
 
-As migrações já foram aplicadas ao projeto Supabase usado neste desenvolvimento. Em um banco novo, execute uma vez o comando com `--init-db`.
+O endpoint de saúde é `GET /actuator/health`.
 
-## Funções disponíveis
+## API implementada
 
-- Cadastro e alternância entre as duas unidades.
-- Alunos, responsáveis, professores, funcionários, fornecedores, cargos, setores e vínculos profissionais.
-- Anos letivos, turmas, vagas, disciplinas e professores por disciplina.
-- Matrículas e exportação CSV.
-- Diário de classe, notas, frequência, fechamento de etapas, cálculo de resultados e boletim imprimível.
-- Obras, exemplares por tombo, empréstimos, devoluções e pendências da biblioteca.
-- Materiais, entradas, saídas, saldo e histórico do almoxarifado.
+- `GET /api/v1/dashboard`: indicadores consolidados das unidades.
+- `/api/v1/units`: cadastro, consulta e edição das escolas.
+- `/api/v1/units/{unit}/people`: alunos, responsáveis, professores, funcionários e fornecedores; pesquisa, filtros e duplicidades.
+- `/api/v1/units/{unit}/academic/*`: anos, turmas, vagas e disciplinas.
+- `/api/v1/units/{unit}/enrollments`: matrícula, situação, rematrícula, transferência de turma e transferência entre unidades.
+- `/api/v1/units/{unit}/classes/{class}/diary`: notas, aulas, faltas e bloqueio por fechamento.
+- `/api/v1/units/{unit}/classes/{class}/results`: médias, frequência e resultado.
 
-## Estrutura
+## Supabase
 
-- `src/main/java/br/com/asu/PainelAsu.java` contém o servidor e os fluxos da aplicação.
-- `style.css` contém o frontend branco, azul-claro e azul-marinho.
-- `supabase/migrations` contém o esquema PostgreSQL versionado.
-- `Dockerfile` prepara uma imagem pronta para hospedagem Java.
+As migrações versionadas ficam em `supabase/migrations`. As duas migrações existentes estão aplicadas no projeto `cvhwcgdhvycbtyjrulbd`.
+
+O esquema atual ainda contém tabelas antigas sem RLS e o Supabase Advisor classificou isso como crítico. Como habilitar RLS sem políticas bloquearia a aplicação, a correção será feita junto do módulo de usuários, perfis e permissões, em uma migração única e testada.
 
 ## GitHub Pages
 
-GitHub Pages publica somente conteúdo estático. Ele não executa Java e, por isso, não hospeda o painel funcional. O repositório pode continuar no GitHub, enquanto a aplicação deve ser publicada em um serviço que execute o `Dockerfile` ou o arquivo JAR e permita configurar `DATABASE_URL`.
+GitHub Pages publica o frontend estático da raiz. Ele precisa da URL pública da API Java na tela **Conexão do servidor**. O backend Java não pode executar dentro do GitHub Pages e deve ser hospedado a partir do `Dockerfile`.

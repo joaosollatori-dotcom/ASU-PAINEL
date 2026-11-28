@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Painel de gestão escolar da rede ASU">
+  <meta name="asu-api-url" content="">
+  <title>Painel ASU</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="#inicio"><span class="brand-mark">ASU</span><strong>Painel ASU</strong></a>
+      <nav id="main-nav" aria-label="Menu principal"></nav>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div>
+          <span class="eyebrow">Rede de ensino</span>
+          <strong class="current-school" id="current-school">ASU - Mutuns</strong>
+        </div>
+        <div class="school-switch">
+          <label for="unit-picker">Unidade</label>
+          <select id="unit-picker" aria-label="Selecionar unidade"></select>
+        </div>
+      </header>
+      <main id="app" tabindex="-1"></main>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
