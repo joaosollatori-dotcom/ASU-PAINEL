@@ -342,7 +342,7 @@ async function enrollmentsPage() {
   return pageTitle("Matrículas")+`<div class="actions"><a class="button-secondary" data-enrollment-report href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv${selectedStudent?`?student=${selectedStudent}`:""}">Baixar relatório CSV</a></div>
     <form class="panel" id="enrollment-form"><label>Aluno<select name="student" required>${personOptions(students,Number(params().get("student")))}</select></label><label>Turma<select name="schoolClass" required>${options(classes.filter(item=>item.available>0).map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(params().get("class")))}</select></label>${input("origin","Origem da matrícula", "text", true, 'value="Matrícula presencial"')}<button>Registrar matrícula</button></form>
     ${table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}
-    <section class="dashboard-block"><h2>Operações de matrícula</h2>
+    <section class="dashboard-block print-omit"><h2>Operações de matrícula</h2>
       <form class="panel" id="class-transfer-form"><label>Matrícula ativa<select name="enrollment" required>${enrollmentOptions}</select></label><label>Nova turma<select name="destinationClass" required>${options(classes)}</select></label><button>Transferir turma</button></form>
       <form class="panel" id="reenrollment-form"><label>Matrícula atual<select name="enrollment" required>${enrollmentOptions}</select></label><label>Turma do novo ano<select name="destinationClass" required>${options(classes)}</select></label><button>Realizar rematrícula</button></form>
       <form class="panel" id="unit-transfer-form"><label>Matrícula ativa<select name="enrollment" required>${enrollmentOptions}</select></label><label>Unidade de destino<select name="destinationUnit" required>${options(units.filter(unit=>unit.id!==currentUnit))}</select></label><label>Turma de destino<select name="destinationClass" required>${options(allDestinationClasses.filter(item=>item.unit!==currentUnit))}</select></label><button>Transferir unidade</button></form>
@@ -600,7 +600,7 @@ function enhancePage(route) {
     if(form.classList.contains("filter-panel"))continue;
     for(const select of form.querySelectorAll("select[required]")) {
       if(![...select.options].some(option=>option.value)) {
-        const notice=document.createElement("p");notice.className="notice";notice.textContent=`Não há opções disponíveis em ${select.closest("label")?.firstChild.textContent.trim() || "este campo"}. Cadastre o vínculo necessário antes de continuar.`;
+        const notice=document.createElement("p");notice.className="notice print-omit";notice.textContent=`Não há opções disponíveis em ${select.closest("label")?.firstChild.textContent.trim() || "este campo"}. Cadastre o vínculo necessário antes de continuar.`;
         form.before(notice);form.querySelectorAll('button[type="submit"],button:not([type])').forEach(button=>button.disabled=true);
       }
     }

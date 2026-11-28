@@ -46,7 +46,7 @@ async function main(){
   await page.emulateMedia({media:'print'});
   const header=page.locator('.print-report-header');assert.equal(await header.isVisible(),true);
   const metadata=await header.innerText();for(const text of ['Matrículas',unit.name,'Não identificado','Data de emissão','Horário de emissão','Identificador da emissão'])assert.ok(metadata.includes(text),`Print missing ${text}`);
-  assert.equal(await page.locator('.sidebar').isVisible(),false);
+  assert.equal(await page.locator('.sidebar').isVisible(),false);for(const omitted of await page.locator('.print-omit').all())assert.equal(await omitted.isVisible(),false);
   if(n===0){fs.mkdirSync('artifacts',{recursive:true});await page.screenshot({path:'artifacts/browser-report-sample.png',fullPage:true});}
   // PDF generation fires the browser's actual print lifecycle, including beforeprint.
   const pdf=await page.pdf({format:'A4',printBackground:true});assert.ok(pdf.length>1000);

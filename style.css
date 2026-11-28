@@ -441,7 +441,7 @@ form.panel > span:empty { display: none; }
   .print-report-header dl > div { min-width: 0; overflow-wrap: anywhere; }
   .print-report-header dt { font-weight: 700; }
   .print-report-header dd { margin: 0; }
-  .page-heading, .list-search, .list-result-message, .dependency-action, .toast, dialog, .row-actions { display: none !important; }
+  .page-heading, .list-search, .list-result-message, .dependency-action, .toast, dialog, .row-actions, .print-omit { display: none !important; }
   form:has(table) { display: block !important; border: 0; padding: 0; box-shadow: none; }
   form:has(table) > label, form:has(table) > .form-actions, table input, table select, table textarea { display: none !important; }
   .print-field-value { display: inline; white-space: pre-wrap; }

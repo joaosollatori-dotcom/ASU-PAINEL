@@ -143,7 +143,7 @@ test('CSV preserva participante e busca da lista; impressão identifica contexto
   for(const text of ['Data de emissão','Horário de emissão','America/Sao_Paulo','Unidade A · cód. 1','Não identificado','Participante (código): 2','Nome igual','1 em 1 lista(s)','Identificador da emissão']) assert.ok(metadata.includes(text),text);
   assert.doesNotMatch(metadata,/UsuárioAdministrador/);
   await page.emulateMedia({media:'print'});
-  assert.equal(await header.isVisible(),true);assert.equal(await page.locator('.sidebar').isVisible(),false);
+  assert.equal(await header.isVisible(),true);assert.equal(await page.locator('.sidebar').isVisible(),false);assert.equal(await page.locator('.print-omit').filter({hasText:'Operações de matrícula'}).isVisible(),false);
   await page.emulateMedia({media:'screen'});
   await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
   assert.equal(await header.count(),0);
