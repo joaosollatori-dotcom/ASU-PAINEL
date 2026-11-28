@@ -52,6 +52,7 @@ jobs:
       - name: Test concurrency against PostgreSQL and build actual backend
         run: mvn --batch-mode --no-transfer-progress verify
       - name: Launch backend and wait for health
+        id: backend
         run: |
           mkdir -p artifacts
           java -jar target/painel-asu-2.0.0-SNAPSHOT.jar > artifacts/backend.log 2>&1 &
@@ -66,10 +67,13 @@ jobs:
           STRESS_OUTPUT: artifacts/stress.json
         run: node tests/stress.cjs
       - name: Install browser dependencies
+        id: browserdeps
+        if: always() && steps.backend.outcome == 'success'
         run: |
           npm ci
           npx playwright install --with-deps chromium
       - name: Exercise twenty real browser sessions
+        if: always() && steps.backend.outcome == 'success' && steps.browserdeps.outcome == 'success'
         run: node tests/browser-stress.js
       - uses: actions/upload-artifact@v4
         if: always()
