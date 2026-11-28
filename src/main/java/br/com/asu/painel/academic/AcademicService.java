@@ -83,11 +83,17 @@ public class AcademicService {
 
     public List<Subject> subjects(int unit, Integer classId) {
         network.requireUnit(unit);
-        return jdbc.sql("""
+        String select = """
                 SELECT s.id,s.unit,s.class schoolClass,c.name className,s.name,s.teacher,coalesce(p.name,'') teacherName
                 FROM subjects s JOIN classes c ON c.id=s.class LEFT JOIN people p ON p.id=s.teacher
-                WHERE s.unit=:unit AND (:classId IS NULL OR s.class=:classId) ORDER BY c.name,s.name
-                """).param("unit", unit).param("classId", classId).query(Subject.class).list();
+                WHERE s.unit=:unit
+                """;
+        if (classId == null) {
+            return jdbc.sql(select + " ORDER BY c.name,s.name")
+                    .param("unit", unit).query(Subject.class).list();
+        }
+        return jdbc.sql(select + " AND s.class=:classId ORDER BY c.name,s.name")
+                .param("unit", unit).param("classId", classId).query(Subject.class).list();
     }
 
     @Transactional
