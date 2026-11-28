@@ -1,0 +1,265 @@
+code|area|name
+ASU-001|Rede e unidades|Gerenciar a escola ASU - Mutuns
+ASU-002|Rede e unidades|Gerenciar a escola ASU - R. de Palha
+ASU-003|Rede e unidades|Cadastrar unidades escolares
+ASU-004|Rede e unidades|Editar os dados de uma unidade
+ASU-005|Rede e unidades|Alternar entre unidades no mesmo acesso
+ASU-006|Rede e unidades|Definir a logomarca de cada unidade
+ASU-007|Rede e unidades|Configurar dados gerais da instituição
+ASU-008|Rede e unidades|Transferir alunos entre unidades
+ASU-009|Rede e unidades|Consultar indicadores consolidados de múltiplas unidades
+ASU-010|Cadastros e vínculos|Cadastrar alunos
+ASU-011|Cadastros e vínculos|Editar dados cadastrais dos alunos
+ASU-012|Cadastros e vínculos|Pesquisar pessoas cadastradas
+ASU-013|Cadastros e vínculos|Cadastrar responsáveis
+ASU-014|Cadastros e vínculos|Cadastrar professores
+ASU-015|Cadastros e vínculos|Cadastrar funcionários
+ASU-016|Cadastros e vínculos|Cadastrar fornecedores
+ASU-017|Cadastros e vínculos|Identificar contatos duplicados
+ASU-018|Cadastros e vínculos|Identificar contatos sem e-mail
+ASU-019|Cadastros e vínculos|Identificar contatos sem celular
+ASU-020|Cadastros e vínculos|Permitir atualização cadastral pelo aluno
+ASU-021|Cadastros e vínculos|Permitir atualização cadastral pelo responsável
+ASU-022|Cadastros e vínculos|Registrar ficha de saúde do aluno
+ASU-023|Matrículas e vagas|Registrar matrícula
+ASU-024|Matrículas e vagas|Editar matrícula
+ASU-025|Matrículas e vagas|Consultar matrículas
+ASU-026|Matrículas e vagas|Emitir relatório de matrículas
+ASU-027|Matrículas e vagas|Realizar rematrícula
+ASU-028|Matrículas e vagas|Desfazer rematrícula
+ASU-029|Matrículas e vagas|Consultar relatórios de rematrícula
+ASU-030|Matrículas e vagas|Receber inscrição de matrícula online
+ASU-031|Matrículas e vagas|Deferir inscrição de matrícula online
+ASU-032|Matrículas e vagas|Indeferir inscrição de matrícula online
+ASU-033|Matrículas e vagas|Consultar disponibilidade de vagas
+ASU-034|Matrículas e vagas|Configurar fases da matrícula
+ASU-035|Matrículas e vagas|Configurar o portal de pré-matrícula
+ASU-036|Matrículas e vagas|Configurar o processo de rematrícula
+ASU-037|Matrículas e vagas|Configurar a etapa financeira da matrícula
+ASU-038|Matrículas e vagas|Registrar a origem da matrícula
+ASU-039|Matrículas e vagas|Realizar matrícula online
+ASU-040|Matrículas e vagas|Realizar rematrícula online
+ASU-041|Matrículas e vagas|Enviar link de rematrícula ao responsável
+ASU-042|Matrículas e vagas|Enturmar aluno
+ASU-043|Matrículas e vagas|Transferir aluno entre turmas
+ASU-044|Estrutura acadêmica|Cadastrar anos letivos
+ASU-045|Estrutura acadêmica|Cadastrar cursos
+ASU-046|Estrutura acadêmica|Cadastrar etapas de ensino
+ASU-047|Estrutura acadêmica|Cadastrar séries
+ASU-048|Estrutura acadêmica|Cadastrar matrizes curriculares
+ASU-049|Estrutura acadêmica|Cadastrar turnos
+ASU-050|Estrutura acadêmica|Cadastrar turmas
+ASU-051|Estrutura acadêmica|Editar turmas
+ASU-052|Estrutura acadêmica|Cadastrar disciplinas de uma turma
+ASU-053|Estrutura acadêmica|Vincular professor à disciplina de uma turma
+ASU-054|Estrutura acadêmica|Cadastrar habilidades por disciplina
+ASU-055|Estrutura acadêmica|Cadastrar áreas do conhecimento
+ASU-056|Estrutura acadêmica|Cadastrar tipos de disciplina
+ASU-057|Estrutura acadêmica|Configurar nomes de diários
+ASU-058|Estrutura acadêmica|Configurar quantidade de aulas do diário
+ASU-059|Estrutura acadêmica|Cadastrar motivos de dispensa de disciplinas
+ASU-060|Estrutura acadêmica|Registrar dispensa de disciplina
+ASU-061|Estrutura acadêmica|Cadastrar tipos de atividades extras
+ASU-062|Estrutura acadêmica|Montar quadro de horários automaticamente
+ASU-063|Estrutura acadêmica|Identificar conflitos no quadro de horários
+ASU-064|Estrutura acadêmica|Configurar matriz curricular alinhada à BNCC
+ASU-065|Docência e aulas|Registrar plano de aula
+ASU-066|Docência e aulas|Registrar conteúdo ministrado
+ASU-067|Docência e aulas|Lançar notas pelo celular
+ASU-068|Docência e aulas|Registrar presença pelo celular
+ASU-069|Docência e aulas|Registrar diário da educação infantil
+ASU-070|Docência e aulas|Registrar desenvolvimento na educação infantil
+ASU-071|Docência e aulas|Publicar tarefas escolares
+ASU-072|Docência e aulas|Publicar fotos no mural da turma
+ASU-073|Docência e aulas|Acompanhar os diários dos professores
+ASU-074|Docência e aulas|Emitir relatórios por diário
+ASU-075|Docência e aulas|Consultar relatório de acesso dos professores
+ASU-076|Docência e aulas|Publicar arquivos de aula
+ASU-077|Docência e aulas|Consultar acessos dos alunos ao portal
+ASU-078|Docência e aulas|Consultar acessos dos responsáveis ao portal
+ASU-079|Docência e aulas|Consultar acessos aos materiais publicados
+ASU-080|Avaliações e aprendizagem|Configurar avaliação por nota numérica
+ASU-081|Avaliações e aprendizagem|Configurar avaliação por conceito
+ASU-082|Avaliações e aprendizagem|Registrar parecer descritivo
+ASU-083|Avaliações e aprendizagem|Avaliar por competências
+ASU-084|Avaliações e aprendizagem|Avaliar por habilidades
+ASU-085|Avaliações e aprendizagem|Criar prova online
+ASU-086|Avaliações e aprendizagem|Enviar atividade avaliativa
+ASU-087|Avaliações e aprendizagem|Publicar link de videochamada
+ASU-088|Avaliações e aprendizagem|Publicar link de transmissão ao vivo
+ASU-089|Avaliações e aprendizagem|Manter banco de questões
+ASU-090|Avaliações e aprendizagem|Montar provas com questões do banco
+ASU-091|Avaliações e aprendizagem|Montar simulados
+ASU-092|Avaliações e aprendizagem|Montar testes
+ASU-093|Avaliações e aprendizagem|Selecionar questões pelo nível de dificuldade
+ASU-094|Avaliações e aprendizagem|Criar pesquisa de opinião
+ASU-095|Avaliações e aprendizagem|Ler gabaritos de simulados
+ASU-096|Avaliações e aprendizagem|Lançar notas a partir da correção de gabaritos
+ASU-097|Notas, frequência e resultados|Registrar frequência
+ASU-098|Notas, frequência e resultados|Calcular médias
+ASU-099|Notas, frequência e resultados|Processar faltas por período
+ASU-100|Notas, frequência e resultados|Fechar bimestre automaticamente
+ASU-101|Notas, frequência e resultados|Fechar trimestre automaticamente
+ASU-102|Notas, frequência e resultados|Validar consistência de lançamentos
+ASU-103|Notas, frequência e resultados|Bloquear alterações após encerramento do período
+ASU-104|Notas, frequência e resultados|Corrigir nota já lançada
+ASU-105|Notas, frequência e resultados|Corrigir falta já lançada
+ASU-106|Notas, frequência e resultados|Configurar arredondamento de notas
+ASU-107|Notas, frequência e resultados|Configurar critérios avaliativos
+ASU-108|Notas, frequência e resultados|Configurar modelo de boletim
+ASU-111|Notas, frequência e resultados|Configurar fórmulas de cálculo de médias
+ASU-112|Notas, frequência e resultados|Configurar regras de recuperação
+ASU-113|Notas, frequência e resultados|Configurar quantidade de etapas avaliativas
+ASU-114|Notas, frequência e resultados|Configurar tratamento do conselho final
+ASU-115|Notas, frequência e resultados|Consultar desempenho individual do aluno
+ASU-116|Notas, frequência e resultados|Consultar desempenho por turma
+ASU-117|Notas, frequência e resultados|Consultar desempenho por disciplina
+ASU-118|Documentos e secretaria|Emitir boletim
+ASU-119|Documentos e secretaria|Emitir ficha individual do aluno
+ASU-120|Documentos e secretaria|Emitir histórico escolar
+ASU-121|Documentos e secretaria|Disponibilizar documento no portal do aluno
+ASU-122|Documentos e secretaria|Editar histórico escolar
+ASU-123|Documentos e secretaria|Recriar histórico escolar
+ASU-124|Documentos e secretaria|Configurar tipos de documentos exigidos
+ASU-125|Documentos e secretaria|Configurar assinaturas em relatórios pedagógicos
+ASU-126|Documentos e secretaria|Enviar documento individual para assinatura
+ASU-127|Documentos e secretaria|Enviar documentos em lote para assinatura
+ASU-128|Documentos e secretaria|Cadastrar requerimento
+ASU-129|Documentos e secretaria|Acompanhar requerimento
+ASU-130|Documentos e secretaria|Imprimir comprovante de requerimento
+ASU-131|Documentos e secretaria|Consultar histórico de alterações de requerimentos
+ASU-132|Documentos e secretaria|Emitir ata escolar
+ASU-133|Documentos e secretaria|Emitir resumo anual
+ASU-134|Documentos e secretaria|Emitir declaração personalizada
+ASU-135|Documentos e secretaria|Assinar contrato eletronicamente
+ASU-136|Documentos e secretaria|Disponibilizar documento no aplicativo da família
+ASU-137|Documentos e secretaria|Criar documentos personalizados com integração ao Word
+ASU-139|Contratos, bolsas e preços|Gerenciar contratos acadêmicos
+ASU-140|Contratos, bolsas e preços|Gerenciar convênios
+ASU-141|Contratos, bolsas e preços|Gerenciar bolsas de estudo
+ASU-143|Contratos, bolsas e preços|Faturar serviços acadêmicos
+ASU-144|Financeiro e pagamentos|Receber pagamento por boleto
+ASU-170|Financeiro e pagamentos|Registrar contas a pagar
+ASU-171|Financeiro e pagamentos|Conciliar movimentações bancárias
+ASU-190|Fiscal, contabilidade e orçamento|Gerenciar orçamento institucional
+ASU-191|Fiscal, contabilidade e orçamento|Gerenciar registros contábeis
+ASU-192|Fiscal, contabilidade e orçamento|Gerenciar obrigações fiscais
+ASU-194|Captação e processo seletivo|Cadastrar interessado em matrícula
+ASU-196|Captação e processo seletivo|Registrar origem do interessado
+ASU-198|Captação e processo seletivo|Captar interessados por formulário no site
+ASU-199|Captação e processo seletivo|Criar formulário de captação segmentado
+ASU-201|Captação e processo seletivo|Receber inscrição em processo seletivo
+ASU-202|Captação e processo seletivo|Gerenciar processo seletivo
+ASU-203|Captação e processo seletivo|Consultar histórico do candidato
+ASU-204|Captação e processo seletivo|Enviar e-mail a interessado
+ASU-206|Comunicação e calendário|Enviar mensagem em chat oficial
+ASU-207|Comunicação e calendário|Consultar histórico do chat
+ASU-208|Comunicação e calendário|Enviar comunicado
+ASU-209|Comunicação e calendário|Consultar confirmação de leitura
+ASU-210|Comunicação e calendário|Enviar notificação instantânea
+ASU-211|Comunicação e calendário|Consultar calendário de provas
+ASU-212|Comunicação e calendário|Consultar calendário de eventos
+ASU-213|Comunicação e calendário|Emitir carteirinha digital
+ASU-214|Comunicação e calendário|Solicitar autorização online
+ASU-215|Comunicação e calendário|Registrar reunião de responsáveis no calendário
+ASU-216|Comunicação e calendário|Registrar atividade extracurricular no calendário
+ASU-217|Comunicação e calendário|Coletar assinatura de autorização de passeio
+ASU-218|Comunicação e calendário|Criar enquete
+ASU-219|Comunicação e calendário|Consultar resultados de enquete
+ASU-220|Comunicação e calendário|Configurar canais de comunicação
+ASU-221|Comunicação e calendário|Registrar rotina escolar
+ASU-222|Comunicação e calendário|Personalizar campos da rotina escolar
+ASU-223|Comunicação e calendário|Consultar rotina escolar registrada
+ASU-224|Comunicação e calendário|Configurar calendário da rede
+ASU-225|Comunicação e calendário|Consultar mensagens recebidas
+ASU-226|Comunicação e calendário|Consultar mensagens enviadas
+ASU-227|Comunicação e calendário|Iniciar contato por integração com WhatsApp Web
+ASU-228|Ocorrências e atendimento|Registrar ocorrência do aluno
+ASU-229|Ocorrências e atendimento|Cadastrar tipos de ocorrência
+ASU-230|Ocorrências e atendimento|Cadastrar classificações disciplinares
+ASU-231|Ocorrências e atendimento|Cadastrar tipos de falta disciplinar
+ASU-232|Ocorrências e atendimento|Gerenciar atendimento ao estudante
+ASU-233|Pessoas, cargos e RH|Cadastrar cargos
+ASU-234|Pessoas, cargos e RH|Cadastrar funções profissionais
+ASU-235|Pessoas, cargos e RH|Cadastrar setores
+ASU-236|Pessoas, cargos e RH|Registrar formação acadêmica do funcionário
+ASU-239|Pessoas, cargos e RH|Cadastrar regimes de contratação
+ASU-245|Pessoas, cargos e RH|Emitir ficha de dados profissionais
+ASU-248|Pessoas, cargos e RH|Emitir carta de apresentação
+ASU-251|Biblioteca e acervo|Cadastrar obra
+ASU-253|Biblioteca e acervo|Excluir obra
+ASU-254|Biblioteca e acervo|Cadastrar autor
+ASU-255|Biblioteca e acervo|Editar autor
+ASU-256|Biblioteca e acervo|Cadastrar editora
+ASU-257|Biblioteca e acervo|Editar editora
+ASU-258|Biblioteca e acervo|Cadastrar tipo de mídia
+ASU-259|Biblioteca e acervo|Cadastrar idioma da obra
+ASU-260|Biblioteca e acervo|Cadastrar coleção
+ASU-261|Biblioteca e acervo|Cadastrar assunto da obra
+ASU-262|Biblioteca e acervo|Registrar empréstimo
+ASU-263|Biblioteca e acervo|Registrar devolução
+ASU-264|Biblioteca e acervo|Registrar empréstimo pelo número de tombo
+ASU-265|Biblioteca e acervo|Consultar empréstimos
+ASU-266|Biblioteca e acervo|Pesquisar obra
+ASU-267|Biblioteca e acervo|Pesquisar acervo digital por autor
+ASU-268|Biblioteca e acervo|Pesquisar acervo digital por gênero
+ASU-269|Biblioteca e acervo|Visualizar obra digital
+ASU-270|Biblioteca e acervo|Imprimir etiqueta de obra
+ASU-271|Biblioteca e acervo|Emitir relação de obras
+ASU-272|Biblioteca e acervo|Emitir relação de exemplares
+ASU-273|Biblioteca e acervo|Emitir relatório de empréstimos por turma
+ASU-274|Biblioteca e acervo|Associar vídeo ao cadastro de uma obra
+ASU-275|Biblioteca e acervo|Reservar item da biblioteca
+ASU-276|Biblioteca e acervo|Consultar pendências de devolução do aluno
+ASU-277|Estoque, patrimônio e compras|Cadastrar bem patrimonial
+ASU-278|Estoque, patrimônio e compras|Cadastrar produto de consumo
+ASU-279|Estoque, patrimônio e compras|Registrar entrada de material no almoxarifado
+ASU-280|Estoque, patrimônio e compras|Registrar saída de material do almoxarifado
+ASU-281|Estoque, patrimônio e compras|Consultar movimentações do almoxarifado
+ASU-282|Estoque, patrimônio e compras|Gerenciar compras institucionais
+ASU-283|Transporte e alimentação|Cadastrar fornecedor de transporte
+ASU-284|Transporte e alimentação|Registrar contrato de transporte
+ASU-285|Transporte e alimentação|Cadastrar rota de transporte
+ASU-286|Transporte e alimentação|Emitir relação de veículos
+ASU-287|Transporte e alimentação|Emitir relação de beneficiários do transporte
+ASU-288|Transporte e alimentação|Elaborar cardápio escolar
+ASU-289|Transporte e alimentação|Cadastrar grupos alimentares
+ASU-290|Acesso físico à escola|Controlar entrada de alunos
+ASU-291|Acesso físico à escola|Controlar saída de alunos
+ASU-292|Indicadores e relatórios|Consultar quantidade de matrículas por curso
+ASU-293|Indicadores e relatórios|Consultar quantidade de matrículas por etapa
+ASU-294|Indicadores e relatórios|Consultar quantidade de alunos por situação de matrícula
+ASU-295|Indicadores e relatórios|Consultar taxa de evasão
+ASU-296|Indicadores e relatórios|Consultar quantidade de disciplinas sem professor
+ASU-297|Indicadores e relatórios|Consultar quantidade de disciplinas cadastradas
+ASU-298|Indicadores e relatórios|Emitir relatório de turmas
+ASU-299|Indicadores e relatórios|Emitir relatório de professores
+ASU-300|Indicadores e relatórios|Consultar indicadores por ano letivo
+ASU-301|Indicadores e relatórios|Criar relatório gerencial personalizado
+ASU-302|Indicadores e relatórios|Apoiar preenchimento do Censo da Educação Básica
+ASU-303|Indicadores e relatórios|Coletar respostas de avaliação institucional
+ASU-304|Indicadores e relatórios|Receber alerta de risco de evasão
+ASU-305|Permissões e administração|Criar usuário
+ASU-306|Permissões e administração|Editar usuário
+ASU-307|Permissões e administração|Excluir usuário
+ASU-308|Permissões e administração|Criar acesso de aluno ao portal
+ASU-309|Permissões e administração|Criar acesso de responsável ao portal
+ASU-310|Permissões e administração|Vincular mais de um perfil ao mesmo usuário
+ASU-311|Permissões e administração|Personalizar nomenclaturas do sistema
+ASU-312|Permissões e administração|Restringir usuário a uma unidade
+ASU-313|Permissões e administração|Restringir professor às disciplinas atribuídas
+ASU-314|Permissões e administração|Conceder acesso de secretaria somente para consulta
+ASU-315|Permissões e administração|Conceder acesso pedagógico somente para consulta
+ASU-316|Permissões e administração|Conceder acesso financeiro somente para consulta
+ASU-317|Permissões e administração|Permitir baixa de parcela sem criação de débitos
+ASU-318|Permissões e administração|Restringir usuário à emissão fiscal
+ASU-319|Permissões e administração|Restringir usuário à cobrança de inadimplentes
+ASU-320|Permissões e administração|Restringir usuário à operação básica do almoxarifado
+ASU-321|Permissões e administração|Executar backup automático
+ASU-322|Portais e integrações|Disponibilizar portal do professor
+ASU-323|Portais e integrações|Disponibilizar portal do aluno
+ASU-324|Portais e integrações|Permitir consulta de notas pela família
+ASU-325|Portais e integrações|Permitir consulta de frequência pela família
+ASU-326|Portais e integrações|Permitir consulta de ocorrências pela família
+ASU-328|Portais e integrações|Integrar com Google Classroom
+ASU-334|Automação e IA|Disponibilizar agentes de IA para automação de processos
