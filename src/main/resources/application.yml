@@ -12,6 +12,10 @@ spring:
       connection-init-sql: SET search_path TO asu
   jackson:
     default-property-inclusion: non_null
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
 server:
   port: ${PORT:8080}
   forward-headers-strategy: framework

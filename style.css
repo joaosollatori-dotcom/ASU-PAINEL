@@ -114,7 +114,7 @@ form.panel {
   box-shadow: var(--shadow);
 }
 label { display: flex; flex-direction: column; gap: 5px; font-size: .875rem; font-weight: 650; }
-input, select, button {
+input, select, textarea, button {
   min-width: 0;
   padding: 8px 11px;
   border: 1px solid #c8d8eb;
@@ -123,6 +123,13 @@ input, select, button {
   background: var(--white);
   font: inherit;
 }
+textarea { min-height: 92px; resize: vertical; }
+fieldset { margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+legend { padding: 0 8px; font-weight: 700; color: var(--navy); }
+.stacked-form { display: grid; gap: 16px; }
+.form-grid { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 14px; align-items: end; }
+.check-field { flex-direction: row; align-items: center; min-height: 40px; gap: 8px; }
+.check-field input { width: 18px; height: 18px; flex: 0 0 auto; }
 select {
   appearance: none;
   padding-right: 32px;

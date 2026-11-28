@@ -1,0 +1,355 @@
+package br.com.asu.painel.enrollment;
+
+import br.com.asu.painel.academic.AcademicService;
+import br.com.asu.painel.common.BusinessException;
+import br.com.asu.painel.common.NotFoundException;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class EnrollmentOperationsService {
+    private static final List<String> APPLICATION_STATUSES =
+            List.of("Recebida", "Em análise", "Deferida", "Indeferida", "Cancelada");
+    private static final List<String> PHASE_TYPES =
+            List.of("Cadastro", "Documentos", "Análise", "Financeiro", "Enturmação", "Conclusão");
+
+    private final JdbcClient jdbc;
+    private final AcademicService academic;
+    private final StudentService students;
+    private final EnrollmentService enrollments;
+    private final ObjectMapper json;
+
+    public EnrollmentOperationsService(JdbcClient jdbc, AcademicService academic, StudentService students,
+            EnrollmentService enrollments, ObjectMapper json) {
+        this.jdbc = jdbc;
+        this.academic = academic;
+        this.students = students;
+        this.enrollments = enrollments;
+        this.json = json;
+    }
+
+    public record Settings(int unit, int year, boolean portalEnabled, boolean reenrollmentEnabled,
+            boolean financialStageRequired, boolean documentsRequiredBeforeApproval,
+            String instructions, String terms, OffsetDateTime updatedAt) {}
+    public record SettingsInput(boolean portalEnabled, boolean reenrollmentEnabled,
+            boolean financialStageRequired, boolean documentsRequiredBeforeApproval,
+            String instructions, String terms) {}
+
+    public record Phase(int id, int unit, int year, String name, String phaseType,
+            int position, boolean required, boolean active) {}
+    public record PhaseInput(@NotBlank String name, @NotBlank String phaseType,
+            @Min(1) int position, boolean required, boolean active) {}
+
+    public record Application(long id, UUID token, int unit, int year, String yearName,
+            Integer desiredClass, String desiredClassName, String kind, String studentName,
+            LocalDate birthDate, String cpf, String currentSchool, String guardianName,
+            String guardianRelationship, String guardianPhone, String guardianEmail,
+            String origin, String status, String formData, String reviewNotes,
+            OffsetDateTime submittedAt, OffsetDateTime reviewedAt,
+            Integer createdStudent, Integer createdEnrollment) {}
+    public record ApplicationInput(@NotNull Integer year, Integer desiredClass,
+            @NotBlank String kind, String origin, @Valid @NotNull StudentService.StudentInput student) {}
+    public record ApplicationStatusInput(@NotBlank String status, String reviewNotes) {}
+    public record ConvertApplicationInput(@NotNull Integer schoolClass, String origin) {}
+
+    public record Invitation(long id, int unit, int enrollment, String studentName, Integer guardian,
+            String guardianName, String guardianEmail, String guardianPhone, UUID token, String channel,
+            Integer destinationClass, String destinationClassName, String status,
+            OffsetDateTime expiresAt, OffsetDateTime sentAt, OffsetDateTime acceptedAt,
+            OffsetDateTime createdAt) {}
+    public record InvitationInput(Integer guardian, @NotBlank String channel,
+            Integer destinationClass, Integer validDays) {}
+    public record AcceptInvitationInput(Integer destinationClass) {}
+
+    public Settings settings(int unit, int year) {
+        academic.year(unit, year);
+        return jdbc.sql("""
+                SELECT unit,year,portal_enabled portalEnabled,reenrollment_enabled reenrollmentEnabled,
+                  financial_stage_required financialStageRequired,
+                  documents_required_before_approval documentsRequiredBeforeApproval,
+                  instructions,terms,updated_at updatedAt
+                FROM enrollment_settings WHERE unit=:unit AND year=:year
+                """).param("unit", unit).param("year", year).query(Settings.class).optional()
+                .orElse(new Settings(unit, year, false, false, false, false, "", "", null));
+    }
+
+    @Transactional
+    public Settings saveSettings(int unit, int year, SettingsInput input) {
+        academic.year(unit, year);
+        jdbc.sql("""
+                INSERT INTO enrollment_settings(unit,year,portal_enabled,reenrollment_enabled,
+                  financial_stage_required,documents_required_before_approval,instructions,terms)
+                VALUES (:unit,:year,:portal,:reenrollment,:financial,:documents,:instructions,:terms)
+                ON CONFLICT (unit,year) DO UPDATE SET portal_enabled=excluded.portal_enabled,
+                  reenrollment_enabled=excluded.reenrollment_enabled,
+                  financial_stage_required=excluded.financial_stage_required,
+                  documents_required_before_approval=excluded.documents_required_before_approval,
+                  instructions=excluded.instructions,terms=excluded.terms,updated_at=now()
+                """).param("unit", unit).param("year", year).param("portal", input.portalEnabled())
+                .param("reenrollment", input.reenrollmentEnabled()).param("financial", input.financialStageRequired())
+                .param("documents", input.documentsRequiredBeforeApproval())
+                .param("instructions", clean(input.instructions())).param("terms", clean(input.terms())).update();
+        return settings(unit, year);
+    }
+
+    public List<Phase> phases(int unit, int year) {
+        academic.year(unit, year);
+        return jdbc.sql("""
+                SELECT id,unit,year,name,phase_type phaseType,position,required,active
+                FROM enrollment_phases WHERE unit=:unit AND year=:year ORDER BY position
+                """).param("unit", unit).param("year", year).query(Phase.class).list();
+    }
+
+    @Transactional
+    public Phase createPhase(int unit, int year, PhaseInput input) {
+        academic.year(unit, year); validatePhase(input);
+        int id = jdbc.sql("""
+                INSERT INTO enrollment_phases(unit,year,name,phase_type,position,required,active)
+                VALUES (:unit,:year,:name,:type,:position,:required,:active) RETURNING id
+                """).param("unit", unit).param("year", year).param("name", input.name().trim())
+                .param("type", input.phaseType()).param("position", input.position())
+                .param("required", input.required()).param("active", input.active()).query(Integer.class).single();
+        return phase(unit, year, id);
+    }
+
+    @Transactional
+    public Phase updatePhase(int unit, int year, int id, PhaseInput input) {
+        phase(unit, year, id); validatePhase(input);
+        jdbc.sql("""
+                UPDATE enrollment_phases SET name=:name,phase_type=:type,position=:position,
+                  required=:required,active=:active WHERE id=:id AND unit=:unit AND year=:year
+                """).param("name", input.name().trim()).param("type", input.phaseType())
+                .param("position", input.position()).param("required", input.required())
+                .param("active", input.active()).param("id", id).param("unit", unit).param("year", year).update();
+        return phase(unit, year, id);
+    }
+
+    @Transactional
+    public void deletePhase(int unit, int year, int id) {
+        phase(unit, year, id);
+        jdbc.sql("DELETE FROM enrollment_phases WHERE id=:id AND unit=:unit AND year=:year")
+                .param("id", id).param("unit", unit).param("year", year).update();
+    }
+
+    private Phase phase(int unit, int year, int id) {
+        return jdbc.sql("""
+                SELECT id,unit,year,name,phase_type phaseType,position,required,active
+                FROM enrollment_phases WHERE id=:id AND unit=:unit AND year=:year
+                """).param("id", id).param("unit", unit).param("year", year).query(Phase.class).optional()
+                .orElseThrow(() -> new NotFoundException("Fase de matrícula não encontrada."));
+    }
+
+    public List<Application> applications(int unit, String status) {
+        String sql = """
+                SELECT a.id,a.token,a.unit,a.year,y.name yearName,a.desired_class desiredClass,
+                  coalesce(c.name,'') desiredClassName,a.kind,a.student_name studentName,a.birth_date birthDate,
+                  a.cpf,a.current_school currentSchool,a.guardian_name guardianName,
+                  a.guardian_relationship guardianRelationship,a.guardian_phone guardianPhone,
+                  a.guardian_email guardianEmail,a.origin,a.status,a.form_data::text formData,
+                  a.review_notes reviewNotes,a.submitted_at submittedAt,a.reviewed_at reviewedAt,
+                  a.created_student createdStudent,a.created_enrollment createdEnrollment
+                FROM enrollment_applications a JOIN years y ON y.id=a.year
+                LEFT JOIN classes c ON c.id=a.desired_class WHERE a.unit=:unit
+                """;
+        if (clean(status).isEmpty()) return jdbc.sql(sql + " ORDER BY a.submitted_at DESC")
+                .param("unit", unit).query(Application.class).list();
+        return jdbc.sql(sql + " AND a.status=:status ORDER BY a.submitted_at DESC")
+                .param("unit", unit).param("status", status).query(Application.class).list();
+    }
+
+    public Application requireApplication(int unit, long id) {
+        return applications(unit, "").stream().filter(item -> item.id() == id).findFirst()
+                .orElseThrow(() -> new NotFoundException("Inscrição de matrícula não encontrada."));
+    }
+
+    @Transactional
+    public Application createApplication(int unit, ApplicationInput input) {
+        academic.year(unit, input.year());
+        if (input.desiredClass() != null) {
+            AcademicService.SchoolClass target = academic.schoolClass(unit, input.desiredClass());
+            if (target.year() != input.year()) throw new BusinessException("Turma e ano letivo não correspondem.");
+        }
+        if (!List.of("Nova matrícula", "Rematrícula").contains(input.kind()))
+            throw new BusinessException("Tipo de inscrição inválido.");
+        if (input.student().birth() == null) throw new BusinessException("Informe a data de nascimento do aluno.");
+        String cpfDigits = clean(input.student().cpf()).replaceAll("\\D", "");
+        if (!cpfDigits.isEmpty() && !StudentService.validCpf(cpfDigits))
+            throw new BusinessException("CPF do aluno inválido.");
+        StudentService.GuardianInput guardian = primaryGuardian(input.student());
+        if (guardian == null || clean(guardian.name()).isEmpty())
+            throw new BusinessException("Informe ao menos um responsável pelo aluno.");
+        try {
+            long id = jdbc.sql("""
+                    INSERT INTO enrollment_applications(unit,year,desired_class,kind,student_name,birth_date,
+                      cpf,current_school,guardian_name,guardian_relationship,guardian_phone,guardian_email,
+                      origin,form_data)
+                    VALUES (:unit,:year,:class,:kind,:studentName,:birthDate,:cpf,:school,:guardianName,
+                      :relationship,:guardianPhone,:guardianEmail,:origin,CAST(:formData AS jsonb)) RETURNING id
+                    """).param("unit", unit).param("year", input.year()).param("class", input.desiredClass())
+                    .param("kind", input.kind()).param("studentName", input.student().name().trim())
+                    .param("birthDate", input.student().birth()).param("cpf", clean(input.student().cpf()))
+                    .param("school", clean(input.student().currentSchool())).param("guardianName", guardian.name().trim())
+                    .param("relationship", guardian == input.student().mother() ? "Mãe" : "Pai")
+                    .param("guardianPhone", clean(guardian.phone())).param("guardianEmail", clean(guardian.email()))
+                    .param("origin", defaulted(input.origin(), "Portal de pré-matrícula"))
+                    .param("formData", json.writeValueAsString(input.student())).query(Long.class).single();
+            event(unit, null, id, null, "INSCRIÇÃO_RECEBIDA", "Inscrição recebida pelo portal.");
+            return requireApplication(unit, id);
+        } catch (JsonProcessingException error) {
+            throw new BusinessException("Não foi possível registrar os dados da inscrição.");
+        }
+    }
+
+    @Transactional
+    public Application updateApplicationStatus(int unit, long id, ApplicationStatusInput input) {
+        Application current = requireApplication(unit, id);
+        if (!APPLICATION_STATUSES.contains(input.status())) throw new BusinessException("Situação de inscrição inválida.");
+        if ("Convertida".equals(current.status())) throw new BusinessException("Inscrição já convertida em matrícula.");
+        jdbc.sql("""
+                UPDATE enrollment_applications SET status=:status,review_notes=:notes,reviewed_at=now()
+                WHERE id=:id AND unit=:unit
+                """).param("status", input.status()).param("notes", clean(input.reviewNotes()))
+                .param("id", id).param("unit", unit).update();
+        event(unit, null, id, null, "INSCRIÇÃO_" + normalize(input.status()), clean(input.reviewNotes()));
+        return requireApplication(unit, id);
+    }
+
+    @Transactional
+    public EnrollmentService.Enrollment convertApplication(int unit, long id, ConvertApplicationInput input) {
+        Application application = requireApplication(unit, id);
+        if (!"Deferida".equals(application.status()))
+            throw new BusinessException("Defira a inscrição antes de convertê-la em matrícula.");
+        if (application.createdEnrollment() != null) throw new BusinessException("Inscrição já convertida.");
+        try {
+            StudentService.StudentInput studentInput = json.readValue(application.formData(), StudentService.StudentInput.class);
+            StudentService.StudentDetail student = students.create(unit, studentInput);
+            EnrollmentService.Enrollment enrollment = enrollments.create(unit,
+                    new EnrollmentService.EnrollmentInput(student.student().id(), input.schoolClass(),
+                            defaulted(input.origin(), application.origin())));
+            jdbc.sql("""
+                    UPDATE enrollment_applications SET status='Convertida',reviewed_at=now(),
+                      created_student=:student,created_enrollment=:enrollment WHERE id=:id AND unit=:unit
+                    """).param("student", student.student().id()).param("enrollment", enrollment.id())
+                    .param("id", id).param("unit", unit).update();
+            jdbc.sql("UPDATE enrollments SET application=:application WHERE id=:enrollment")
+                    .param("application", id).param("enrollment", enrollment.id()).update();
+            event(unit, enrollment.id(), id, student.student().id(), "INSCRIÇÃO_CONVERTIDA", "Matrícula criada a partir da inscrição.");
+            return enrollments.require(unit, enrollment.id());
+        } catch (JsonProcessingException error) {
+            throw new BusinessException("Os dados completos da inscrição não puderam ser lidos.");
+        }
+    }
+
+    public List<Invitation> invitations(int unit, Integer enrollment) {
+        String sql = """
+                SELECT i.id,i.unit,i.enrollment,s.name studentName,i.guardian,coalesce(g.name,'') guardianName,
+                  coalesce(g.email,'') guardianEmail,coalesce(g.phone,'') guardianPhone,i.token,i.channel,
+                  i.destination_class destinationClass,coalesce(c.name,'') destinationClassName,i.status,
+                  i.expires_at expiresAt,i.sent_at sentAt,i.accepted_at acceptedAt,i.created_at createdAt
+                FROM reenrollment_invitations i JOIN enrollments e ON e.id=i.enrollment
+                JOIN people s ON s.id=e.student LEFT JOIN people g ON g.id=i.guardian
+                LEFT JOIN classes c ON c.id=i.destination_class WHERE i.unit=:unit
+                """;
+        if (enrollment == null) return jdbc.sql(sql + " ORDER BY i.created_at DESC")
+                .param("unit", unit).query(Invitation.class).list();
+        return jdbc.sql(sql + " AND i.enrollment=:enrollment ORDER BY i.created_at DESC")
+                .param("unit", unit).param("enrollment", enrollment).query(Invitation.class).list();
+    }
+
+    @Transactional
+    public Invitation createInvitation(int unit, int enrollmentId, InvitationInput input) {
+        EnrollmentService.Enrollment enrollment = enrollments.require(unit, enrollmentId);
+        if (input.destinationClass() != null) academic.schoolClass(unit, input.destinationClass());
+        if (!List.of("Link", "E-mail", "WhatsApp").contains(input.channel()))
+            throw new BusinessException("Canal de envio inválido.");
+        int days = input.validDays() == null ? 30 : Math.max(1, Math.min(input.validDays(), 120));
+        long id = jdbc.sql("""
+                INSERT INTO reenrollment_invitations(unit,enrollment,guardian,channel,destination_class,expires_at)
+                VALUES (:unit,:enrollment,:guardian,:channel,:class,now()+(:days * interval '1 day')) RETURNING id
+                """).param("unit", unit).param("enrollment", enrollment.id()).param("guardian", input.guardian())
+                .param("channel", input.channel()).param("class", input.destinationClass()).param("days", days)
+                .query(Long.class).single();
+        event(unit, enrollment.id(), null, enrollment.student(), "LINK_REMATRÍCULA_CRIADO", input.channel());
+        return requireInvitation(unit, id);
+    }
+
+    @Transactional
+    public Invitation markInvitationSent(int unit, long id) {
+        Invitation invitation = requireInvitation(unit, id);
+        jdbc.sql("UPDATE reenrollment_invitations SET status='Enviado',sent_at=now() WHERE id=:id AND unit=:unit")
+                .param("id", id).param("unit", unit).update();
+        event(unit, invitation.enrollment(), null, null, "LINK_REMATRÍCULA_ENVIADO", invitation.channel());
+        return requireInvitation(unit, id);
+    }
+
+    @Transactional
+    public EnrollmentService.Enrollment acceptInvitation(UUID token, AcceptInvitationInput input) {
+        Invitation invitation = invitationByToken(token);
+        if (OffsetDateTime.now().isAfter(invitation.expiresAt())) {
+            jdbc.sql("UPDATE reenrollment_invitations SET status='Expirado' WHERE id=:id").param("id", invitation.id()).update();
+            throw new BusinessException("Este link de rematrícula expirou.");
+        }
+        if (List.of("Aceito", "Cancelado", "Expirado").contains(invitation.status()))
+            throw new BusinessException("Este link de rematrícula não está disponível.");
+        Integer destination = invitation.destinationClass() == null ? input.destinationClass() : invitation.destinationClass();
+        if (destination == null) throw new BusinessException("Selecione a turma da rematrícula.");
+        EnrollmentService.Enrollment created = enrollments.reenroll(invitation.unit(), invitation.enrollment(),
+                new EnrollmentService.ReenrollmentInput(destination));
+        jdbc.sql("UPDATE reenrollment_invitations SET status='Aceito',accepted_at=now() WHERE id=:id")
+                .param("id", invitation.id()).update();
+        event(invitation.unit(), created.id(), null, created.student(), "REMATRÍCULA_ONLINE_CONCLUÍDA", "Link aceito pelo responsável.");
+        return created;
+    }
+
+    public Invitation invitationByToken(UUID token) {
+        return jdbc.sql("""
+                SELECT i.id,i.unit,i.enrollment,s.name studentName,i.guardian,coalesce(g.name,'') guardianName,
+                  coalesce(g.email,'') guardianEmail,coalesce(g.phone,'') guardianPhone,i.token,i.channel,
+                  i.destination_class destinationClass,coalesce(c.name,'') destinationClassName,i.status,
+                  i.expires_at expiresAt,i.sent_at sentAt,i.accepted_at acceptedAt,i.created_at createdAt
+                FROM reenrollment_invitations i JOIN enrollments e ON e.id=i.enrollment
+                JOIN people s ON s.id=e.student LEFT JOIN people g ON g.id=i.guardian
+                LEFT JOIN classes c ON c.id=i.destination_class WHERE i.token=:token
+                """).param("token", token).query(Invitation.class).optional()
+                .orElseThrow(() -> new NotFoundException("Link de rematrícula não encontrado."));
+    }
+
+    private Invitation requireInvitation(int unit, long id) {
+        return invitations(unit, null).stream().filter(item -> item.id() == id).findFirst()
+                .orElseThrow(() -> new NotFoundException("Convite de rematrícula não encontrado."));
+    }
+
+    private void event(int unit, Integer enrollment, Long application, Integer student, String type, String description) {
+        jdbc.sql("""
+                INSERT INTO enrollment_events(unit,enrollment,application,student,event_type,description)
+                VALUES (:unit,:enrollment,:application,:student,:type,:description)
+                """).param("unit", unit).param("enrollment", enrollment).param("application", application)
+                .param("student", student).param("type", type).param("description", clean(description)).update();
+    }
+
+    private void validatePhase(PhaseInput input) {
+        if (!PHASE_TYPES.contains(input.phaseType())) throw new BusinessException("Tipo de fase inválido.");
+    }
+    private static StudentService.GuardianInput primaryGuardian(StudentService.StudentInput student) {
+        if (student.mother() != null && !clean(student.mother().name()).isEmpty()) return student.mother();
+        if (student.father() != null && !clean(student.father().name()).isEmpty()) return student.father();
+        return null;
+    }
+    private static String normalize(String value) {
+        return value.toUpperCase().replace(' ', '_').replace('Á', 'A').replace('Í', 'I');
+    }
+    private static String clean(String value) { return value == null ? "" : value.trim(); }
+    private static String defaulted(String value, String fallback) { return clean(value).isEmpty() ? fallback : clean(value); }
+}

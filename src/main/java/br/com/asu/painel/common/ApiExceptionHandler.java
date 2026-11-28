@@ -5,10 +5,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -29,6 +31,17 @@ public class ApiExceptionHandler {
             fields.putIfAbsent(field.getField(), field.getDefaultMessage());
         }
         return response(HttpStatus.BAD_REQUEST, "Revise os dados informados.", fields);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<Map<String, Object>> uploadTooLarge(MaxUploadSizeExceededException error) {
+        return response(HttpStatus.PAYLOAD_TOO_LARGE, "O arquivo deve possuir no máximo 10 MB.", Map.of());
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<Map<String, Object>> conflict(DataIntegrityViolationException error) {
+        return response(HttpStatus.CONFLICT,
+                "Já existe um registro com estes dados ou alguma informação relacionada é inválida.", Map.of());
     }
 
     private ResponseEntity<Map<String, Object>> response(HttpStatus status, String message, Object details) {
