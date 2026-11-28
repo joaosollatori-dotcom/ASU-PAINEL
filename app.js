@@ -69,8 +69,45 @@ function reportError(error) {
   }
 }
 
+const navIcons = [
+  '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+  '<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2m2-16a3 3 0 0 1 0 6m2 10v-2a6 6 0 0 0-3-5"/>',
+  '<rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 4V2h6v2M9 10h6m-6 4h6m-6 4h3"/>',
+  '<path d="m2 9 10-6 10 6-10 6zM6 12v6l6 3 6-3v-6m4-3v8"/>',
+  '<path d="M12 5v16M3 4h4a5 5 0 0 1 5 2 5 5 0 0 1 5-2h4v15h-4a5 5 0 0 0-5 2 5 5 0 0 0-5-2H3z"/>',
+  '<path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4m-9 4v10M7 5l10 5"/>',
+  '<path d="M12 8v8m-4-4h8M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>'
+];
+let navState = null;
+try { navState=JSON.parse(localStorage.getItem("asu-navigation")||"null"); } catch {}
+function saveNavState() { try { localStorage.setItem("asu-navigation",JSON.stringify(navState)); } catch {} }
 function renderNav(route) {
-  $("#main-nav").innerHTML = Object.entries(navGroups).map(([group,links]) => `<section class="nav-group"><h2>${group}</h2>${links.map(([key,label])=>`<a href="#${key}${["alunos","documentos-aluno","uniformes","matriculas","emprestimos"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}" ${route===key?'aria-current="page"':""}>${label}</a>`).join("")}</section>`).join("");
+  const groups=Object.entries(navGroups);
+  const activeGroup=groups.findIndex(([,links])=>links.some(([key])=>key===route));
+  if(!navState || navState.route!==route)navState={route,expanded:activeGroup<0?0:activeGroup};
+  const nav=$("#main-nav");
+  const scrollTop=nav.scrollTop;
+  nav.innerHTML=groups.map(([group,links],index)=>{
+    const open=navState.expanded===index;
+    return `<section class="nav-group ${index===activeGroup?"is-current-group":""}">
+      <h2><button type="button" class="nav-toggle" id="nav-toggle-${index}" aria-expanded="${open}" aria-controls="nav-panel-${index}">
+        <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${navIcons[index]}</svg></span>
+        <span class="nav-group-name">${esc(group)}</span><svg class="nav-chevron" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button></h2>
+      <div class="nav-panel ${open?"is-open":""}" id="nav-panel-${index}" role="region" aria-labelledby="nav-toggle-${index}" ${open?"":"inert"}><div class="nav-links">${links.map(([key,label])=>`<a href="#${key}${["alunos","documentos-aluno","uniformes","matriculas","emprestimos"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}" ${route===key?'aria-current="page"':""}><span>${esc(label)}</span>${route===key?'<span class="nav-current-dot" aria-hidden="true"></span>':""}</a>`).join("")}</div></div>
+    </section>`;
+  }).join("");
+  nav.scrollTop=scrollTop;
+  nav.querySelectorAll(".nav-toggle").forEach((button,index)=>button.onclick=()=>{
+    navState.expanded=navState.expanded===index?null:index;
+    nav.querySelectorAll(".nav-toggle").forEach((toggle,position)=>{
+      const open=navState.expanded===position;
+      toggle.setAttribute("aria-expanded",String(open));
+      const panel=$("#"+toggle.getAttribute("aria-controls"));panel.classList.toggle("is-open",open);panel.inert=!open;
+    });
+    saveNavState();
+  });
+  saveNavState();
 }
 
 async function loadUnits() {

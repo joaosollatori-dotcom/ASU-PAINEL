@@ -117,3 +117,15 @@ test('pré-inscrição admite responsável com vínculo diferente de mãe e pai'
  await page.locator('#application-form [name="year"]').selectOption('10');await page.locator('#application-form [name="name"]').fill('Participante');await page.locator('#application-form [name="birth"]').fill('2010-01-02');await page.locator('[name="otherRelationship"]').fill('Avó');await page.locator('[name="otherName"]').fill('Responsável indicado');await page.locator('#application-form button').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Inscrição recebida.');
  const write=writes.find(item=>item.path.endsWith('/enrollment-applications'));const guardian=JSON.parse(write.body).student.additionalGuardians[0];assert.equal(guardian.relationship,'Avó');assert.equal(guardian.person.authorizedPickup,false);
 });
+test('sidebar abre sanfonas por teclado e acompanha a página ativa',async()=>{
+ await open('inicio');
+ const project=page.getByRole('button',{name:'Projeto',exact:true});const library=page.getByRole('button',{name:'Biblioteca',exact:true});
+ assert.equal(await project.getAttribute('aria-expanded'),'true');
+ await library.focus();await library.press('Enter');assert.equal(await library.getAttribute('aria-expanded'),'true');assert.equal(await project.getAttribute('aria-expanded'),'false');
+ assert.equal(await page.locator('#nav-panel-0').getAttribute('inert'),'');
+ await library.press('Enter');assert.equal(await library.getAttribute('aria-expanded'),'false');
+ await library.press('Enter');await page.locator('#main-nav a[href="#acervo"]').click();await page.locator('#app h1').filter({hasText:'Obras'}).waitFor();
+ assert.equal(await page.locator('#main-nav a[aria-current="page"]').getAttribute('href'),'#acervo');
+ await page.reload();await page.locator('#app h1').filter({hasText:'Obras'}).waitFor();assert.equal(await page.getByRole('button',{name:'Biblioteca',exact:true}).getAttribute('aria-expanded'),'true');
+ assert.equal(writes.length,0);
+});
