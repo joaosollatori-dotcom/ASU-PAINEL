@@ -31,4 +31,7 @@ public class PeopleController {
     }
     @PutMapping("/{id}") PeopleService.Person update(@PathVariable int unitId, @PathVariable int id,
             @Valid @RequestBody PeopleService.PersonInput input) { return service.update(unitId, id, input); }
+    @GetMapping("/{id}/roles") List<String> roles(@PathVariable int unitId,@PathVariable int id){return service.roles(unitId,id);}
+    @PutMapping("/{id}/roles") List<String> addRoles(@PathVariable int unitId,@PathVariable int id,@RequestBody PeopleService.RolesInput input){return service.addRoles(unitId,id,input);}
+
 }

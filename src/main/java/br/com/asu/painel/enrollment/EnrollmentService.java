@@ -270,7 +270,7 @@ public class EnrollmentService {
     private static String csv(String value) { return '"' + clean(value).replace("\"", "\"\"") + '"'; }
 
     private void assertStudent(int unit, int student) {
-        boolean valid = jdbc.sql("SELECT EXISTS(SELECT 1 FROM people WHERE id=:student AND unit=:unit AND category='Aluno')")
+        boolean valid = jdbc.sql("SELECT EXISTS(SELECT 1 FROM people WHERE id=:student AND unit=:unit AND (category='Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=people.id AND pr.role='Aluno')))")
                 .param("student", student).param("unit", unit).query(Boolean.class).single();
         if (!valid) throw new BusinessException("Aluno inválido para esta unidade.");
     }

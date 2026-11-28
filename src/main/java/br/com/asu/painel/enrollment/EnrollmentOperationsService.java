@@ -215,11 +215,48 @@ public class EnrollmentOperationsService {
         }
     }
 
+    public record ApplicationDocument(long id, String documentType, String status, String notes, String fileName) {}
+    public List<ApplicationDocument> applicationDocuments(int unit, long id) {
+        requireApplication(unit, id);
+        return jdbc.sql("SELECT id,document_type documentType,status,notes,file_name fileName FROM application_documents WHERE unit=:unit AND application=:id ORDER BY id DESC")
+                .param("unit", unit).param("id", id).query(ApplicationDocument.class).list();
+    }
+    @Transactional
+    public List<ApplicationDocument> addApplicationDocument(int unit, long id, String type, String status, String notes, org.springframework.web.multipart.MultipartFile file) {
+        Application application = requireApplication(unit, id);
+        if (application.createdEnrollment() != null) throw new BusinessException("A inscrição já foi convertida. Use os documentos do participante.");
+        if (clean(type).isEmpty() || !List.of("Entregue", "Validado", "Dispensado").contains(status)) throw new BusinessException("Documento ou situação inválida.");
+        boolean waived = "Dispensado".equals(status);
+        if (waived && clean(notes).isEmpty()) throw new BusinessException("Justifique a dispensa.");
+        if (!waived && (file == null || file.isEmpty() || file.getSize() > StudentOperationsService.MAX_FILE_SIZE)) throw new BusinessException("Envie um arquivo de até 10 MB.");
+        try {
+            jdbc.sql("INSERT INTO application_documents(unit,application,document_type,status,notes,file_name,mime_type,content) VALUES (:unit,:application,:type,:status,:notes,:name,:mime,:content)")
+                .param("unit", unit).param("application", id).param("type", type.trim()).param("status", status).param("notes", clean(notes))
+                .param("name", waived ? null : file.getOriginalFilename()).param("mime", waived ? null : file.getContentType()).param("content", waived ? null : file.getBytes()).update();
+        } catch (java.io.IOException error) { throw new BusinessException("Não foi possível ler o arquivo."); }
+        return applicationDocuments(unit, id);
+    }
+    public StudentOperationsService.StoredFile applicationFile(int unit, long id, long document) {
+        requireApplication(unit, id);
+        return jdbc.sql("SELECT file_name fileName,coalesce(mime_type,'application/octet-stream') mimeType,content FROM application_documents WHERE id=:document AND unit=:unit AND application=:id AND content IS NOT NULL")
+                .param("document", document).param("unit", unit).param("id", id).query(StudentOperationsService.StoredFile.class).optional()
+                .orElseThrow(() -> new NotFoundException("Arquivo não encontrado."));
+    }
+    private void checkRequiredDocuments(int unit, Application application) {
+        boolean required = settings(unit, application.year()).documentsRequiredBeforeApproval()
+            || phases(unit, application.year()).stream().anyMatch(item -> item.active() && item.required() && "Documentos".equals(item.phaseType()));
+        if (!required) return;
+        List<String> missing = jdbc.sql("SELECT r.name FROM required_documents r WHERE r.unit=:unit AND r.active AND r.required AND NOT EXISTS(SELECT 1 FROM application_documents d WHERE d.application=:application AND d.unit=:unit AND d.document_type=r.name AND d.status IN ('Validado','Dispensado'))")
+                .param("unit", unit).param("application", application.id()).query(String.class).list();
+        if (!missing.isEmpty()) throw new BusinessException("Documentos aguardando validação ou dispensa justificada: " + String.join(", ", missing));
+    }
+
     @Transactional
     public Application updateApplicationStatus(int unit, long id, ApplicationStatusInput input) {
         Application current = requireApplication(unit, id);
         if (!APPLICATION_STATUSES.contains(input.status())) throw new BusinessException("Situação de inscrição inválida.");
         if ("Convertida".equals(current.status())) throw new BusinessException("Inscrição já convertida em matrícula.");
+        if ("Deferida".equals(input.status())) checkRequiredDocuments(unit, current);
         jdbc.sql("""
                 UPDATE enrollment_applications SET status=:status,review_notes=:notes,reviewed_at=now()
                 WHERE id=:id AND unit=:unit
@@ -235,6 +272,7 @@ public class EnrollmentOperationsService {
         if (!"Deferida".equals(application.status()))
             throw new BusinessException("Defira a inscrição antes de convertê-la em matrícula.");
         if (application.createdEnrollment() != null) throw new BusinessException("Inscrição já convertida.");
+        checkRequiredDocuments(unit, application);
         if (academic.schoolClass(unit, input.schoolClass()).year() != application.year())
             throw new BusinessException("A turma deve pertencer ao período da inscrição.");
         try {
@@ -248,6 +286,8 @@ public class EnrollmentOperationsService {
                       created_student=:student,created_enrollment=:enrollment WHERE id=:id AND unit=:unit
                     """).param("student", student.student().id()).param("enrollment", enrollment.id())
                     .param("id", id).param("unit", unit).update();
+            jdbc.sql("INSERT INTO student_documents(unit,student,enrollment,document_type,display_name,file_name,mime_type,size_bytes,content,status,notes) SELECT :unit,:student,:enrollment,document_type,document_type,file_name,coalesce(mime_type,'application/octet-stream'),octet_length(content),content,status,notes FROM application_documents WHERE unit=:unit AND application=:application AND content IS NOT NULL")
+                .param("unit", unit).param("student", student.student().id()).param("enrollment", enrollment.id()).param("application", id).update();
             jdbc.sql("UPDATE enrollments SET application=:application WHERE id=:enrollment")
                     .param("application", id).param("enrollment", enrollment.id()).update();
             event(unit, enrollment.id(), id, student.student().id(), "INSCRIÇÃO_CONVERTIDA", "Matrícula criada a partir da inscrição.");

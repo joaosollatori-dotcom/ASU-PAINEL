@@ -29,6 +29,7 @@ public class GradesService {
     public List<Mark> diary(int unit, int classId, int subjectId, int period) {
         AcademicService.SchoolClass schoolClass = academic.schoolClass(unit, classId);
         AcademicService.AcademicYear year = academic.year(unit, schoolClass.year());
+        if (!"Notas".equals(schoolClass.evaluationMode())) throw new BusinessException("Esta turma não utiliza notas. Use Encontros e presença.");
         if (period < 1 || period > year.periods()) throw new BusinessException("Etapa fora do período configurado.");
         boolean validSubject = academic.subjects(unit, classId).stream().anyMatch(item -> item.id() == subjectId);
         if (!validSubject) throw new BusinessException("Disciplina não pertence à turma selecionada.");
@@ -82,6 +83,7 @@ public class GradesService {
 
     public List<Map<String, Object>> results(int unit, int classId) {
         AcademicService.SchoolClass schoolClass = academic.schoolClass(unit, classId);
+        if (!"Notas".equals(schoolClass.evaluationMode())) return List.of();
         AcademicService.AcademicYear year = academic.year(unit, schoolClass.year());
         return jdbc.sql("""
                 SELECT e.id enrollment,p.id student,p.name student_name,s.id subject,s.name subject_name,
@@ -95,7 +97,7 @@ public class GradesService {
                             WHEN avg(m.grade)>=:grade AND 100.0*(sum(m.lessons)-sum(m.absences))/nullif(sum(m.lessons),0)>=:attendance
                               THEN 'Aprovado' ELSE 'Em recuperação' END status
                 FROM enrollments e JOIN people p ON p.id=e.student JOIN subjects s ON s.class=e.class
-                LEFT JOIN marks m ON m.enrollment=e.id AND m.subject=s.id
+                LEFT JOIN marks m ON m.enrollment=e.id AND m.subject=s.id AND m.period BETWEEN 1 AND :periods
                 WHERE e.unit=:unit AND e.class=:class AND e.status='Ativa'
                 GROUP BY e.id,p.id,p.name,s.id,s.name ORDER BY p.name,s.name
                 """).param("unit", unit).param("class", classId).param("grade", year.minGrade())

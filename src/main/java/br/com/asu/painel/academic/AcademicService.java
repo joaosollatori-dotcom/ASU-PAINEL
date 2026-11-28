@@ -25,9 +25,9 @@ public class AcademicService {
             @DecimalMin("0") @DecimalMax("10") double minGrade,
             @DecimalMin("0") @DecimalMax("100") double minAttendance) {}
     public record SchoolClass(int id, int unit, int year, String yearName, String name, String course,
-            String stage, String grade, String shift, int capacity, long occupied, long available) {}
+            String stage, String grade, String shift, int capacity, long occupied, long available, String evaluationMode) {}
     public record ClassInput(@NotNull Integer year, @NotBlank String name, @NotBlank String course,
-            String stage, String grade, @NotBlank String shift, @Min(1) int capacity) {}
+            String stage, String grade, @NotBlank String shift, @Min(1) int capacity, String evaluationMode) {}
     public record Subject(int id, int unit, int schoolClass, String className, String name, Integer teacher, String teacherName) {}
     public record SubjectInput(@NotNull Integer schoolClass, @NotBlank String name, Integer teacher) {}
 
@@ -55,7 +55,7 @@ public class AcademicService {
     public List<SchoolClass> classes(int unit) {
         network.requireUnit(unit);
         return jdbc.sql("""
-                SELECT c.id,c.unit,c.year,y.name yearName,c.name,c.course,c.stage,c.grade,c.shift,c.capacity,
+                SELECT c.id,c.unit,c.year,y.name yearName,c.name,c.course,c.stage,c.grade,c.shift,c.capacity,c.evaluation_mode evaluationMode,
                   count(e.id) FILTER (WHERE e.status='Ativa') occupied,
                   greatest(c.capacity-count(e.id) FILTER (WHERE e.status='Ativa'),0) available
                 FROM classes c JOIN years y ON y.id=c.year
@@ -68,11 +68,11 @@ public class AcademicService {
     public SchoolClass createClass(int unit, ClassInput input) {
         AcademicYear year = year(unit, input.year());
         int id = jdbc.sql("""
-                INSERT INTO classes(unit,year,name,course,stage,grade,shift,capacity)
-                VALUES (:unit,:year,:name,:course,:stage,:grade,:shift,:capacity) RETURNING id
+                INSERT INTO classes(unit,year,name,course,stage,grade,shift,capacity,evaluation_mode)
+                VALUES (:unit,:year,:name,:course,:stage,:grade,:shift,:capacity,:mode) RETURNING id
                 """).param("unit", unit).param("year", year.id()).param("name", input.name().trim())
                 .param("course", input.course().trim()).param("stage", input.stage() == null ? "" : input.stage().trim()).param("grade", input.grade() == null ? "" : input.grade().trim())
-                .param("shift", input.shift().trim()).param("capacity", input.capacity()).query(Integer.class).single();
+                .param("shift", input.shift().trim()).param("capacity", input.capacity()).param("mode", mode(input.evaluationMode())).query(Integer.class).single();
         return classes(unit).stream().filter(item -> item.id() == id).findFirst().orElseThrow();
     }
 
@@ -106,9 +106,47 @@ public class AcademicService {
         return subjects(unit, input.schoolClass()).stream().filter(item -> item.id() == id).findFirst().orElseThrow();
     }
 
+    @Transactional
+    public AcademicYear updateYear(int unit, int id, AcademicYearInput input) {
+        year(unit, id);
+        boolean outside = jdbc.sql("SELECT EXISTS(SELECT 1 FROM marks m JOIN enrollments e ON e.id=m.enrollment WHERE e.unit=:unit AND e.year=:year AND m.period>:periods)")
+                .param("unit", unit).param("year", id).param("periods", input.periods()).query(Boolean.class).single();
+        if (outside) throw new BusinessException("Há lançamentos em etapas que seriam removidas.");
+        jdbc.sql("UPDATE years SET name=:name,periods=:periods,min_grade=:grade,min_attendance=:attendance WHERE id=:id AND unit=:unit")
+                .param("name", input.name().trim()).param("periods", input.periods()).param("grade", input.minGrade()).param("attendance", input.minAttendance()).param("id", id).param("unit", unit).update();
+        return year(unit, id);
+    }
+    @Transactional
+    public SchoolClass updateClass(int unit, int id, ClassInput input) {
+        SchoolClass current = schoolClass(unit, id);
+        year(unit, input.year());
+        if (input.capacity() < current.occupied()) throw new BusinessException("Capacidade inferior ao número de inscrições ativas.");
+        if (input.year() != current.year() && jdbc.sql("SELECT EXISTS(SELECT 1 FROM enrollments WHERE class=:id)").param("id", id).query(Boolean.class).single())
+            throw new BusinessException("Uma turma com inscrições não pode mudar de período.");
+        jdbc.sql("UPDATE classes SET year=:year,name=:name,course=:course,stage=:stage,grade=:grade,shift=:shift,capacity=:capacity,evaluation_mode=:mode WHERE id=:id AND unit=:unit")
+                .param("year", input.year()).param("name", input.name().trim()).param("course", input.course().trim()).param("stage", input.stage() == null ? "" : input.stage().trim()).param("grade", input.grade() == null ? "" : input.grade().trim())
+                .param("shift", input.shift().trim()).param("capacity", input.capacity()).param("mode", input.evaluationMode() == null ? current.evaluationMode() : mode(input.evaluationMode())).param("id", id).param("unit", unit).update();
+        return schoolClass(unit, id);
+    }
+    @Transactional
+    public Subject updateSubject(int unit, int id, SubjectInput input) {
+        Subject current = subjects(unit, null).stream().filter(item -> item.id() == id).findFirst().orElseThrow(() -> new NotFoundException("Atividade não encontrada."));
+        schoolClass(unit, input.schoolClass());validateTeacher(unit, input.teacher());
+        if (current.schoolClass() != input.schoolClass() && jdbc.sql("SELECT EXISTS(SELECT 1 FROM marks WHERE subject=:id)").param("id", id).query(Boolean.class).single())
+            throw new BusinessException("Uma atividade com lançamentos não pode mudar de turma.");
+        jdbc.sql("UPDATE subjects SET name=:name,class=:class,teacher=:teacher WHERE id=:id AND unit=:unit")
+                .param("name", input.name().trim()).param("class", input.schoolClass()).param("teacher", input.teacher()).param("id", id).param("unit", unit).update();
+        return subjects(unit, null).stream().filter(item -> item.id() == id).findFirst().orElseThrow();
+    }
+
+    private static String mode(String value) {
+        String selected = value == null ? "Não definido" : value;
+        if (!List.of("Não definido","Notas","Frequência","Descritivo","Sem classificação").contains(selected)) throw new BusinessException("Modalidade de acompanhamento inválida.");
+        return selected;
+    }
     private void validateTeacher(int unit, Integer teacher) {
         if (teacher == null) return;
-        boolean valid = jdbc.sql("SELECT EXISTS(SELECT 1 FROM people WHERE id=:id AND unit=:unit AND category='Professor')")
+        boolean valid = jdbc.sql("SELECT EXISTS(SELECT 1 FROM people WHERE id=:id AND unit=:unit AND (category='Professor' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=people.id AND pr.role='Professor')))")
                 .param("id", teacher).param("unit", unit).query(Boolean.class).single();
         if (!valid) throw new BusinessException("Selecione um professor da unidade.");
     }

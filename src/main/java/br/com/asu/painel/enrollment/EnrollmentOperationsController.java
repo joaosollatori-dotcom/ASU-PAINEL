@@ -71,6 +71,20 @@ public class EnrollmentOperationsController {
         return service.convertApplication(unitId, id, input);
     }
 
+    @GetMapping("/api/v1/units/{unitId}/enrollment-applications/{id}/documents")
+    List<EnrollmentOperationsService.ApplicationDocument> applicationDocuments(@PathVariable int unitId, @PathVariable long id) { return service.applicationDocuments(unitId, id); }
+    @PostMapping(value="/api/v1/units/{unitId}/enrollment-applications/{id}/documents", consumes="multipart/form-data")
+    List<EnrollmentOperationsService.ApplicationDocument> addApplicationDocument(@PathVariable int unitId, @PathVariable long id,
+            @RequestParam String documentType, @RequestParam String status, @RequestParam(defaultValue="") String notes,
+            @org.springframework.web.bind.annotation.RequestPart(required=false) org.springframework.web.multipart.MultipartFile file) {
+        return service.addApplicationDocument(unitId, id, documentType, status, notes, file);
+    }
+    @GetMapping("/api/v1/units/{unitId}/enrollment-applications/{id}/documents/{document}/download")
+    org.springframework.http.ResponseEntity<byte[]> applicationFile(@PathVariable int unitId, @PathVariable long id, @PathVariable long document) {
+        var file = service.applicationFile(unitId, id, document);
+        return org.springframework.http.ResponseEntity.ok().header("Content-Disposition", org.springframework.http.ContentDisposition.attachment().filename(file.fileName(), java.nio.charset.StandardCharsets.UTF_8).build().toString()).contentType(org.springframework.http.MediaType.parseMediaType(file.mimeType())).body(file.content());
+    }
+
     @GetMapping("/api/v1/units/{unitId}/reenrollment-invitations")
     List<EnrollmentOperationsService.Invitation> invitations(@PathVariable int unitId,
             @RequestParam(required = false) Integer enrollment) { return service.invitations(unitId, enrollment); }

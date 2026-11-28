@@ -48,7 +48,7 @@ public class NetworkService {
     public Map<String, Object> dashboard() {
         List<Map<String, Object>> units = jdbc.sql("""
                 SELECT u.id,u.name,
-                  count(distinct p.id) FILTER (WHERE p.category='Aluno') students,
+                  count(distinct p.id) FILTER (WHERE (p.category='Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=p.id AND pr.role='Aluno'))) students,
                   count(distinct c.id) classes,
                   count(distinct e.id) FILTER (WHERE e.status='Ativa') active_enrollments,
                   count(distinct s.id) FILTER (WHERE s.teacher IS NULL) subjects_without_teacher
