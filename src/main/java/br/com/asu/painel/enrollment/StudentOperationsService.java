@@ -127,15 +127,15 @@ public class StudentOperationsService {
 
     @Transactional
     public Document updateDocument(int unit, int student, long documentId, DocumentInput input) {
-        requireDocument(unit, student, documentId);
+        Document current = requireDocument(unit, student, documentId);
         validateDocumentStatus(input.status());
         jdbc.sql("""
                 UPDATE student_documents SET enrollment=:enrollment,document_type=:type,
                   display_name=:displayName,status=:status,returned_on=:returnedOn,notes=:notes,updated_at=now()
                 WHERE id=:id AND unit=:unit AND student=:student
-                """).param("enrollment", input.enrollment()).param("type", input.documentType().trim())
+                """).param("enrollment", input.enrollment() == null ? current.enrollment() : input.enrollment()).param("type", input.documentType().trim())
                 .param("displayName", input.displayName().trim()).param("status", input.status())
-                .param("returnedOn", input.returnedOn()).param("notes", clean(input.notes()))
+                .param("returnedOn", input.returnedOn() == null ? current.returnedOn() : input.returnedOn()).param("notes", input.notes() == null ? current.notes() : clean(input.notes()))
                 .param("id", documentId).param("unit", unit).param("student", student).update();
         return requireDocument(unit, student, documentId);
     }
@@ -144,6 +144,10 @@ public class StudentOperationsService {
     public Document replaceFile(int unit, int student, long documentId, MultipartFile file) {
         requireDocument(unit, student, documentId);
         validateFile(file);
+        jdbc.sql("SELECT id FROM student_documents WHERE id=:id AND unit=:unit AND student=:student FOR UPDATE")
+                .param("id", documentId).param("unit", unit).param("student", student).query(Long.class).single();
+        jdbc.sql("INSERT INTO student_document_versions(document,version,file_name,mime_type,size_bytes,content) SELECT id,version,file_name,mime_type,size_bytes,content FROM student_documents WHERE id=:id")
+                .param("id", documentId).update();
         try {
             jdbc.sql("""
                     UPDATE student_documents SET file_name=:fileName,mime_type=:mimeType,size_bytes=:size,
@@ -166,6 +170,19 @@ public class StudentOperationsService {
                 FROM student_documents WHERE id=:id AND unit=:unit AND student=:student
                 """).param("id", documentId).param("unit", unit).param("student", student)
                 .query(StoredFile.class).single();
+    }
+
+    public record FileVersion(int version, String fileName, int sizeBytes, OffsetDateTime archivedAt) {}
+    public List<FileVersion> versions(int unit, int student, long documentId) {
+        requireDocument(unit, student, documentId);
+        return jdbc.sql("SELECT version,file_name fileName,size_bytes sizeBytes,archived_at archivedAt FROM student_document_versions WHERE document=:id ORDER BY version DESC")
+                .param("id", documentId).query(FileVersion.class).list();
+    }
+    public StoredFile downloadVersion(int unit, int student, long documentId, int version) {
+        requireDocument(unit, student, documentId);
+        return jdbc.sql("SELECT file_name fileName,mime_type mimeType,content FROM student_document_versions WHERE document=:id AND version=:version")
+                .param("id", documentId).param("version", version).query(StoredFile.class).optional()
+                .orElseThrow(() -> new NotFoundException("Versão não encontrada."));
     }
 
     private Document requireDocument(int unit, int student, long id) {

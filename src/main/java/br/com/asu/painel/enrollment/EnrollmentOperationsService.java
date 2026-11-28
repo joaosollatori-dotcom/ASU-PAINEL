@@ -23,7 +23,7 @@ public class EnrollmentOperationsService {
     private static final List<String> APPLICATION_STATUSES =
             List.of("Recebida", "Em análise", "Deferida", "Indeferida", "Cancelada");
     private static final List<String> PHASE_TYPES =
-            List.of("Cadastro", "Documentos", "Análise", "Financeiro", "Enturmação", "Conclusão");
+            List.of("Cadastro", "Documentos", "Análise", "Enturmação", "Conclusão");
 
     private final JdbcClient jdbc;
     private final AcademicService academic;
@@ -98,7 +98,7 @@ public class EnrollmentOperationsService {
                   documents_required_before_approval=excluded.documents_required_before_approval,
                   instructions=excluded.instructions,terms=excluded.terms,updated_at=now()
                 """).param("unit", unit).param("year", year).param("portal", input.portalEnabled())
-                .param("reenrollment", input.reenrollmentEnabled()).param("financial", input.financialStageRequired())
+                .param("reenrollment", input.reenrollmentEnabled()).param("financial", false)
                 .param("documents", input.documentsRequiredBeforeApproval())
                 .param("instructions", clean(input.instructions())).param("terms", clean(input.terms())).update();
         return settings(unit, year);
@@ -177,6 +177,9 @@ public class EnrollmentOperationsService {
     @Transactional
     public Application createApplication(int unit, ApplicationInput input) {
         academic.year(unit, input.year());
+        Settings configured = settings(unit, input.year());
+        if (!configured.portalEnabled()) throw new BusinessException("O portal de inscrições está fechado neste período.");
+        if ("Rematrícula".equals(input.kind()) && !configured.reenrollmentEnabled()) throw new BusinessException("A rematrícula está fechada neste período.");
         if (input.desiredClass() != null) {
             AcademicService.SchoolClass target = academic.schoolClass(unit, input.desiredClass());
             if (target.year() != input.year()) throw new BusinessException("Turma e ano letivo não correspondem.");
@@ -232,6 +235,8 @@ public class EnrollmentOperationsService {
         if (!"Deferida".equals(application.status()))
             throw new BusinessException("Defira a inscrição antes de convertê-la em matrícula.");
         if (application.createdEnrollment() != null) throw new BusinessException("Inscrição já convertida.");
+        if (academic.schoolClass(unit, input.schoolClass()).year() != application.year())
+            throw new BusinessException("A turma deve pertencer ao período da inscrição.");
         try {
             StudentService.StudentInput studentInput = json.readValue(application.formData(), StudentService.StudentInput.class);
             StudentService.StudentDetail student = students.create(unit, studentInput);
@@ -305,6 +310,8 @@ public class EnrollmentOperationsService {
             throw new BusinessException("Este link de rematrícula não está disponível.");
         Integer destination = invitation.destinationClass() == null ? input.destinationClass() : invitation.destinationClass();
         if (destination == null) throw new BusinessException("Selecione a turma da rematrícula.");
+        if (!settings(invitation.unit(), academic.schoolClass(invitation.unit(), destination).year()).reenrollmentEnabled())
+            throw new BusinessException("A rematrícula online está fechada no período de destino.");
         EnrollmentService.Enrollment created = enrollments.reenroll(invitation.unit(), invitation.enrollment(),
                 new EnrollmentService.ReenrollmentInput(destination));
         jdbc.sql("UPDATE reenrollment_invitations SET status='Aceito',accepted_at=now() WHERE id=:id")

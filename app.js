@@ -9,12 +9,28 @@ const previewMode = githubPages && !apiBase;
 const previewApi = previewMode ? window.createPreviewApi() : null;
 let units = [];
 let currentUnit = Number(localStorage.getItem("asu-unit") || 1);
+let renderVersion = 0;
+let activeHash = location.hash;
+let restoringHash = false;
+const dirtyForms = new Set();
+const params = () => new URLSearchParams(location.hash.split("?")[1] || "");
+const personLabel = person => `${person.name} — cód. ${person.id}${person.birth ? ` · ${formatDate(person.birth)}` : ""}`;
+const personOptions = (people, selected) => options(people.map(person => ({...person, name:personLabel(person)})), selected);
+const formatDate = date => /^\d{4}-\d{2}-\d{2}$/.test(date || "") ? date.split("-").reverse().join("/") : (date || "—");
+function canLeave() { return !dirtyForms.size || confirm("Há alterações não salvas. Deseja descartá-las e sair?"); }
+function saved(form) { dirtyForms.delete(form); }
+function connectionState(text, ok) {
+  const indicator=$(".online-indicator");
+  if(indicator) { indicator.title=text; indicator.style.background=ok?"#15803d":"#b45309"; indicator.setAttribute("aria-label",text); }
+}
 
 const navGroups = {
-  "Rede e pessoas": [["inicio","Visão geral"],["unidades","Unidades"],["pessoas","Pessoas"]],
-  "Matrículas": [["alunos","Ficha dos alunos"],["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
-  "Acadêmico": [["anos","Anos letivos"],["turmas","Turmas e vagas"],["disciplinas","Disciplinas"],["diario","Diário de classe"],["resultados","Resultados"]],
-  "Operações": [["acervo","Obras"],["exemplares","Exemplares"],["emprestimos","Empréstimos"],["materiais","Materiais"],["almoxarifado","Almoxarifado"]],
+  "Projeto": [["inicio","Visão geral"],["unidades","Unidades"]],
+  "Atendimento": [["alunos","Participantes"],["pessoas","Pessoas e responsáveis"]],
+  "Inscrições": [["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
+  "Atividades": [["anos","Anos letivos"],["turmas","Turmas e vagas"],["disciplinas","Atividades e educadores"],["diario","Diário de classe"],["resultados","Resultados"]],
+  "Biblioteca": [["acervo","Obras"],["exemplares","Exemplares"],["emprestimos","Empréstimos"]],
+  "Estoque e distribuição": [["materiais","Materiais"],["almoxarifado","Movimentos e entregas"]],
   "Configuração": [["conexao","Conexão do servidor"]]
 };
 
@@ -27,21 +43,21 @@ async function request(path, options = {}) {
     headers: isFormData ? (options.headers || {}) : {"Content-Type":"application/json", ...(options.headers || {})}
   });
   const body = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) throw new Error(body?.message || `Falha HTTP ${response.status}.`);
+  if (!response.ok) { const error = new Error(body?.message || `Falha HTTP ${response.status}.`); error.status=response.status; throw error; }
   return body;
 }
 
 const pageTitle = text => `<div class="page-heading"><div><span class="eyebrow">${esc(units.find(unit => unit.id === currentUnit)?.name || "Rede ASU")}</span><h1>${esc(text)}</h1></div><span class="mode-badge">${previewMode ? "Visualização gratuita" : "Dados do servidor"}</span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}>${esc(item.name)}</option>`).join("")}`;
 const table = (headers, rows) => `<div class="table-wrap"><table><thead><tr>${headers.map(header=>`<th>${esc(header)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${headers.length}" class="empty-state">Nenhum registro encontrado.</td></tr>`}</tbody></table></div>`;
-const input = (name,label,type="text",required=true,extra="") => `<label>${esc(label)}<input name="${name}" type="${type}" ${required?"required":""} ${extra}></label>`;
-const textarea = (name,label,value="",required=false) => `<label>${esc(label)}<textarea name="${name}" ${required?"required":""}>${esc(value)}</textarea></label>`;
+const input = (name,label,type="text",required=true,extra="") => `<label>${esc(label)}${required?" *":" (opcional)"}<input name="${name}" type="${type}" ${required?"required":""} ${extra}></label>`;
+const textarea = (name,label,value="",required=false) => `<label>${esc(label)}${required?" *":" (opcional)"}<textarea name="${name}" ${required?"required":""}>${esc(value)}</textarea></label>`;
 const checked = value => value ? "checked" : "";
 const value = data => `value="${esc(data ?? "")}"`;
 const toast = message => { const element=$("#toast"); element.textContent=message; element.classList.add("show"); clearTimeout(toast.timer); toast.timer=setTimeout(()=>element.classList.remove("show"),3000); };
 
 function renderNav(route) {
-  $("#main-nav").innerHTML = Object.entries(navGroups).map(([group,links]) => `<section class="nav-group"><h2>${group}</h2>${links.map(([key,label])=>`<a href="#${key}" ${route===key?'aria-current="page"':""}>${label}</a>`).join("")}</section>`).join("");
+  $("#main-nav").innerHTML = Object.entries(navGroups).map(([group,links]) => `<section class="nav-group"><h2>${group}</h2>${links.map(([key,label])=>`<a href="#${key}${["alunos","documentos-aluno","uniformes","matriculas","emprestimos"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}" ${route===key?'aria-current="page"':""}>${label}</a>`).join("")}</section>`).join("");
 }
 
 async function loadUnits() {
@@ -54,10 +70,12 @@ async function loadUnits() {
 
 async function dashboard() {
   const data = await request("/api/v1/dashboard");
-  const cards = [["Alunos cadastrados",data.totals.students,"pessoas"],["Turmas",data.totals.classes,"turmas"],["Matrículas ativas",data.totals.activeEnrollments,"matriculas"],["Disciplinas sem professor",data.totals.subjectsWithoutTeacher,"disciplinas"]]
+  const unit = data.units.find(item => Number(item.id) === currentUnit) || {};
+  data.totals = {students:unit.students||0, classes:unit.classes||0, activeEnrollments:unit.active_enrollments||0, subjectsWithoutTeacher:unit.subjects_without_teacher||0};
+  const cards = [["Alunos cadastrados",data.totals.students,"alunos"],["Turmas",data.totals.classes,"turmas"],["Matrículas ativas",data.totals.activeEnrollments,"matriculas"],["Disciplinas sem professor",data.totals.subjectsWithoutTeacher,"disciplinas"]]
     .map(([label,value,route])=>`<article class="metric"><span>${label}</span><strong>${value}</strong><a href="#${route}">Consultar</a></article>`).join("");
   const rows=data.units.map(unit=>`<tr><td>${esc(unit.name)}</td><td>${unit.students}</td><td>${unit.classes}</td><td>${unit.active_enrollments}</td><td>${unit.subjects_without_teacher}</td></tr>`).join("");
-  return pageTitle("Visão geral")+`${previewMode?'<p class="notice preview-notice"><strong>Modo de visualização:</strong> os dados são demonstrativos e reiniciam ao atualizar a página.</p>':""}<section class="overview">${cards}</section><section class="dashboard-block"><h2>Resumo por unidade</h2>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section>`;
+  return pageTitle("Visão geral")+`${previewMode?'<p class="notice preview-notice"><strong>Modo de visualização:</strong> os dados são demonstrativos e reiniciam ao atualizar a página.</p>':""}<p class="notice">Indicadores da unidade selecionada, em todos os períodos: participantes únicos cadastrados; turmas cadastradas; inscrições ativas (uma pessoa pode ter várias); atividades sem educador.</p><section class="overview">${cards}</section><section class="dashboard-block"><h2>Resumo por unidade</h2>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section>`;
 }
 
 async function unitsPage() {
@@ -67,8 +85,11 @@ async function unitsPage() {
 
 async function peoplePage() {
   const people=await request(`/api/v1/units/${currentUnit}/people`);
-  const rows=people.map(person=>`<tr><td>${esc(person.category)}</td><td>${esc(person.name)}</td><td>${esc(person.email||"—")}</td><td>${esc(person.phone||"—")}</td><td>${esc(person.birth||"—")}</td></tr>`).join("");
-  return pageTitle("Pessoas")+`<form class="panel" id="person-form"><label>Categoria<select name="category" required>${["Aluno","Responsável","Professor","Funcionário","Fornecedor"].map(value=>`<option>${value}</option>`).join("")}</select></label>${input("name","Nome")}${input("email","E-mail","email",false)}${input("phone","Celular","text",false)}${input("birth","Nascimento","date",false)}${input("education","Formação","text",false)}${input("contract","Regime de contratação","text",false)}<button>Cadastrar</button></form>${table(["Categoria","Nome","E-mail","Celular","Nascimento"],rows)}`;
+  const selected=people.find(item=>item.id===Number(params().get("person")));
+  const rows=people.map(person=>`<tr><td>${esc(person.category)}</td><td>${esc(personLabel(person))}</td><td>${esc(person.email||"—")}</td><td>${esc(person.phone||"—")}</td><td><a href="#${person.category==="Aluno"?`alunos?student=${person.id}`:`pessoas?person=${person.id}&edit=1`}">Abrir ficha</a></td></tr>`).join("");
+  return pageTitle("Pessoas e responsáveis")+`<p>Para incluir um participante, use <a href="#alunos?new=1">Novo participante</a>. O cadastro abaixo reúne os demais vínculos.</p><label>Filtrar por categoria<select id="people-category-filter"><option value="">Todas</option>${["Aluno","Responsável","Professor","Funcionário","Fornecedor"].map(item=>`<option>${item}</option>`).join("")}</select></label>
+    ${table(["Categoria","Pessoa / código / nascimento","E-mail","Contato","Ações"],rows)}
+    <form class="panel" id="person-form" data-person="${selected?.id||""}"><label>Categoria *<select name="category" required>${["Responsável","Professor","Funcionário","Fornecedor"].map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,value(selected?.name))}${input("email","E-mail","email",false,value(selected?.email))}${input("phone","Contato","tel",false,value(selected?.phone))}${input("birth","Nascimento","date",false,value(selected?.birth))}<span id="education-field">${input("education","Formação do educador","text",false,value(selected?.education))}</span><button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button></form>`;
 }
 
 function guardianFields(prefix, label, guardian = {}) {
@@ -81,8 +102,8 @@ function guardianFields(prefix, label, guardian = {}) {
     ${input(`${prefix}Occupation`,"Profissão","text",false,value(guardian.occupation))}
     ${input(`${prefix}Workplace`,"Local de trabalho","text",false,value(guardian.workplace))}
     <label class="check-field"><input name="${prefix}Legal" type="checkbox" ${checked(guardian.legalResponsible)}> Responsável legal</label>
-    <label class="check-field"><input name="${prefix}Financial" type="checkbox" ${checked(guardian.financialResponsible)}> Responsável financeiro</label>
-    <label class="check-field"><input name="${prefix}Pickup" type="checkbox" ${guardian.authorizedPickup===false?"": "checked"}> Autorizado a buscar</label>
+    <input type="hidden" name="${prefix}Financial" value="${guardian.financialResponsible?"on":""}">
+    <label class="check-field"><input name="${prefix}Pickup" type="checkbox" ${checked(guardian.authorizedPickup)}> Autorizado a buscar</label>
     <label class="check-field"><input name="${prefix}Lives" type="checkbox" ${checked(guardian.livesWithStudent)}> Mora com o aluno</label>
   </div></fieldset>`;
 }
@@ -99,7 +120,7 @@ function studentFields(detail = null) {
     ${input("rgIssuer","Órgão emissor do RG","text",false,value(student.rgIssuer))}
     ${input("rgState","UF do RG","text",false,`${value(student.rgState)} maxlength="2"`)}
     ${input("rgIssuedOn","Emissão do RG","date",false,value(student.rgIssuedOn))}
-    ${input("nationality","Nacionalidade","text",false,value(student.nationality||"Brasileira"))}
+    ${input("nationality","Nacionalidade","text",false,value(student.nationality||""))}
     ${input("birthPlace","Naturalidade","text",false,value(student.birthPlace))}
     ${input("gender","Gênero","text",false,value(student.gender))}
     ${input("raceColor","Raça/cor","text",false,value(student.raceColor))}
@@ -141,7 +162,7 @@ function buildGuardian(raw,prefix) {
 function buildStudentPayload(raw) {
   return {name:raw.name,email:raw.email||"",phone:raw.phone||"",birth:raw.birth||null,cpf:raw.cpf||"",
     rgNumber:raw.rgNumber||"",rgIssuer:raw.rgIssuer||"",rgState:raw.rgState||"",rgIssuedOn:raw.rgIssuedOn||null,
-    nationality:raw.nationality||"Brasileira",birthPlace:raw.birthPlace||"",gender:raw.gender||"",raceColor:raw.raceColor||"",
+    nationality:raw.nationality||"",birthPlace:raw.birthPlace||"",gender:raw.gender||"",raceColor:raw.raceColor||"",
     currentSchool:raw.currentSchool||"",previousSchool:raw.previousSchool||"",postalCode:raw.postalCode||"",
     street:raw.street||"",houseNumber:raw.houseNumber||"",complement:raw.complement||"",district:raw.district||"",
     city:raw.city||"",state:raw.state||"",emergencyContactName:raw.emergencyContactName||"",
@@ -151,19 +172,27 @@ function buildStudentPayload(raw) {
 }
 
 async function studentsPage() {
-  const params=new URLSearchParams(location.hash.split("?")[1]||"");
-  const studentId=Number(params.get("student")||0);
-  const [students,detail]=await Promise.all([request(`/api/v1/units/${currentUnit}/students`),studentId?request(`/api/v1/units/${currentUnit}/students/${studentId}`):null]);
-  const rows=students.map(item=>`<tr><td>${esc(item.name)}</td><td>${item.age??"—"}</td><td>${esc(item.cpf||"—")}</td><td>${esc(item.rgNumber||"—")}</td><td>${esc(item.currentSchool||"—")}</td><td>${esc(item.motherName||item.fatherName||"—")}</td><td><a href="#alunos?student=${item.id}">Editar ficha</a></td></tr>`).join("");
-  return pageTitle("Ficha dos alunos")+`${table(["Aluno","Idade","CPF","RG","Escola atual","Responsável","Ações"],rows)}
-    <section class="dashboard-block"><h2>${studentId?"Editar ficha completa":"Cadastrar aluno"}</h2>
-    <form class="stacked-form" id="student-form" data-student="${studentId||""}">${studentFields(detail)}
-    <div class="actions"><button>${studentId?"Salvar alterações":"Cadastrar aluno"}</button>${studentId?'<a class="button-secondary" href="#alunos">Cancelar edição</a>':""}</div></form></section>`;
+  const studentId=Number(params().get("student")||0);
+  const students=await request(`/api/v1/units/${currentUnit}/students`);
+  const detail=studentId?await request(`/api/v1/units/${currentUnit}/students/${studentId}`):null;
+  const rows=students.map(item=>`<tr><td>${esc(personLabel(item))}</td><td>${item.age??"—"}</td><td>${esc(item.phone||"—")}</td><td>${esc(item.motherName||item.fatherName||"—")}</td><td><a href="#alunos?student=${item.id}">Abrir ficha</a></td></tr>`).join("");
+  if(!studentId&&!params().has("new"))return pageTitle("Participantes")+`<a class="button-secondary" href="#alunos?new=1">Novo participante</a>${table(["Participante / código / nascimento","Idade","Contato","Responsável","Ações"],rows)}`;
+  if(detail&&!params().has("edit")) {
+    const [enrollments,documents,uniforms,loans]=await Promise.all([
+      request(`/api/v1/units/${currentUnit}/enrollments`),request(`/api/v1/units/${currentUnit}/students/${studentId}/documents`),request(`/api/v1/units/${currentUnit}/uniforms?student=${studentId}`),request(`/api/v1/units/${currentUnit}/library/loans`)]);
+    const student=detail.student;
+    return pageTitle(personLabel(student))+`<p>${esc(student.phone||"Contato não informado")} · ${esc(student.email||"E-mail não informado")}</p>
+      <div class="actions"><a href="#alunos?student=${studentId}&edit=1">Editar ficha</a><a href="#matriculas?student=${studentId}&new=1">Inscrever em atividade</a><a href="#documentos-aluno?student=${studentId}">Documentos (${documents.length})</a><a href="#uniformes?student=${studentId}">Uniformes (${uniforms.length})</a><a href="#emprestimos?student=${studentId}">Empréstimos (${loans.filter(item=>item.student===studentId).length})</a></div>
+      <h2>Inscrições e atividades</h2>${table(["Período","Turma","Situação"],enrollments.filter(item=>item.student===studentId).map(item=>`<tr><td>${esc(item.yearName)}</td><td><a href="#turmas?class=${item.schoolClass}">${esc(item.className)}</a></td><td>${esc(item.status)}</td></tr>`).join(""))}
+      <h2>Responsáveis</h2>${table(["Nome","Vínculo","Contato","Autorização para buscar"],detail.guardians.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.relationship)}</td><td>${esc(item.phone||item.email||"Não informado")}</td><td>${item.authorizedPickup?"Autorizado":"Sem autorização registrada"}</td></tr>`).join(""))}<a href="#alunos">Voltar à lista</a>`;
+  }
+  return pageTitle(studentId?"Editar participante":"Novo participante")+`<p>Campos com * são obrigatórios. As demais informações podem ser complementadas depois.</p><form class="stacked-form" id="student-form" data-student="${studentId||""}">${studentFields(detail)}<div class="actions"><button>Salvar participante</button><a href="#alunos${studentId?`?student=${studentId}`:""}">Voltar</a></div></form>`;
 }
 
 async function applicationsPage() {
   const [applications,years,classes]=await Promise.all([request(`/api/v1/units/${currentUnit}/enrollment-applications`),request(`/api/v1/units/${currentUnit}/academic/years`),request(`/api/v1/units/${currentUnit}/academic/classes`)]);
-  const rows=applications.map(item=>`<tr><td>${esc(item.studentName)}</td><td>${esc(item.kind)}</td><td>${esc(item.yearName)}</td><td>${esc(item.guardianName)}</td><td>${esc(item.guardianPhone)}</td><td><span class="status">${esc(item.status)}</span></td><td class="row-actions">${!item.createdEnrollment?`<button type="button" class="link-button" data-application-status="${item.id}" data-status="Deferida">Deferir</button><button type="button" class="link-button danger" data-application-status="${item.id}" data-status="Indeferida">Indeferir</button>${item.status==="Deferida"?`<button type="button" class="link-button" data-convert-application="${item.id}">Matricular</button>`:""}`:"Convertida"}</td></tr>`).join("");
+  window.applicationClasses=classes;
+  const rows=applications.map(item=>`<tr><td>${esc(item.studentName)}</td><td>${esc(item.kind)}</td><td>${esc(item.yearName)}</td><td>${esc(item.guardianName)}</td><td>${esc(item.guardianPhone)}</td><td><span class="status">${esc(item.status)}</span></td><td class="row-actions">${!item.createdEnrollment?`<button type="button" class="link-button" data-application-status="${item.id}" data-status="Deferida">Deferir</button><button type="button" class="link-button danger" data-application-status="${item.id}" data-status="Indeferida">Indeferir</button>${item.status==="Deferida"?`<button type="button" class="link-button" data-convert-application="${item.id}" data-year="${item.year}" data-class="${item.desiredClass||""}">Escolher turma e inscrever</button>`:""}`:"Convertida"}</td></tr>`).join("");
   return pageTitle("Pré-matrículas online")+`${table(["Aluno","Tipo","Ano","Responsável","Telefone","Situação","Ações"],rows)}
     <section class="dashboard-block"><h2>Nova inscrição</h2><form class="stacked-form" id="application-form">
       <fieldset><legend>Processo solicitado</legend><div class="form-grid"><label>Ano letivo<select name="year" required>${options(years)}</select></label><label>Turma pretendida<select name="desiredClass">${options(classes)}</select></label><label>Tipo<select name="kind"><option>Nova matrícula</option><option>Rematrícula</option></select></label>${input("origin","Origem","text",true,'value="Portal de pré-matrícula"')}</div></fieldset>
@@ -173,18 +202,21 @@ async function applicationsPage() {
 async function studentDocumentsPage() {
   const params=new URLSearchParams(location.hash.split("?")[1]||"");
   const [students,required]=await Promise.all([request(`/api/v1/units/${currentUnit}/students`),request(`/api/v1/units/${currentUnit}/required-documents`)]);
-  const studentId=Number(params.get("student")||students[0]?.id||0);
+  const studentId=Number(params.get("student")||0);
   const documents=studentId?await request(`/api/v1/units/${currentUnit}/students/${studentId}/documents`):[];
-  const rows=documents.map(doc=>`<tr><td>${esc(doc.documentType)}</td><td>${esc(doc.displayName)}</td><td>${esc(doc.fileName)}</td><td>v${doc.version}</td><td>${Math.ceil(doc.sizeBytes/1024)} KB</td><td><span class="status">${esc(doc.status)}</span></td><td class="row-actions"><a href="${apiBase}/api/v1/units/${currentUnit}/students/${studentId}/documents/${doc.id}/download">Baixar</a><button type="button" class="link-button" data-edit-document="${doc.id}" data-name="${esc(doc.displayName)}" data-type="${esc(doc.documentType)}" data-status="${esc(doc.status)}">Alterar</button><button type="button" class="link-button" data-replace-document="${doc.id}">Substituir arquivo</button></td></tr>`).join("");
-  return pageTitle("Documentos do aluno")+`<form class="panel filter-panel" id="student-document-filter"><label>Aluno<select name="student">${options(students,studentId)}</select></label><button>Consultar</button></form>
-    ${table(["Tipo","Nome","Arquivo","Versão","Tamanho","Situação","Ações"],rows)}
-    <form class="panel" id="document-form" data-student="${studentId}"><label>Tipo<select name="documentType" required>${required.filter(item=>item.active).map(item=>`<option>${esc(item.name)}</option>`).join("")}<option>Outro</option></select></label>${input("displayName","Nome do documento")}${input("file","Arquivo","file",true,'accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"')}<label>Situação<select name="status"><option>Entregue</option><option>Validado</option><option>Pendente</option><option>Devolvido</option><option>Rejeitado</option></select></label>${input("notes","Observações","text",false)}<button>Salvar arquivo</button></form>`;
+  const rows=documents.map(doc=>`<tr><td>${esc(doc.documentType)}</td><td>${esc(doc.displayName)}</td><td>${esc(doc.fileName)}</td><td>v${doc.version}</td><td>${Math.ceil(doc.sizeBytes/1024)} KB</td><td><span class="status">${esc(doc.status)}</span></td><td class="row-actions"><a href="${apiBase}/api/v1/units/${currentUnit}/students/${studentId}/documents/${doc.id}/download">Baixar</a><button type="button" class="link-button" data-edit-document="${doc.id}" data-name="${esc(doc.displayName)}" data-type="${esc(doc.documentType)}" data-status="${esc(doc.status)}">Alterar</button><button type="button" class="link-button" data-replace-document="${doc.id}">Substituir arquivo</button><button type="button" class="link-button" data-document-history="${doc.id}" data-student="${studentId}">Histórico</button></td></tr>`).join("");
+  const selected=students.find(item=>item.id===studentId);
+  const checklist=required.filter(item=>item.active).map(item=>`<tr><td>${esc(item.name)}</td><td>${item.required?"Obrigatório":"Opcional"} · ${esc(item.appliesTo)}</td><td>${esc(documents.find(doc=>doc.documentType===item.name&&doc.status!=="Arquivado")?.status||"Não entregue")}</td></tr>`).join("");
+  if(!studentId)return pageTitle("Documentos")+`<p class="notice">Selecione o participante para consultar documentos ou anexar arquivos.</p><form class="panel filter-panel" id="student-document-filter"><label>Participante<select name="student" required>${personOptions(students)}</select></label><button>Consultar</button></form>`;
+  return pageTitle(`Documentos — ${selected?personLabel(selected):""}`)+`<form class="panel filter-panel" id="student-document-filter"><label>Aluno<select name="student">${personOptions(students,studentId)}</select></label><button>Consultar</button></form>
+    ${table(["Documento esperado","Aplicação","Situação"],checklist)}${table(["Tipo","Nome","Arquivo","Revisão atual","Tamanho","Situação","Ações"],rows)}
+    <p class="notice">PDF, PNG, JPG, WebP, DOC ou DOCX; até 10 MB. Entregue: recebido para análise; Validado: conferido; Pendente: arquivo aguardando análise. A ausência de arquivo aparece como “Não entregue” no checklist. Substituir preserva o arquivo anterior no histórico para consulta e download.</p><form class="panel" id="document-form" data-student="${studentId}"><label>Tipo<select name="documentType" required>${required.filter(item=>item.active).map(item=>`<option>${esc(item.name)}</option>`).join("")}<option>Outro</option></select></label>${input("displayName","Nome do documento")}${input("file","Arquivo","file",true,'accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"')}<label>Situação<select name="status"><option>Entregue</option><option>Validado</option><option>Pendente</option><option>Devolvido</option><option>Rejeitado</option></select></label>${input("notes","Observações","text",false)}<button>Salvar arquivo</button></form>`;
 }
 
 async function uniformsPage() {
   const [students,requests]=await Promise.all([request(`/api/v1/units/${currentUnit}/students`),request(`/api/v1/units/${currentUnit}/uniforms`)]);
-  const rows=requests.map(item=>`<tr><td>${esc(item.studentName)}</td><td>${esc(item.item)}</td><td>${esc(item.size)}</td><td>${item.quantity}</td><td>${esc(item.requestedOn)}</td><td>${esc(item.deliveredOn||"—")}</td><td>${esc(item.returnedOn||"—")}</td><td><span class="status">${esc(item.status)}</span></td><td class="row-actions">${item.status!=="Entregue"&&item.status!=="Devolvido"?`<button type="button" class="link-button" data-uniform-status="${item.id}" data-status="Entregue">Entregar</button>`:""}${item.status==="Entregue"?`<button type="button" class="link-button" data-uniform-status="${item.id}" data-status="Devolvido">Devolver</button>`:""}</td></tr>`).join("");
-  return pageTitle("Uniformes")+`<form class="panel" id="uniform-form"><label>Aluno<select name="student" required>${options(students)}</select></label><label>Item<select name="item"><option>Camiseta</option><option>Calça</option><option>Short</option><option>Agasalho</option><option>Kit completo</option></select></label>${input("size","Tamanho")}${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}${input("notes","Observações","text",false)}<button>Registrar solicitação</button></form>${table(["Aluno","Item","Tamanho","Qtd.","Solicitado","Entregue","Devolvido","Situação","Ações"],rows)}`;
+  const rows=requests.filter(item=>!params().get("student")||item.student===Number(params().get("student"))).map(item=>`<tr><td>${esc(item.studentName)}</td><td>${esc(item.item)}</td><td>${esc(item.size)}</td><td>${item.quantity}</td><td>${esc(item.requestedOn)}</td><td>${esc(item.deliveredOn||"—")}</td><td>${esc(item.returnedOn||"—")}</td><td><span class="status">${esc(item.status)}</span></td><td class="row-actions">${item.status!=="Entregue"&&item.status!=="Devolvido"?`<button type="button" class="link-button" data-uniform-status="${item.id}" data-status="Entregue">Entregar</button>`:""}${item.status==="Entregue"?`<button type="button" class="link-button" data-uniform-status="${item.id}" data-status="Devolvido">Devolver</button>`:""}</td></tr>`).join("");
+  return pageTitle("Uniformes")+`<form class="panel" id="uniform-form"><label>Aluno<select name="student" required>${personOptions(students,Number(params().get("student")))}</select></label><label>Item<select name="item"><option>Camiseta</option><option>Calça</option><option>Short</option><option>Agasalho</option><option>Kit completo</option></select></label>${input("size","Tamanho")}${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}${input("notes","Observações","text",false)}<button>Registrar solicitação</button></form>${table(["Aluno","Item","Tamanho","Qtd.","Solicitado","Entregue","Devolvido","Situação","Ações"],rows)}`;
 }
 
 async function enrollmentSettingsPage() {
@@ -192,11 +224,11 @@ async function enrollmentSettingsPage() {
   const params=new URLSearchParams(location.hash.split("?")[1]||""); const yearId=Number(params.get("year")||years[0]?.id||0);
   if(!yearId)return pageTitle("Configuração de matrículas")+'<p class="notice">Cadastre um ano letivo primeiro.</p>';
   const [settings,phases,required]=await Promise.all([request(`/api/v1/units/${currentUnit}/enrollment-settings/${yearId}`),request(`/api/v1/units/${currentUnit}/enrollment-settings/${yearId}/phases`),request(`/api/v1/units/${currentUnit}/required-documents`)]);
-  const phaseRows=phases.map(item=>`<tr><td>${item.position}</td><td>${esc(item.name)}</td><td>${esc(item.phaseType)}</td><td>${item.required?"Sim":"Não"}</td><td>${item.active?"Ativa":"Inativa"}</td><td><button type="button" class="link-button danger" data-delete-phase="${item.id}">Excluir</button></td></tr>`).join("");
+  const phaseRows=phases.filter(item=>item.phaseType!=="Financeiro").map(item=>`<tr><td>${item.position}</td><td>${esc(item.name)}</td><td>${esc(item.phaseType)}</td><td>${item.required?"Sim":"Não"}</td><td>${item.active?"Ativa":"Inativa"}</td><td><button type="button" class="link-button danger" data-delete-phase="${item.id}">Excluir</button></td></tr>`).join("");
   const documentRows=required.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.appliesTo)}</td><td>${item.required?"Obrigatório":"Opcional"}</td><td>${item.active?"Ativo":"Inativo"}</td></tr>`).join("");
   return pageTitle("Configuração de matrículas")+`<form class="panel filter-panel" id="settings-year-filter"><label>Ano letivo<select name="year">${options(years,yearId)}</select></label><button>Abrir</button></form>
-    <form class="stacked-form dashboard-block" id="enrollment-settings-form" data-year="${yearId}"><h2>Portal e processo</h2><div class="form-grid"><label class="check-field"><input name="portalEnabled" type="checkbox" ${checked(settings.portalEnabled)}> Portal de pré-matrícula aberto</label><label class="check-field"><input name="reenrollmentEnabled" type="checkbox" ${checked(settings.reenrollmentEnabled)}> Rematrícula online aberta</label><label class="check-field"><input name="financialStageRequired" type="checkbox" ${checked(settings.financialStageRequired)}> Exigir etapa financeira</label><label class="check-field"><input name="documentsRequiredBeforeApproval" type="checkbox" ${checked(settings.documentsRequiredBeforeApproval)}> Exigir documentos antes do deferimento</label></div>${textarea("instructions","Instruções",settings.instructions||"")}${textarea("terms","Termos",settings.terms||"")}<button>Salvar configurações</button></form>
-    <section class="dashboard-block"><h2>Fases do processo</h2><form class="panel" id="phase-form" data-year="${yearId}">${input("name","Nome da fase")}<label>Tipo<select name="phaseType"><option>Cadastro</option><option>Documentos</option><option>Análise</option><option>Financeiro</option><option>Enturmação</option><option>Conclusão</option></select></label>${input("position","Ordem","number",true,'min="1" max="99"')}<label class="check-field"><input name="required" type="checkbox" checked> Obrigatória</label><input type="hidden" name="active" value="true"><button>Adicionar fase</button></form>${table(["Ordem","Fase","Tipo","Obrigatória","Situação","Ações"],phaseRows)}</section>
+    <form class="stacked-form dashboard-block" id="enrollment-settings-form" data-year="${yearId}"><h2>Portal e processo</h2><div class="form-grid"><label class="check-field"><input name="portalEnabled" type="checkbox" ${checked(settings.portalEnabled)}> Portal de pré-matrícula aberto</label><label class="check-field"><input name="reenrollmentEnabled" type="checkbox" ${checked(settings.reenrollmentEnabled)}> Rematrícula online aberta</label><label class="check-field"><input name="documentsRequiredBeforeApproval" type="checkbox" ${checked(settings.documentsRequiredBeforeApproval)}> Exigir documentos antes do deferimento</label></div>${textarea("instructions","Instruções",settings.instructions||"")}${textarea("terms","Termos",settings.terms||"")}<button>Salvar configurações</button></form>
+    <section class="dashboard-block"><h2>Fases do processo</h2><form class="panel" id="phase-form" data-year="${yearId}">${input("name","Nome da fase")}<label>Tipo<select name="phaseType"><option>Cadastro</option><option>Documentos</option><option>Análise</option><option>Enturmação</option><option>Conclusão</option></select></label>${input("position","Ordem","number",true,'min="1" max="99"')}<label class="check-field"><input name="required" type="checkbox" checked> Obrigatória</label><input type="hidden" name="active" value="true"><button>Adicionar fase</button></form>${table(["Ordem","Fase","Tipo","Obrigatória","Situação","Ações"],phaseRows)}</section>
     <section class="dashboard-block"><h2>Documentos exigidos</h2><form class="panel" id="required-document-form">${input("name","Documento")}<label>Aplica-se a<select name="appliesTo"><option>Aluno</option><option>Responsável</option><option>Matrícula</option></select></label><label class="check-field"><input name="required" type="checkbox" checked> Obrigatório</label><input type="hidden" name="active" value="true">${input("notes","Observações","text",false)}<button>Adicionar documento</button></form>${table(["Documento","Aplicação","Exigência","Situação"],documentRows)}</section>`;
 }
 
@@ -217,8 +249,13 @@ async function yearsPage() {
 
 async function classesPage() {
   const [classes,years]=await Promise.all([request(`/api/v1/units/${currentUnit}/academic/classes`),request(`/api/v1/units/${currentUnit}/academic/years`)]);
-  const rows=classes.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.yearName)}</td><td>${esc(item.course)}</td><td>${esc(item.grade)}</td><td>${esc(item.shift)}</td><td>${item.occupied}/${item.capacity}</td><td>${item.available}</td></tr>`).join("");
-  return pageTitle("Turmas e vagas")+`<form class="panel" id="class-form"><label>Ano letivo<select name="year" required>${options(years)}</select></label>${input("name","Turma")}${input("course","Curso")}${input("stage","Etapa de ensino")}${input("grade","Série")}${input("shift","Turno")}${input("capacity","Capacidade","number",true,'min="1"')}<button>Cadastrar</button></form>${table(["Turma","Ano","Curso","Série","Turno","Ocupação","Vagas"],rows)}`;
+  const rows=classes.map(item=>`<tr><td><a href="#turmas?class=${item.id}">${esc(item.name)}</a></td><td>${esc(item.yearName)}</td><td>${esc(item.course)}</td><td>${esc(item.grade)}</td><td>${esc(item.shift)}</td><td>${item.occupied}/${item.capacity}</td><td>${item.available}</td></tr>`).join("");
+  const selected=classes.find(item=>item.id===Number(params().get("class")));
+  if(selected){
+    const [enrollments,subjects]=await Promise.all([request(`/api/v1/units/${currentUnit}/enrollments`),request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${selected.id}`)]);
+    return pageTitle(`${selected.course} — ${selected.name}`)+`<p>${esc(selected.yearName)} · ${selected.occupied}/${selected.capacity} inscritos · ${selected.available} vagas</p><div class="actions"><a href="#diario?class=${selected.id}">Diário</a><a href="#resultados?class=${selected.id}">Resultados</a><a href="#matriculas?class=${selected.id}&new=1">Inscrever participante</a></div><h2>Educadores e atividades</h2>${table(["Atividade","Educador"],subjects.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.teacherName||"Sem educador")}</td></tr>`).join(""))}<h2>Participantes</h2>${table(["Pessoa","Situação"],enrollments.filter(item=>item.schoolClass===selected.id).map(item=>`<tr><td><a href="#alunos?student=${item.student}">${esc(item.studentName)} · cód. ${item.student}</a></td><td>${esc(item.status)}</td></tr>`).join(""))}<a href="#turmas">Voltar às turmas</a>`;
+  }
+  return pageTitle("Turmas e vagas")+`<form class="panel" id="class-form"><label>Ano letivo<select name="year" required>${options(years)}</select></label>${input("name","Turma")}${input("course","Atividade (ex.: balé)")}${input("stage","Etapa de ensino","text",false)}${input("grade","Nível ou série","text",false)}${input("shift","Turno")}${input("capacity","Capacidade","number",true,'min="1"')}<button>Cadastrar</button></form>${table(["Turma","Ano","Curso","Série","Turno","Ocupação","Vagas"],rows)}`;
 }
 
 async function subjectsPage() {
@@ -232,13 +269,15 @@ async function enrollmentsPage() {
     request(`/api/v1/units/${currentUnit}/enrollments`),request(`/api/v1/units/${currentUnit}/students`),
     request(`/api/v1/units/${currentUnit}/academic/classes`),Promise.all(units.map(async unit=>({unit,classes:await request(`/api/v1/units/${unit.id}/academic/classes`)})))
   ]);
-  const active=enrollments.filter(item=>item.status==="Ativa");
-  const enrollmentOptions=options(active.map(item=>({...item,name:`${item.studentName} — ${item.yearName} / ${item.className}`})));
+  const selectedStudent=Number(params().get("student")||0);
+  const active=enrollments.filter(item=>item.status==="Ativa"&&(!selectedStudent||item.student===selectedStudent));
+  const enrollmentOptions=options(active.map(item=>({...item,name:`${item.studentName} · cód. ${item.student} — ${item.yearName} / ${item.className}`})));
   const allDestinationClasses=unitClasses.flatMap(group=>group.classes.map(item=>({...item,name:`${group.unit.name} — ${item.yearName} / ${item.name}`,unit:group.unit.id})));
-  const rows=enrollments.map(item=>`<tr><td>${esc(item.studentName)}</td><td>${esc(item.yearName)}</td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.financialStatus)}</td><td>${esc(item.documentStatus)}</td><td><span class="status status-${item.status.toLowerCase()}">${esc(item.status)}</span></td><td class="row-actions"><button type="button" class="link-button" data-edit-enrollment="${item.id}" data-class="${item.schoolClass}" data-origin="${esc(item.origin)}" data-status="${esc(item.status)}" data-financial="${esc(item.financialStatus)}" data-documents="${esc(item.documentStatus)}">Editar</button>${item.status==="Ativa"?`<button type="button" class="link-button danger" data-enrollment-status="${item.id}" data-status="Cancelada">Cancelar</button>`:""}${item.previous?`<button type="button" class="link-button danger" data-undo-reenrollment="${item.id}">Desfazer rematrícula</button>`:""}</td></tr>`).join("");
+  window.enrollmentContext={active,classes,allDestinationClasses};
+  const rows=enrollments.filter(item=>!selectedStudent||item.student===selectedStudent).map(item=>`<tr><td>${esc(item.studentName)} · cód. ${item.student}</td><td>${esc(item.yearName)}</td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.documentStatus)}</td><td><span class="status status-${item.status.toLowerCase()}">${esc(item.status)}</span></td><td class="row-actions"><button type="button" class="link-button" data-edit-enrollment="${item.id}" data-class="${item.schoolClass}" data-origin="${esc(item.origin)}" data-status="${esc(item.status)}" data-financial="${esc(item.financialStatus)}" data-documents="${esc(item.documentStatus)}">Editar</button>${item.status==="Ativa"?`<button type="button" class="link-button danger" data-enrollment-status="${item.id}" data-status="Cancelada">Cancelar</button>`:""}${item.previous?`<button type="button" class="link-button danger" data-undo-reenrollment="${item.id}">Desfazer rematrícula</button>`:""}</td></tr>`).join("");
   return pageTitle("Matrículas")+`<div class="actions"><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv">Baixar relatório CSV</a></div>
-    <form class="panel" id="enrollment-form"><label>Aluno<select name="student" required>${options(students)}</select></label><label>Turma<select name="schoolClass" required>${options(classes.map(item=>({...item,name:`${item.name} — ${item.available} vagas`})) )}</select></label>${input("origin","Origem da matrícula", "text", true, 'value="Matrícula presencial"')}<button>Registrar matrícula</button></form>
-    ${table(["Aluno","Ano","Turma","Origem","Financeiro","Documentos","Situação","Ações"],rows)}
+    <form class="panel" id="enrollment-form"><label>Aluno<select name="student" required>${personOptions(students,Number(params().get("student")))}</select></label><label>Turma<select name="schoolClass" required>${options(classes.filter(item=>item.available>0).map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(params().get("class")))}</select></label>${input("origin","Origem da matrícula", "text", true, 'value="Matrícula presencial"')}<button>Registrar matrícula</button></form>
+    ${table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}
     <section class="dashboard-block"><h2>Operações de matrícula</h2>
       <form class="panel" id="class-transfer-form"><label>Matrícula ativa<select name="enrollment" required>${enrollmentOptions}</select></label><label>Nova turma<select name="destinationClass" required>${options(classes)}</select></label><button>Transferir turma</button></form>
       <form class="panel" id="reenrollment-form"><label>Matrícula atual<select name="enrollment" required>${enrollmentOptions}</select></label><label>Turma do novo ano<select name="destinationClass" required>${options(classes)}</select></label><button>Realizar rematrícula</button></form>
@@ -251,37 +290,41 @@ async function diaryPage() {
   const classes=await request(`/api/v1/units/${currentUnit}/academic/classes`);
   const params=new URLSearchParams(location.hash.split("?")[1]||""); const classId=Number(params.get("class")||classes[0]?.id||0);
   const subjects=classId?await request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${classId}`):[];
-  const subjectId=Number(params.get("subject")||subjects[0]?.id||0); const period=Number(params.get("period")||1);
+  const subjectId=Number(params.get("subject")||subjects[0]?.id||0);
+  const years=await request(`/api/v1/units/${currentUnit}/academic/years`);
+  const maxPeriod=years.find(year=>year.id===classes.find(item=>item.id===classId)?.year)?.periods||1;
+  const period=Number(params.get("period")||1);
+  if(period<1||period>maxPeriod)throw Object.assign(new Error("Etapa fora do período configurado."),{status:400});
   let marks=[]; if(classId&&subjectId) marks=await request(`/api/v1/units/${currentUnit}/classes/${classId}/diary?subject=${subjectId}&period=${period}`);
   const rows=marks.map(mark=>`<tr><td>${esc(mark.studentName)}</td><td><input form="marks-form" name="grade_${mark.enrollment}" type="number" min="0" max="10" step="0.1" value="${mark.grade??""}" required></td><td><input form="marks-form" name="lessons_${mark.enrollment}" type="number" min="1" value="${mark.lessons??""}" required></td><td><input form="marks-form" name="absences_${mark.enrollment}" type="number" min="0" value="${mark.absences??0}" required></td></tr>`).join("");
-  return pageTitle("Diário de classe")+`<form class="panel filter-panel" id="diary-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><label>Disciplina<select name="subject">${options(subjects,subjectId)}</select></label>${input("period","Etapa","number",true,'min="1" max="12" value="'+period+'"')}<button>Abrir</button></form>${marks.length?`<form id="marks-form" data-class="${classId}" data-subject="${subjectId}" data-period="${period}">${table(["Aluno","Nota","Aulas","Faltas"],rows)}<div class="actions"><button>Salvar diário</button></div></form>`:`<p class="notice">Selecione uma turma e uma disciplina com matrículas ativas.</p>`}`;
+  return pageTitle("Diário de classe")+`<form class="panel filter-panel" id="diary-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><label>Disciplina<select name="subject">${options(subjects,subjectId)}</select></label><label>Etapa<select name="period" required>${Array.from({length:maxPeriod},(_,i)=>`<option value="${i+1}" ${period===i+1?"selected":""}>${i+1}</option>`).join("")}</select></label><button>Abrir</button></form>${marks.length?`<form id="marks-form" data-class="${classId}" data-subject="${subjectId}" data-period="${period}">${table(["Aluno","Nota","Aulas","Faltas"],rows)}<div class="actions"><button>Salvar diário</button></div></form>`:`<p class="notice">${!classId?"Cadastre ou selecione uma turma.":!subjectId?"Esta turma não possui atividade cadastrada. Abra Atividades e educadores para cadastrá-la.":"Esta turma não possui inscrições ativas. Abra Inscrições para incluir participantes."}</p>`}`;
 }
 
 async function resultsPage() {
   const classes=await request(`/api/v1/units/${currentUnit}/academic/classes`); const params=new URLSearchParams(location.hash.split("?")[1]||""); const classId=Number(params.get("class")||classes[0]?.id||0);
   const results=classId?await request(`/api/v1/units/${currentUnit}/classes/${classId}/results`):[];
   const rows=results.map(item=>`<tr><td>${esc(item.student_name)}</td><td>${esc(item.subject_name)}</td><td>${item.mean??"—"}</td><td>${item.attendance==null?"—":item.attendance+"%"}</td><td><span class="status">${esc(item.status)}</span></td></tr>`).join("");
-  return pageTitle("Resultados")+`<form class="panel filter-panel" id="results-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><button>Consultar</button><button type="button" class="button-light" onclick="print()">Imprimir</button></form>${table(["Aluno","Disciplina","Média","Frequência","Resultado"],rows)}`;
+  return pageTitle("Resultados")+`<form class="panel filter-panel" id="results-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><button>Consultar</button><button type="button" class="button-light" onclick="print()">Imprimir</button></form><p>Resultados parciais não indicam aprovação. A classificação final depende de todas as etapas registradas e encerradas.</p>${results.length?table(["Participante","Atividade","Média","Frequência","Resultado"],rows):'<p class="notice">Não há resultados. Verifique se a turma possui atividades e inscrições ativas; os lançamentos são feitos no diário.</p>'}`;
 }
 
 async function booksPage() {
   const books=await request(`/api/v1/units/${currentUnit}/library/books`);
-  const rows=books.map(book=>`<tr><td>${esc(book.name)}</td><td>${esc(book.author)}</td><td>${esc(book.publisher||"—")}</td><td>${esc(book.media||"—")}</td><td>${esc(book.subject||"—")}</td></tr>`).join("");
-  return pageTitle("Obras")+`<form class="panel" id="book-form">${input("name","Título")}${input("author","Autor")}${input("publisher","Editora","text",false)}${input("media","Tipo de mídia","text",false)}${input("language","Idioma","text",false)}${input("collection","Coleção","text",false)}${input("subject","Assunto ou gênero","text",false)}${input("digitalUrl","Link digital","url",false)}${input("videoUrl","Link de vídeo","url",false)}<button>Cadastrar obra</button></form>${table(["Título","Autor","Editora","Mídia","Assunto"],rows)}`;
+  const rows=books.map(book=>`<tr><td>${esc(book.name)}</td><td>${esc(book.author)}</td><td>${esc(book.publisher||"—")}</td><td>${esc(book.media||"—")}</td><td>${esc(book.subject||"—")}</td><td><details><summary>Detalhes e operações</summary><p>Idioma: ${esc(book.language||"Não informado")} · Coleção: ${esc(book.collection||"Não informada")}</p>${[book.digitalUrl,book.videoUrl].filter(url=>/^https?:\/\//i.test(url)).map(url=>`<p><a href="${esc(url)}" target="_blank" rel="noopener">Abrir conteúdo</a></p>`).join("")}<a href="#exemplares?book=${book.id}">Exemplares desta obra / adicionar</a></details></td></tr>`).join("");
+  return pageTitle("Obras")+`<form class="panel" id="book-form">${input("name","Título")}${input("author","Autor")}${input("publisher","Editora","text",false)}${input("media","Tipo de mídia","text",false)}${input("language","Idioma","text",false)}${input("collection","Coleção","text",false)}${input("subject","Assunto ou gênero","text",false)}${input("digitalUrl","Link digital","url",false)}${input("videoUrl","Link de vídeo","url",false)}<button>Cadastrar obra</button></form>${table(["Título","Autor","Editora","Mídia","Assunto","Detalhe"],rows)}`;
 }
 
 async function copiesPage() {
   const [copies,books]=await Promise.all([request(`/api/v1/units/${currentUnit}/library/copies`),request(`/api/v1/units/${currentUnit}/library/books`)]);
-  const rows=copies.map(copy=>`<tr><td>${esc(copy.name)}</td><td>${esc(copy.bookName)}</td><td><span class="status ${copy.available?'status-ativa':'status-cancelada'}">${copy.available?'Disponível':'Emprestado'}</span></td></tr>`).join("");
-  return pageTitle("Exemplares")+`<form class="panel" id="copy-form">${input("name","Número de tombo")}<label>Obra<select name="book" required>${options(books)}</select></label><button>Cadastrar exemplar</button></form>${table(["Tombo","Obra","Situação"],rows)}`;
+  const rows=copies.filter(copy=>!params().get("book")||copy.book===Number(params().get("book"))).map(copy=>`<tr><td>${esc(copy.name)}</td><td>${esc(copy.bookName)}</td><td><span class="status ${copy.available?'status-ativa':'status-cancelada'}">${copy.available?'Disponível':'Emprestado'}</span>${copy.available?` <a href="#emprestimos?copy=${copy.id}">Emprestar</a>`:''}</td></tr>`).join("");
+  return pageTitle("Exemplares")+`<form class="panel" id="copy-form">${input("name","Número de tombo")}<label>Obra<select name="book" required>${options(books,Number(params().get("book")))}</select></label><button>Cadastrar exemplar</button></form>${table(["Tombo","Obra","Situação"],rows)}`;
 }
 
 async function loansPage() {
   const [loans,copies,students]=await Promise.all([request(`/api/v1/units/${currentUnit}/library/loans`),request(`/api/v1/units/${currentUnit}/library/copies`),request(`/api/v1/units/${currentUnit}/people?category=Aluno`)]);
   const available=copies.filter(copy=>copy.available).map(copy=>({...copy,name:`${copy.name} — ${copy.bookName}`}));
-  const due=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
-  const rows=loans.map(loan=>`<tr><td>${esc(loan.copyName)}</td><td>${esc(loan.bookName)}</td><td>${esc(loan.studentName)}</td><td>${esc(loan.dueOn)}</td><td>${loan.returnedAt?'Devolvido':loan.overdue?'<span class="status status-cancelada">Em atraso</span>':'Emprestado'}</td><td>${loan.returnedAt?'—':`<button type="button" class="link-button" data-return-loan="${loan.id}">Registrar devolução</button>`}</td></tr>`).join("");
-  return pageTitle("Empréstimos")+`<form class="panel" id="loan-form"><label>Exemplar<select name="copy" required>${options(available)}</select></label><label>Aluno<select name="student" required>${options(students)}</select></label>${input("dueOn","Prazo","date",true,`value="${due}"`)}<button>Registrar empréstimo</button></form>${table(["Tombo","Obra","Aluno","Prazo","Situação","Ações"],rows)}`;
+  const due="";
+  const rows=loans.filter(loan=>!params().get("student")||loan.student===Number(params().get("student"))).map(loan=>`<tr><td>${esc(loan.copyName)}</td><td>${esc(loan.bookName)}</td><td>${esc(loan.studentName)}</td><td>${esc(formatDate(loan.dueOn))}</td><td>${loan.returnedAt?'Devolvido':loan.overdue?'<span class="status status-cancelada">Em atraso</span>':'Emprestado'}</td><td>${loan.returnedAt?'—':`<button type="button" class="link-button" data-return-loan="${loan.id}">Registrar devolução</button>`}</td></tr>`).join("");
+  return pageTitle("Empréstimos")+`<p>Informe a data de devolução combinada com o participante.</p>`+`<form class="panel" id="loan-form"><label>Exemplar<select name="copy" required>${options(available,Number(params().get("copy")))}</select></label><label>Aluno<select name="student" required>${personOptions(students,Number(params().get("student")))}</select></label>${input("dueOn","Prazo","date",true,`value="${due}"`)}<button>Registrar empréstimo</button></form>${table(["Tombo","Obra","Aluno","Prazo","Situação","Ações"],rows)}`;
 }
 
 async function materialsPage() {
@@ -291,10 +334,10 @@ async function materialsPage() {
 }
 
 async function stockPage() {
-  const [items,movements]=await Promise.all([request(`/api/v1/units/${currentUnit}/stock/items`),request(`/api/v1/units/${currentUnit}/stock/movements`)]);
+  const [items,movements,people]=await Promise.all([request(`/api/v1/units/${currentUnit}/stock/items`),request(`/api/v1/units/${currentUnit}/stock/movements`),request(`/api/v1/units/${currentUnit}/people`)]);
   const cards=items.map(item=>`<article class="metric"><span>${esc(item.name)}</span><strong>${item.balance}</strong><small>${esc(item.measure)}</small></article>`).join("");
-  const rows=movements.map(move=>`<tr><td>${new Date(move.createdAt).toLocaleString("pt-BR")}</td><td>${esc(move.itemName)}</td><td>${move.delta>0?'Entrada':'Saída'}</td><td>${Math.abs(move.delta)}</td><td>${esc(move.note||"—")}</td></tr>`).join("");
-  return pageTitle("Almoxarifado")+`<section class="overview stock-summary">${cards}</section><form class="panel" id="movement-form"><label>Material<select name="item" required>${options(items)}</select></label><label>Movimento<select name="direction"><option>Entrada</option><option>Saída</option></select></label>${input("quantity","Quantidade","number",true,'min="1"')}${input("note","Observação","text",false)}<button>Registrar movimento</button></form>${table(["Data","Material","Movimento","Quantidade","Observação"],rows)}`;
+  const rows=movements.map(move=>`<tr><td>${new Date(move.createdAt).toLocaleString("pt-BR")}</td><td>${esc(move.itemName)}</td><td>${move.delta>0?'Entrada':'Saída'}</td><td>${Math.abs(move.delta)}</td><td>${esc(move.note||"—")}</td><td>${esc(move.purpose||"Movimento")}</td><td>${esc(move.person?personLabel(people.find(person=>person.id===move.person)||{id:move.person,name:"Pessoa"}):move.recipientReference||"—")}</td></tr>`).join("");
+  return pageTitle("Estoque e entregas")+`<section class="overview stock-summary">${cards}</section><form class="panel" id="movement-form"><label>Material<select name="item" required>${options(items.map(item=>({...item,name:`${item.name} (${item.measure})`})))}</select></label><label>Movimento<select name="direction"><option>Entrada</option><option>Saída</option></select></label>${input("quantity","Quantidade","number",true,'min="0.001" step="0.001"')}<span id="movement-measure"></span><label>Finalidade<select name="purpose"><option>Movimento</option><option>Consumo interno</option><option>Ajuste</option><option>Distribuição</option></select></label><fieldset id="distribution-fields" hidden><legend>Destinatário da entrega</legend><label>Tipo<select name="recipientType"><option>Pessoa</option><option>Família</option><option>Grupo</option><option>Evento</option><option>Outro</option></select></label><label id="distribution-person">Pessoa<select name="person">${personOptions(people)}</select></label><label id="distribution-reference">Identificação da família, grupo ou evento<input name="recipientReference"></label></fieldset>${input("note","Finalidade ou observação","text",false)}<button>Registrar movimento</button><button type="button" id="inline-item">Cadastrar material aqui</button></form>${table(["Data","Material","Movimento","Quantidade","Observação","Finalidade","Destinatário"],rows)}`;
 }
 
 function connectionPage() {
@@ -302,9 +345,10 @@ function connectionPage() {
 }
 
 async function bind(route) {
-  const submitJson=(selector,path,transform=value=>value)=>{const form=$(selector);if(!form)return;form.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(form));await request(path,{method:"POST",body:JSON.stringify(transform(raw))});toast("Registro salvo com sucesso.");await render();}catch(error){toast(error.message);}};};
+  const submitJson=(selector,path,transform=value=>value)=>{const form=$(selector);if(!form)return;form.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(form));await request(path,{method:"POST",body:JSON.stringify(transform(raw))});saved(form);toast("Registro salvo com sucesso.");await render();}catch(error){toast(error.message);}};};
   submitJson("#unit-form","/api/v1/units");
-  submitJson("#person-form",`/api/v1/units/${currentUnit}/people`,value=>({...value,birth:value.birth||null}));
+  const personForm=$("#person-form");
+  if(personForm)personForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(personForm));await request(`/api/v1/units/${currentUnit}/people${personForm.dataset.person?`/${personForm.dataset.person}`:""}`,{method:personForm.dataset.person?"PUT":"POST",body:JSON.stringify({...raw,birth:raw.birth||null})});saved(personForm);toast("Pessoa salva.");await render();}catch(error){toast(error.message);}};
   submitJson("#year-form",`/api/v1/units/${currentUnit}/academic/years`,value=>({...value,periods:Number(value.periods),minGrade:Number(value.minGrade),minAttendance:Number(value.minAttendance)}));
   submitJson("#class-form",`/api/v1/units/${currentUnit}/academic/classes`,value=>({...value,year:Number(value.year),capacity:Number(value.capacity)}));
   submitJson("#subject-form",`/api/v1/units/${currentUnit}/academic/subjects`,value=>({...value,schoolClass:Number(value.schoolClass),teacher:value.teacher?Number(value.teacher):null}));
@@ -313,52 +357,152 @@ async function bind(route) {
   submitJson("#copy-form",`/api/v1/units/${currentUnit}/library/copies`,value=>({...value,book:Number(value.book)}));
   submitJson("#loan-form",`/api/v1/units/${currentUnit}/library/loans`,value=>({...value,copy:Number(value.copy),student:Number(value.student)}));
   submitJson("#item-form",`/api/v1/units/${currentUnit}/stock/items`);
-  submitJson("#movement-form",`/api/v1/units/${currentUnit}/stock/movements`,value=>({...value,item:Number(value.item),quantity:Number(value.quantity)}));
-  const studentForm=$("#student-form"); if(studentForm)studentForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(studentForm));const id=studentForm.dataset.student;await request(`/api/v1/units/${currentUnit}/students${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(buildStudentPayload(raw))});toast("Ficha do aluno salva.");location.hash="alunos";await render();}catch(error){toast(error.message);}};
-  const applicationForm=$("#application-form"); if(applicationForm)applicationForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(applicationForm));await request(`/api/v1/units/${currentUnit}/enrollment-applications`,{method:"POST",body:JSON.stringify({year:Number(raw.year),desiredClass:raw.desiredClass?Number(raw.desiredClass):null,kind:raw.kind,origin:raw.origin,student:buildStudentPayload(raw)})});toast("Inscrição recebida.");await render();}catch(error){toast(error.message);}};
-  const documentForm=$("#document-form"); if(documentForm)documentForm.onsubmit=async event=>{event.preventDefault();try{const raw=new FormData(documentForm);const student=Number(documentForm.dataset.student);const multipart=new FormData();multipart.append("data",new Blob([JSON.stringify({documentType:raw.get("documentType"),displayName:raw.get("displayName"),status:raw.get("status"),returnedOn:null,notes:raw.get("notes")||"",enrollment:null})],{type:"application/json"}));multipart.append("file",raw.get("file"));await request(`/api/v1/units/${currentUnit}/students/${student}/documents`,{method:"POST",body:multipart});toast("Documento salvo.");await render();}catch(error){toast(error.message);}};
-  const uniformForm=$("#uniform-form"); if(uniformForm)uniformForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformForm));await request(`/api/v1/units/${currentUnit}/students/${Number(raw.student)}/uniforms`,{method:"POST",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity),enrollment:null,notes:raw.notes||""})});toast("Solicitação de uniforme registrada.");await render();}catch(error){toast(error.message);}};
-  const settingsForm=$("#enrollment-settings-form"); if(settingsForm)settingsForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(settingsForm));await request(`/api/v1/units/${currentUnit}/enrollment-settings/${settingsForm.dataset.year}`,{method:"PUT",body:JSON.stringify({portalEnabled:raw.portalEnabled==="on",reenrollmentEnabled:raw.reenrollmentEnabled==="on",financialStageRequired:raw.financialStageRequired==="on",documentsRequiredBeforeApproval:raw.documentsRequiredBeforeApproval==="on",instructions:raw.instructions||"",terms:raw.terms||""})});toast("Configurações salvas.");await render();}catch(error){toast(error.message);}};
+  submitJson("#movement-form",`/api/v1/units/${currentUnit}/stock/movements`,value=>({...value,item:Number(value.item),quantity:Number(value.quantity),person:value.person?Number(value.person):null}));
+  const studentForm=$("#student-form"); if(studentForm)studentForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(studentForm));const id=studentForm.dataset.student;await request(`/api/v1/units/${currentUnit}/students${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(buildStudentPayload(raw))});saved(studentForm);toast("Ficha do aluno salva.");location.hash="alunos";await render();}catch(error){toast(error.message);}};
+  const applicationForm=$("#application-form"); if(applicationForm)applicationForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(applicationForm));await request(`/api/v1/units/${currentUnit}/enrollment-applications`,{method:"POST",body:JSON.stringify({year:Number(raw.year),desiredClass:raw.desiredClass?Number(raw.desiredClass):null,kind:raw.kind,origin:raw.origin,student:buildStudentPayload(raw)})});saved(applicationForm);toast("Inscrição recebida.");await render();}catch(error){toast(error.message);}};
+  const documentForm=$("#document-form"); if(documentForm)documentForm.onsubmit=async event=>{event.preventDefault();try{const raw=new FormData(documentForm);const student=Number(documentForm.dataset.student);if(!student || Number($("#student-document-filter select").value)!==student)throw new Error("Confirme o participante antes de anexar.");const file=raw.get("file");if(file?.size>10*1024*1024)throw new Error("O limite é 10 MB por arquivo.");const multipart=new FormData();multipart.append("data",new Blob([JSON.stringify({documentType:raw.get("documentType"),displayName:raw.get("displayName"),status:raw.get("status"),returnedOn:null,notes:raw.get("notes")||"",enrollment:null})],{type:"application/json"}));multipart.append("file",raw.get("file"));await request(`/api/v1/units/${currentUnit}/students/${student}/documents`,{method:"POST",body:multipart});saved(documentForm);toast("Documento salvo.");await render();}catch(error){toast(error.message);}};
+  const uniformForm=$("#uniform-form"); if(uniformForm)uniformForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformForm));await request(`/api/v1/units/${currentUnit}/students/${Number(raw.student)}/uniforms`,{method:"POST",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity),enrollment:null,notes:raw.notes||""})});saved(uniformForm);toast("Solicitação de uniforme registrada.");await render();}catch(error){toast(error.message);}};
+  const settingsForm=$("#enrollment-settings-form"); if(settingsForm)settingsForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(settingsForm));await request(`/api/v1/units/${currentUnit}/enrollment-settings/${settingsForm.dataset.year}`,{method:"PUT",body:JSON.stringify({portalEnabled:raw.portalEnabled==="on",reenrollmentEnabled:raw.reenrollmentEnabled==="on",financialStageRequired:false,documentsRequiredBeforeApproval:raw.documentsRequiredBeforeApproval==="on",instructions:raw.instructions||"",terms:raw.terms||""})});saved(settingsForm);toast("Configurações salvas.");await render();}catch(error){toast(error.message);}};
   submitJson("#phase-form",`/api/v1/units/${currentUnit}/enrollment-settings/${$("#phase-form")?.dataset.year}/phases`,value=>({...value,position:Number(value.position),required:value.required==="on",active:value.active==="true"}));
   submitJson("#required-document-form",`/api/v1/units/${currentUnit}/required-documents`,value=>({...value,required:value.required==="on",active:value.active==="true"}));
-  const operationForm=async(form,path,payload)=>{if(!form)return;form.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(form));await request(path(raw),{method:"POST",body:JSON.stringify(payload(raw))});toast("Operação concluída.");await render();}catch(error){toast(error.message);}};};
+  const operationForm=async(form,path,payload)=>{if(!form)return;form.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(form));await request(path(raw),{method:"POST",body:JSON.stringify(payload(raw))});saved(form);toast("Operação concluída.");await render();}catch(error){toast(error.message);}};};
   operationForm($("#class-transfer-form"),raw=>`/api/v1/units/${currentUnit}/enrollments/${raw.enrollment}/class-transfer`,raw=>({destinationClass:Number(raw.destinationClass)}));
   operationForm($("#reenrollment-form"),raw=>`/api/v1/units/${currentUnit}/enrollments/${raw.enrollment}/reenrollment`,raw=>({destinationClass:Number(raw.destinationClass)}));
   operationForm($("#unit-transfer-form"),raw=>`/api/v1/units/${currentUnit}/enrollments/${raw.enrollment}/unit-transfer`,raw=>({destinationUnit:Number(raw.destinationUnit),destinationClass:Number(raw.destinationClass)}));
-  const invitationForm=$("#invitation-form"); if(invitationForm)invitationForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(invitationForm));const invitation=await request(`/api/v1/units/${currentUnit}/enrollments/${raw.enrollment}/reenrollment-invitations`,{method:"POST",body:JSON.stringify({guardian:null,channel:raw.channel,destinationClass:raw.destinationClass?Number(raw.destinationClass):null,validDays:Number(raw.validDays)})});const link=`${location.origin}${location.pathname}#rematricula?token=${invitation.token}`;await request(`/api/v1/units/${currentUnit}/reenrollment-invitations/${invitation.id}/sent`,{method:"POST",body:"{}"});if(navigator.clipboard)await navigator.clipboard.writeText(link);prompt("Link de rematrícula (copiado quando permitido):",link);toast("Link de rematrícula gerado e registrado como enviado.");await render();}catch(error){toast(error.message);}};
+  const invitationForm=$("#invitation-form"); if(invitationForm)invitationForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(invitationForm));const invitation=await request(`/api/v1/units/${currentUnit}/enrollments/${raw.enrollment}/reenrollment-invitations`,{method:"POST",body:JSON.stringify({guardian:null,channel:raw.channel,destinationClass:raw.destinationClass?Number(raw.destinationClass):null,validDays:Number(raw.validDays)})});const link=`${location.origin}${location.pathname}#rematricula?token=${invitation.token}`;if(navigator.clipboard)try{await navigator.clipboard.writeText(link);}catch{}prompt("Link de rematrícula (copiado quando permitido):",link);saved(invitationForm);toast("Link gerado. O envio ao destinatário deve ser feito por você.");await render();}catch(error){toast(error.message);}};
   operationForm($("#reenrollment-accept-form"),raw=>`/api/v1/reenrollment/${$("#reenrollment-accept-form").dataset.token}/accept`,raw=>({destinationClass:Number(raw.destinationClass)}));
   const routeForm=(selector,target)=>{const form=$(selector);if(form)form.onsubmit=event=>{event.preventDefault();location.hash=target(new FormData(form));};};
   routeForm("#diary-filter",form=>`diario?class=${form.get("class")}&subject=${form.get("subject")}&period=${form.get("period")}`);
   routeForm("#results-filter",form=>`resultados?class=${form.get("class")}`);
   routeForm("#student-document-filter",form=>`documentos-aluno?student=${form.get("student")}`);
   routeForm("#settings-year-filter",form=>`config-matriculas?year=${form.get("year")}`);
-  const marksForm=$("#marks-form"); if(marksForm)marksForm.onsubmit=async event=>{event.preventDefault();const form=new FormData(marksForm);const marks=[...marksForm.querySelectorAll('[name^="grade_"]')].map(input=>{const id=input.name.split("_")[1];return{enrollment:Number(id),grade:Number(form.get(`grade_${id}`)),lessons:Number(form.get(`lessons_${id}`)),absences:Number(form.get(`absences_${id}`))};});try{await request(`/api/v1/units/${currentUnit}/classes/${marksForm.dataset.class}/diary`,{method:"PUT",body:JSON.stringify({subject:Number(marksForm.dataset.subject),period:Number(marksForm.dataset.period),marks})});toast("Diário salvo.");await render();}catch(error){toast(error.message);}};
+  const marksForm=$("#marks-form"); if(marksForm)marksForm.onsubmit=async event=>{event.preventDefault();const form=new FormData(marksForm);const marks=[...marksForm.querySelectorAll('[name^="grade_"]')].map(input=>{const id=input.name.split("_")[1];return{enrollment:Number(id),grade:Number(form.get(`grade_${id}`)),lessons:Number(form.get(`lessons_${id}`)),absences:Number(form.get(`absences_${id}`))};});try{await request(`/api/v1/units/${currentUnit}/classes/${marksForm.dataset.class}/diary`,{method:"PUT",body:JSON.stringify({subject:Number(marksForm.dataset.subject),period:Number(marksForm.dataset.period),marks})});saved(marksForm);toast("Diário salvo.");await render();}catch(error){toast(error.message);}};
   const connection=$("#connection-form"); if(connection)connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};
   document.querySelectorAll("[data-return-loan]").forEach(button=>button.onclick=async()=>{try{await request(`/api/v1/units/${currentUnit}/library/loans/${button.dataset.returnLoan}/return`,{method:"POST"});toast("Devolução registrada.");await render();}catch(error){toast(error.message);}});
-  document.querySelectorAll("[data-application-status]").forEach(button=>button.onclick=async()=>{try{const notes=prompt("Observação da análise:","")||"";await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.applicationStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,reviewNotes:notes})});toast("Inscrição atualizada.");await render();}catch(error){toast(error.message);}});
-  document.querySelectorAll("[data-convert-application]").forEach(button=>button.onclick=async()=>{try{const schoolClass=Number(prompt("Informe o ID da turma para efetivar a matrícula:",button.dataset.class||""));if(!schoolClass)return;await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.convertApplication}/convert`,{method:"POST",body:JSON.stringify({schoolClass,origin:"Matrícula online"})});toast("Inscrição convertida em matrícula.");await render();}catch(error){toast(error.message);}});
-  document.querySelectorAll("[data-uniform-status]").forEach(button=>button.onclick=async()=>{try{const condition=button.dataset.status==="Devolvido"?(prompt("Condição na devolução:","Bom estado")||""):"";await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,conditionOnReturn:condition,notes:""})});toast("Movimentação de uniforme registrada.");await render();}catch(error){toast(error.message);}});
-  document.querySelectorAll("[data-edit-document]").forEach(button=>button.onclick=async()=>{try{const displayName=prompt("Nome do documento:",button.dataset.name);if(!displayName)return;const status=prompt("Situação (Pendente, Entregue, Validado, Devolvido, Rejeitado ou Arquivado):",button.dataset.status)||button.dataset.status;const student=Number($("#document-form")?.dataset.student);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${button.dataset.editDocument}`,{method:"PUT",body:JSON.stringify({documentType:button.dataset.type,displayName,status,returnedOn:status==="Devolvido"?new Date().toISOString().slice(0,10):null,notes:"",enrollment:null})});toast("Documento alterado.");await render();}catch(error){toast(error.message);}});
-  document.querySelectorAll("[data-replace-document]").forEach(button=>button.onclick=()=>{const picker=document.createElement("input");picker.type="file";picker.accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx";picker.onchange=async()=>{if(!picker.files[0])return;try{const student=Number($("#document-form")?.dataset.student);const multipart=new FormData();multipart.append("file",picker.files[0]);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${button.dataset.replaceDocument}/file`,{method:"PUT",body:multipart});toast("Arquivo substituído e versão incrementada.");await render();}catch(error){toast(error.message);}};picker.click();});
-  document.querySelectorAll("[data-edit-enrollment]").forEach(button=>button.onclick=async()=>{try{const origin=prompt("Origem da matrícula:",button.dataset.origin);if(origin===null)return;const status=prompt("Situação:",button.dataset.status)||button.dataset.status;const financialStatus=prompt("Situação financeira:",button.dataset.financial)||button.dataset.financial;const documentStatus=prompt("Situação documental:",button.dataset.documents)||button.dataset.documents;await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.editEnrollment}`,{method:"PUT",body:JSON.stringify({schoolClass:Number(button.dataset.class),origin,status,notes:"",financialStatus,documentStatus})});toast("Matrícula alterada.");await render();}catch(error){toast(error.message);}});
+  document.querySelectorAll("[data-application-status]").forEach(button=>button.onclick=async()=>{try{const notes=prompt("Observação da análise:","");if(notes===null)return;await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.applicationStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,reviewNotes:notes})});toast("Inscrição atualizada.");await render();}catch(error){toast(error.message);}});
+  document.querySelectorAll("[data-convert-application]").forEach(button=>button.onclick=()=>{
+    const eligible=window.applicationClasses.filter(item=>item.year===Number(button.dataset.year)&&item.available>0);
+    const dialog=document.createElement("dialog");dialog.innerHTML=`<form><h2>Inscrever na turma</h2><label>Turma *<select name="schoolClass" required>${options(eligible.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(button.dataset.class))}</select></label><p>${eligible.length?"Confira o destino antes de confirmar.":"Não há turma com vagas neste período."}</p><button ${eligible.length?"":"disabled"}>Confirmar inscrição</button><button type="button" data-cancel>Cancelar</button></form>`;
+    document.body.append(dialog);dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.convertApplication}/convert`,{method:"POST",body:JSON.stringify({schoolClass:Number(new FormData(event.target).get("schoolClass")),origin:"Matrícula online"})});dialog.close();toast("Inscrição convertida.");await render();}catch(error){toast(error.message);}};dialog.showModal();
+  });
+  document.querySelectorAll("[data-uniform-status]").forEach(button=>button.onclick=async()=>{try{const condition=button.dataset.status==="Devolvido"?prompt("Condição na devolução:",""):"";if(condition===null)return;await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,conditionOnReturn:condition})});toast("Movimentação de uniforme registrada.");await render();}catch(error){toast(error.message);}});
+  document.querySelectorAll("[data-edit-document]").forEach(button=>button.onclick=async()=>{try{const displayName=prompt("Nome do documento:",button.dataset.name);if(!displayName)return;const status=prompt("Situação (Pendente, Entregue, Validado, Devolvido, Rejeitado ou Arquivado):",button.dataset.status);if(status===null)return;const student=Number($("#document-form")?.dataset.student);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${button.dataset.editDocument}`,{method:"PUT",body:JSON.stringify({documentType:button.dataset.type,displayName,status,returnedOn:status==="Devolvido"?new Date().toISOString().slice(0,10):null,})});toast("Documento alterado.");await render();}catch(error){toast(error.message);}});
+  document.querySelectorAll("[data-replace-document]").forEach(button=>button.onclick=()=>{const picker=document.createElement("input");picker.type="file";picker.accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx";picker.onchange=async()=>{if(!picker.files[0])return;try{const student=Number($("#document-form")?.dataset.student);const multipart=new FormData();multipart.append("file",picker.files[0]);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${button.dataset.replaceDocument}/file`,{method:"PUT",body:multipart});toast("Arquivo substituído; versão anterior preservada.");await render();}catch(error){toast(error.message);}};picker.click();});
+  document.querySelectorAll("[data-edit-enrollment]").forEach(button=>button.onclick=async()=>{try{const origin=prompt("Origem da matrícula:",button.dataset.origin);if(origin===null)return;const status=prompt("Situação:",button.dataset.status);if(status===null)return;const documentStatus=prompt("Situação documental:",button.dataset.documents);if(documentStatus===null)return;await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.editEnrollment}`,{method:"PUT",body:JSON.stringify({schoolClass:Number(button.dataset.class),origin,status,documentStatus})});toast("Matrícula alterada.");await render();}catch(error){toast(error.message);}});
   document.querySelectorAll("[data-enrollment-status]").forEach(button=>button.onclick=async()=>{if(!confirm("Confirmar alteração da situação da matrícula?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.enrollmentStatus}/status`,{method:"PATCH",body:JSON.stringify({status:button.dataset.status})});toast("Situação alterada.");await render();}catch(error){toast(error.message);}});
   document.querySelectorAll("[data-undo-reenrollment]").forEach(button=>button.onclick=async()=>{if(!confirm("Desfazer esta rematrícula preservando o histórico?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.undoReenrollment}/undo-reenrollment`,{method:"POST",body:"{}"});toast("Rematrícula desfeita.");await render();}catch(error){toast(error.message);}});
   document.querySelectorAll("[data-delete-phase]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir esta fase?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollment-settings/${$("#phase-form").dataset.year}/phases/${button.dataset.deletePhase}`,{method:"DELETE"});toast("Fase excluída.");await render();}catch(error){toast(error.message);}});
 }
 
 async function render() {
-  const route=(location.hash.slice(1)||"inicio").split("?")[0]; renderNav(route);
+  const version=++renderVersion;
+  const route=(location.hash.slice(1)||"inicio").split("?")[0];
+  renderNav(route);
+  dirtyForms.clear();
+  const app=$("#app");
+  app.setAttribute("aria-busy","true");
+  app.innerHTML='<p class="notice" role="status">Carregando…</p>';
   const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,diario:diaryPage,resultados:resultsPage,acervo:booksPage,exemplares:copiesPage,emprestimos:loansPage,materiais:materialsPage,almoxarifado:stockPage,conexao:connectionPage};
   try {
-    if(route!=="conexao"){await loadUnits();}
-    $("#app").innerHTML=await (renderers[route]||dashboard)(); await bind(route);
+    if(route!=="conexao") await loadUnits();
+    if(version!==renderVersion)return;
+    const html=await (renderers[route]||dashboard)();
+    if(version!==renderVersion)return;
+    app.innerHTML=html;
+    await bind(route);
+    enhancePage(route);
+    connectionState(previewMode?"Demonstração":"Conexão disponível",true);
   } catch(error) {
-    $("#app").innerHTML=pageTitle("Servidor indisponível")+`<p class="notice">${esc(error.message)}</p><p><a class="button-secondary" href="#conexao">Configurar conexão</a></p>`;
-  }
+    if(version!==renderVersion)return;
+    const unavailable=!error.status || error.status>=500;
+    app.innerHTML=pageTitle(unavailable?"Não foi possível carregar":"Não foi possível concluir")+`<p class="notice" role="alert">${esc(error.message)}</p><p><a class="button-secondary" href="#${unavailable?"conexao":route}">${unavailable?"Verificar conexão":"Voltar à consulta"}</a></p>`;
+    connectionState(unavailable?"Conexão indisponível":"Conexão disponível; verifique a solicitação",!unavailable);
+  } finally {if(version===renderVersion)app.removeAttribute("aria-busy");}
 }
 
-$("#unit-picker").onchange=event=>{currentUnit=Number(event.target.value);localStorage.setItem("asu-unit",currentUnit);render();};
-window.addEventListener("hashchange",render);
+function enhancePage(route) {
+  const app=$("#app");
+  for(const form of app.querySelectorAll("#student-form,#application-form")) {
+    [...form.querySelectorAll(":scope > fieldset")].forEach((fieldset,index)=>{
+      const section=document.createElement("details");section.open=index===0;
+      const summary=document.createElement("summary");summary.textContent=fieldset.querySelector("legend").textContent;
+      fieldset.before(section);section.append(summary,fieldset);
+    });
+    form.addEventListener("invalid",event=>{const section=event.target.closest("details");if(section)section.open=true;},true);
+    const note=document.createElement("p");note.textContent="Saúde: um campo vazio significa não informado; não significa ausência de condição. Dados escolares são opcionais e podem ser preenchidos quando pertinentes ao acompanhamento.";form.prepend(note);
+  }
+  app.oninput = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
+  app.onchange = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
+  /* Additional table filters use only already loaded records. */
+  for(const wrap of app.querySelectorAll(".table-wrap")) {
+    const label=document.createElement("label");label.textContent="Buscar nesta lista ";
+    const search=document.createElement("input");search.type="search";search.placeholder="Nome, código ou informação exibida";label.append(search);wrap.before(label);
+    const status=document.createElement("p");status.setAttribute("role","status");wrap.after(status);
+    search.oninput=()=>{let visible=0;for(const row of wrap.querySelectorAll("tbody tr")){row.hidden=!row.textContent.toLocaleLowerCase("pt-BR").includes(search.value.toLocaleLowerCase("pt-BR"));if(!row.hidden)visible++;}status.textContent=visible?"":"Nenhum resultado para esta busca.";};
+  }
+
+  if(route==="matriculas"){
+    const {active,classes,allDestinationClasses}=window.enrollmentContext;
+    for(const id of ["class-transfer-form","reenrollment-form","unit-transfer-form","invitation-form"]){
+      const form=$("#"+id);if(!form)continue;
+      const source=form.querySelector('[name="enrollment"]');const destination=form.querySelector('[name="destinationClass"]');const unit=form.querySelector('[name="destinationUnit"]');
+      const update=()=>{const origin=active.find(item=>item.id===Number(source.value));const eligible=!origin?[]:(id==="unit-transfer-form"?allDestinationClasses.filter(item=>item.unit===Number(unit.value)&&item.available>0):classes.filter(item=>item.available>0&&item.id!==origin.schoolClass&&(id==="class-transfer-form"?item.year===origin.year:item.year!==origin.year)));
+        destination.innerHTML=options(eligible.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})));destination.disabled=!eligible.length;
+        form.querySelector("button").disabled=!eligible.length;
+        let notice=form.querySelector(".eligibility-notice");if(!notice){notice=document.createElement("p");notice.className="eligibility-notice";form.append(notice);}notice.textContent=!origin?"Selecione uma inscrição ativa.":!eligible.length?"Não há turma de destino com vagas para esta operação.":`${origin.studentName} · cód. ${origin.student} — ${origin.className}`;
+      };source.onchange=update;if(unit)unit.onchange=update;update();
+    }
+  }
+  app.querySelectorAll("[data-document-history]").forEach(button=>button.onclick=async()=>{try{const versions=await request(`/api/v1/units/${currentUnit}/students/${button.dataset.student}/documents/${button.dataset.documentHistory}/versions`);const dialog=document.createElement("dialog");dialog.innerHTML=`<h2>Arquivos anteriores</h2>${versions.length?versions.map(item=>`<p><a href="${apiBase}/api/v1/units/${currentUnit}/students/${button.dataset.student}/documents/${button.dataset.documentHistory}/versions/${item.version}/download">Revisão ${item.version}: ${esc(item.fileName)}</a></p>`).join(""):"<p>Nenhum arquivo anterior preservado.</p>"}<button>Fechar</button>`;document.body.append(dialog);dialog.querySelector("button").onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();dialog.showModal();}catch(error){toast(error.message);}});
+  const inlineItem=$("#inline-item");
+  if(inlineItem)inlineItem.onclick=()=>{const dialog=document.createElement("dialog");dialog.innerHTML=`<form>${input("code","Código")}${input("name","Material")}${input("measure","Unidade de medida")}<button>Salvar material</button><button type="button" data-cancel>Cancelar</button></form>`;document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const item=await request(`/api/v1/units/${currentUnit}/stock/items`,{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(event.target)))});const select=$('#movement-form [name="item"]');select.add(new Option(`${item.name} (${item.measure})`,item.id,true,true));$("#movement-form button").disabled=false;dialog.close();toast("Material cadastrado. Continue o movimento.");}catch(error){toast(error.message);}};dialog.showModal();};
+  const movement=$("#movement-form");
+  if(movement){
+    const type=movement.elements.recipientType;const purpose=movement.elements.purpose;const person=movement.elements.person;const reference=movement.elements.recipientReference;
+    const update=()=>{const distribution=purpose.value==="Distribuição";$("#distribution-fields").hidden=!distribution;person.required=distribution&&type.value==="Pessoa";reference.required=distribution&&type.value!=="Pessoa";$("#distribution-person").hidden=type.value!=="Pessoa";$("#distribution-reference").hidden=type.value==="Pessoa";if(distribution)movement.elements.direction.value="Saída";};
+    type.onchange=update;purpose.onchange=update;update();
+  }
+  const categoryFilter=$("#people-category-filter");if(categoryFilter)categoryFilter.onchange=()=>{app.querySelectorAll("tbody tr").forEach(row=>{row.hidden=Boolean(categoryFilter.value)&&row.cells[0].textContent!==categoryFilter.value;});};
+  const categoryField=$('#person-form [name="category"]');
+  if(categoryField){const update=()=>{$("#education-field").hidden=categoryField.value!=="Professor";};categoryField.onchange=update;update();}
+  const diaryClass=$('#diary-filter [name="class"]');
+  if(diaryClass)diaryClass.onchange=()=>{if(canLeave()){dirtyForms.clear();location.hash=`diario?class=${diaryClass.value}`;}else diaryClass.value=params().get("class")||diaryClass.options[1]?.value||"";};
+  const picker=$("#student-document-filter select");
+  if(picker)picker.onchange=()=>{if(canLeave()) {dirtyForms.clear();location.hash=`documentos-aluno?student=${picker.value}`;}else picker.value=$("#document-form")?.dataset.student||"";};
+  for(const form of app.querySelectorAll("form")) {
+    if(form.classList.contains("filter-panel"))continue;
+    for(const select of form.querySelectorAll("select[required]")) {
+      if(![...select.options].some(option=>option.value)) {
+        const notice=document.createElement("p");notice.className="notice";notice.textContent=`Não há opções disponíveis em ${select.closest("label")?.firstChild.textContent.trim() || "este campo"}. Cadastre o vínculo necessário antes de continuar.`;
+        form.before(notice);form.querySelectorAll('button[type="submit"],button:not([type])').forEach(button=>button.disabled=true);
+      }
+    }
+  }
+  for(const form of app.querySelectorAll("#unit-form,#person-form,#year-form,#class-form,#subject-form,#book-form,#copy-form,#item-form,#application-form")) {
+    const block=document.createElement("details");block.open=params().has("new")||params().has("edit");
+    const title=document.createElement("summary");title.textContent="Cadastrar / complementar";
+    form.before(block);block.append(title,form);
+    form.addEventListener("invalid",()=>{block.open=true;},true);
+  }
+  const action=$(".quick-action");
+  const actions={alunos:["alunos?new=1","Novo participante"],pessoas:["pessoas?new=1","Nova pessoa"],matriculas:["matriculas?new=1","Inscrever participante"],acervo:["acervo?new=1","Nova obra"],exemplares:["exemplares?new=1","Novo exemplar"],emprestimos:["emprestimos?new=1","Novo empréstimo"],materiais:["materiais?new=1","Novo material"],almoxarifado:["almoxarifado?new=1","Registrar movimento"]};
+  const chosen=actions[route]||["alunos?new=1","Novo participante"];
+  action.href="#"+chosen[0];action.textContent="＋ "+chosen[1];
+}
+
+$("#unit-picker").onchange=event=>{
+  if(!canLeave()){event.target.value=currentUnit;return;}
+  dirtyForms.clear();currentUnit=Number(event.target.value);localStorage.setItem("asu-unit",currentUnit);
+  const route=(location.hash.slice(1)||"inicio").split("?")[0];
+  history.replaceState(null,"","#"+route);activeHash=location.hash;
+  toast("Unidade alterada. Selecione o registro nesta unidade.");render();
+};
+window.addEventListener("hashchange",()=>{
+  if(restoringHash){restoringHash=false;return;}
+  if(!canLeave()){restoringHash=true;location.hash=activeHash;return;}
+  activeHash=location.hash;render();
+});
+window.addEventListener("beforeunload",event=>{if(dirtyForms.size){event.preventDefault();event.returnValue="";}});
 const updateClock=()=>{const clock=$("#system-clock");if(clock)clock.textContent=new Date().toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});};
 updateClock();setInterval(updateClock,30000);
 render();

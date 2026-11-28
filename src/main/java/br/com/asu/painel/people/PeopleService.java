@@ -62,14 +62,15 @@ public class PeopleService {
 
     @Transactional
     public Person update(int unit, int id, PersonInput input) {
-        require(unit, id);
+        Person current = require(unit, id);
+        if (!current.category().equals(input.category())) throw new br.com.asu.painel.common.BusinessException("A categoria deste cadastro não pode ser alterada sem revisar seus vínculos.");
         jdbc.sql("""
                 UPDATE people SET category=:category,name=:name,email=:email,phone=:phone,birth=:birth,
                   education=:education,contract=:contract WHERE unit=:unit AND id=:id
                 """).param("unit", unit).param("id", id).param("category", input.category().trim())
                 .param("name", input.name().trim()).param("email", clean(input.email())).param("phone", clean(input.phone()))
                 .param("birth", input.birth() == null ? "" : input.birth().toString())
-                .param("education", clean(input.education())).param("contract", clean(input.contract())).update();
+                .param("education", input.education() == null ? current.education() : clean(input.education())).param("contract", input.contract() == null ? current.contract() : clean(input.contract())).update();
         return require(unit, id);
     }
 

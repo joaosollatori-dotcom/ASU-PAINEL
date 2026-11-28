@@ -3,7 +3,9 @@ package br.com.asu.painel.stock;
 import br.com.asu.painel.common.BusinessException;
 import br.com.asu.painel.common.NotFoundException;
 import br.com.asu.painel.network.NetworkService;
-import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import java.math.BigDecimal;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.OffsetDateTime;
@@ -18,10 +20,10 @@ public class StockService {
     private final NetworkService network;
     public StockService(JdbcClient jdbc, NetworkService network) { this.jdbc = jdbc; this.network = network; }
 
-    public record Item(int id, int unit, String name, String code, String measure, long balance) {}
+    public record Item(int id, int unit, String name, String code, String measure, BigDecimal balance) {}
     public record ItemInput(@NotBlank String name, @NotBlank String code, @NotBlank String measure) {}
-    public record Movement(int id, int unit, int item, String itemName, int delta, String note, OffsetDateTime createdAt) {}
-    public record MovementInput(@NotNull Integer item, @NotBlank String direction, @Min(1) int quantity, String note) {}
+    public record Movement(int id, int unit, int item, String itemName, BigDecimal delta, String note, String purpose, String recipientType, Integer person, String recipientReference, OffsetDateTime createdAt) {}
+    public record MovementInput(@NotNull Integer item, @NotBlank String direction, @NotNull @DecimalMin("0.001") @Digits(integer=12, fraction=3) BigDecimal quantity, String note, String purpose, String recipientType, Integer person, String recipientReference) {}
 
     public List<Item> items(int unit) {
         network.requireUnit(unit);
@@ -44,7 +46,7 @@ public class StockService {
     public List<Movement> movements(int unit) {
         network.requireUnit(unit);
         return jdbc.sql("""
-                SELECT m.id,m.unit,m.item,i.name itemName,m.delta,m.note,m.created_at createdAt
+                SELECT m.id,m.unit,m.item,i.name itemName,m.delta,m.note,m.purpose,m.recipient_type recipientType,m.person,m.recipient_reference recipientReference,m.created_at createdAt
                 FROM stock_movements m JOIN stock_items i ON i.id=m.item AND i.unit=m.unit
                 WHERE m.unit=:unit ORDER BY m.id DESC
                 """).param("unit", unit).query(Movement.class).list();
@@ -54,18 +56,31 @@ public class StockService {
     public Movement move(int unit, MovementInput input) {
         Item item = items(unit).stream().filter(value -> value.id() == input.item()).findFirst()
                 .orElseThrow(() -> new NotFoundException("Material não encontrado."));
-        jdbc.sql("SELECT pg_advisory_xact_lock(:item)").param("item", item.id()).query(Long.class).single();
-        long balance = jdbc.sql("SELECT coalesce(sum(delta),0) FROM stock_movements WHERE unit=:unit AND item=:item")
-                .param("unit", unit).param("item", item.id()).query(Long.class).single();
-        int delta = switch (input.direction()) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(:item)").param("item", item.id()).query().singleRow();
+        BigDecimal balance = jdbc.sql("SELECT coalesce(sum(delta),0) FROM stock_movements WHERE unit=:unit AND item=:item")
+                .param("unit", unit).param("item", item.id()).query(BigDecimal.class).single();
+        BigDecimal delta = switch (input.direction()) {
             case "Entrada" -> input.quantity();
-            case "Saída" -> -input.quantity();
+            case "Saída" -> input.quantity().negate();
             default -> throw new BusinessException("Movimento deve ser Entrada ou Saída.");
         };
-        if (balance + delta < 0) throw new BusinessException("Saldo insuficiente. Disponível: " + balance + ".");
-        int id = jdbc.sql("INSERT INTO stock_movements(unit,item,delta,note) VALUES (:unit,:item,:delta,:note) RETURNING id")
+        if (balance.add(delta).signum() < 0) throw new BusinessException("Saldo insuficiente. Disponível: " + balance + ".");
+        String purpose = input.purpose() == null ? "Movimento" : input.purpose();
+        if (!List.of("Movimento", "Consumo interno", "Ajuste", "Distribuição").contains(purpose)) throw new BusinessException("Finalidade inválida.");
+        if ("Distribuição".equals(purpose)) {
+            if (!"Saída".equals(input.direction())) throw new BusinessException("Distribuição exige saída de estoque.");
+            if (!List.of("Pessoa", "Família", "Grupo", "Evento", "Outro").contains(clean(input.recipientType()))) throw new BusinessException("Informe o tipo de destinatário.");
+            if ("Pessoa".equals(input.recipientType())) {
+                if (input.person() == null || !jdbc.sql("SELECT EXISTS(SELECT 1 FROM people WHERE unit=:unit AND id=:id)").param("unit", unit).param("id", input.person()).query(Boolean.class).single()) throw new BusinessException("Selecione uma pessoa desta unidade.");
+            } else if (clean(input.recipientReference()).isEmpty()) throw new BusinessException("Identifique o destinatário ou evento da entrega.");
+        }
+        int id = jdbc.sql("INSERT INTO stock_movements(unit,item,delta,note,purpose,recipient_type,person,recipient_reference) VALUES (:unit,:item,:delta,:note,:purpose,:type,:person,:reference) RETURNING id")
                 .param("unit", unit).param("item", item.id()).param("delta", delta)
-                .param("note", input.note() == null ? "" : input.note().trim()).query(Integer.class).single();
+                .param("note", clean(input.note())).param("purpose", purpose)
+                .param("type", "Distribuição".equals(purpose) ? clean(input.recipientType()) : "")
+                .param("person", "Distribuição".equals(purpose) && "Pessoa".equals(input.recipientType()) ? input.person() : null)
+                .param("reference", "Distribuição".equals(purpose) ? clean(input.recipientReference()) : "").query(Integer.class).single();
         return movements(unit).stream().filter(value -> value.id() == id).findFirst().orElseThrow();
     }
+    private static String clean(String value) { return value == null ? "" : value.trim(); }
 }

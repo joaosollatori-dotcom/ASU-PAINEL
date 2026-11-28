@@ -27,7 +27,7 @@ public class AcademicService {
     public record SchoolClass(int id, int unit, int year, String yearName, String name, String course,
             String stage, String grade, String shift, int capacity, long occupied, long available) {}
     public record ClassInput(@NotNull Integer year, @NotBlank String name, @NotBlank String course,
-            @NotBlank String stage, @NotBlank String grade, @NotBlank String shift, @Min(1) int capacity) {}
+            String stage, String grade, @NotBlank String shift, @Min(1) int capacity) {}
     public record Subject(int id, int unit, int schoolClass, String className, String name, Integer teacher, String teacherName) {}
     public record SubjectInput(@NotNull Integer schoolClass, @NotBlank String name, Integer teacher) {}
 
@@ -71,7 +71,7 @@ public class AcademicService {
                 INSERT INTO classes(unit,year,name,course,stage,grade,shift,capacity)
                 VALUES (:unit,:year,:name,:course,:stage,:grade,:shift,:capacity) RETURNING id
                 """).param("unit", unit).param("year", year.id()).param("name", input.name().trim())
-                .param("course", input.course().trim()).param("stage", input.stage().trim()).param("grade", input.grade().trim())
+                .param("course", input.course().trim()).param("stage", input.stage() == null ? "" : input.stage().trim()).param("grade", input.grade() == null ? "" : input.grade().trim())
                 .param("shift", input.shift().trim()).param("capacity", input.capacity()).query(Integer.class).single();
         return classes(unit).stream().filter(item -> item.id() == id).findFirst().orElseThrow();
     }

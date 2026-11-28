@@ -62,6 +62,17 @@ public class StudentOperationsController {
         return ResponseEntity.ok().headers(headers).body(file.content());
     }
 
+    @GetMapping("/students/{studentId}/documents/{documentId}/versions")
+    List<StudentOperationsService.FileVersion> versions(@PathVariable int unitId, @PathVariable int studentId, @PathVariable long documentId) {
+        return service.versions(unitId, studentId, documentId);
+    }
+    @GetMapping("/students/{studentId}/documents/{documentId}/versions/{version}/download")
+    ResponseEntity<byte[]> downloadVersion(@PathVariable int unitId, @PathVariable int studentId, @PathVariable long documentId, @PathVariable int version) {
+        var file = service.downloadVersion(unitId, studentId, documentId, version);
+        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(file.fileName(), StandardCharsets.UTF_8).build().toString())
+                .contentType(MediaType.parseMediaType(file.mimeType())).body(file.content());
+    }
+
     @GetMapping("/uniforms") List<StudentOperationsService.UniformRequest> uniforms(@PathVariable int unitId,
             @RequestParam(required = false) Integer student) { return service.uniforms(unitId, student); }
     @PostMapping("/students/{studentId}/uniforms") StudentOperationsService.UniformRequest requestUniform(
