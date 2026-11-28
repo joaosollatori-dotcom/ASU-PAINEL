@@ -50,6 +50,7 @@ async function loadUnits() {
   if (!units.some(unit => unit.id === currentUnit)) currentUnit = units[0]?.id;
   $("#unit-picker").innerHTML = units.map(unit=>`<option value="${unit.id}" ${unit.id===currentUnit?"selected":""}>${esc(unit.name)}</option>`).join("");
   $("#current-school").textContent = units.find(unit=>unit.id===currentUnit)?.name || "Rede ASU";
+  if($("#status-school"))$("#status-school").textContent=units.find(unit=>unit.id===currentUnit)?.name||"Rede ASU";
 }
 
 async function dashboard() {
@@ -419,4 +420,6 @@ async function render() {
 
 $("#unit-picker").onchange=event=>{currentUnit=Number(event.target.value);localStorage.setItem("asu-unit",currentUnit);render();};
 window.addEventListener("hashchange",render);
+const updateClock=()=>{const clock=$("#system-clock");if(clock)clock.textContent=new Date().toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});};
+updateClock();setInterval(updateClock,30000);
 render();
