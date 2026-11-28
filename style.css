@@ -109,7 +109,7 @@ a { color: var(--blue-600); text-underline-offset: 3px; }
   padding: 8px 12px 8px 36px;
   border-radius: 10px;
   color: var(--slate-300);
-  font-size: .86rem;
+  font-size: .875rem;
   font-weight: 500;
   text-decoration: none;
   transition: background .16s ease, color .16s ease, transform .16s ease;
@@ -220,7 +220,7 @@ form.panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px
 .form-grid { display: grid; grid-template-columns: repeat(4, minmax(155px, 1fr)); gap: 14px; align-items: end; }
 fieldset { margin: 0; padding: 16px; border: 1px solid var(--slate-200); border-radius: 14px; background: var(--slate-50); }
 legend { padding: 0 7px; color: var(--slate-700); font-size: .78rem; font-weight: 700; letter-spacing: .015em; }
-label { display: flex; flex-direction: column; gap: 6px; color: var(--slate-700); font-size: .79rem; font-weight: 600; }
+label { display: flex; flex-direction: column; gap: 6px; color: var(--slate-700); font-size: .875rem; font-weight: 600; }
 input, select, textarea, button {
   min-width: 0;
   min-height: 42px;
@@ -276,7 +276,7 @@ button:active { transform: translateY(0); }
 .inline { display: inline-block; margin-right: 10px; }
 
 .table-wrap { width: 100%; overflow: auto; margin: 14px 0; border: 1px solid var(--slate-200); border-radius: 14px; background: #fff; box-shadow: var(--shadow-sm); }
-table { width: 100%; min-width: 780px; border-collapse: separate; border-spacing: 0; background: #fff; text-align: left; font-size: .82rem; }
+table { width: 100%; min-width: 780px; border-collapse: separate; border-spacing: 0; background: #fff; text-align: left; font-size: .875rem; }
 th, td { padding: 12px 14px; border-bottom: 1px solid var(--slate-200); vertical-align: middle; }
 th { color: var(--slate-500); background: var(--slate-50); font-size: .7rem; font-weight: 800; letter-spacing: .055em; text-transform: uppercase; white-space: nowrap; }
 tbody tr { transition: background .12s ease; }
@@ -285,7 +285,7 @@ tbody tr:last-child td { border-bottom: 0; }
 td form.panel { display: inline-block; margin: 0; padding: 0; border: 0; box-shadow: none; }
 .row-actions { min-width: 180px; white-space: nowrap; }
 .row-actions a, .row-actions button { margin: 2px 8px 2px 0; }
-.link-button { min-height: auto; padding: 0; border: 0; background: transparent; color: var(--blue-600); box-shadow: none; font-size: .8rem; text-decoration: none; }
+.link-button { min-height: auto; padding: 0; border: 0; background: transparent; color: var(--blue-600); box-shadow: none; font-size: .875rem; text-decoration: none; }
 .link-button:hover { transform: none; background: transparent; color: var(--blue-700); box-shadow: none; text-decoration: underline; }
 .danger { color: var(--rose-600); }
 .empty-state { padding: 36px; color: var(--slate-500); text-align: center; }
