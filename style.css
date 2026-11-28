@@ -374,3 +374,5 @@ dialog::backdrop { background: #0005; }
 .field-error { color: #991b1b; }
 [aria-invalid="true"] { border-color: #991b1b; }
 button:disabled { opacity: .55; cursor: not-allowed; }
+
+.workspace-areas { display: flex; gap: 24px; padding: 12px 32px; border-bottom: 1px solid #e2e8f0; }

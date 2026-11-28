@@ -2,7 +2,7 @@
 
 O desenvolvimento segue [DDD e engenharia de requisitos orientada a valor](docs/DDD_E_REQUISITOS.md), com contextos delimitados, vocabulário de domínio e validação por múltiplos stakeholders.
 
-Plataforma web de gestão escolar para **ASU - Mutuns** e **ASU - R. de Palha**. O projeto é uma aplicação Java real conectada ao PostgreSQL do Supabase; o navegador não usa dados fictícios nem localStorage como banco.
+Plataforma web de atendimento do projeto social para **ASU - Mutuns** e **ASU - R. de Palha**. O projeto é uma aplicação Java real conectada ao PostgreSQL do Supabase; o navegador não usa dados fictícios nem localStorage como banco.
 
 ## Arquitetura
 
@@ -45,7 +45,7 @@ O endpoint de saúde é `GET /actuator/health`.
 ## API implementada
 
 - `GET /api/v1/dashboard`: indicadores consolidados das unidades.
-- `/api/v1/units`: cadastro, consulta e edição das escolas.
+- `/api/v1/units`: cadastro, consulta e edição das unidades.
 - `/api/v1/units/{unit}/people`: alunos, responsáveis, professores, funcionários e fornecedores; pesquisa, filtros e duplicidades.
 - `/api/v1/units/{unit}/academic/*`: anos, turmas, vagas e disciplinas.
 - `/api/v1/units/{unit}/enrollments`: matrícula, situação, rematrícula, transferência de turma e transferência entre unidades.
@@ -61,3 +61,18 @@ O esquema atual ainda contém tabelas antigas sem RLS e o Supabase Advisor class
 ## GitHub Pages
 
 GitHub Pages publica o frontend estático da raiz. Ele precisa da URL pública da API Java na tela **Conexão do servidor**. O backend Java não pode executar dentro do GitHub Pages e deve ser hospedado a partir do `Dockerfile`.
+
+## Correções para o projeto social
+
+Consulte [cobertura, migrações e decisões pendentes](docs/CORRECOES_RELATORIO_SOCIAL.md). O frontend passa a reunir atendimento por participante, responsáveis, inscrições, documentos, biblioteca, encontros e distribuição. Finanças e gestão trabalhista não fazem parte dos percursos.
+
+Para verificar as alterações localmente:
+
+```sh
+mvn verify
+npm ci
+npx playwright install chromium
+npm test
+```
+
+Os testes usam dados sintéticos. As novas migrações devem ser aplicadas antes da implantação; a aplicação não executa migrações automaticamente.

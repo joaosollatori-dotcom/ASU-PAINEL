@@ -21,7 +21,7 @@ CREATE TABLE application_documents (
   mime_type text,
   content bytea,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CHECK ((status='Dispensado' AND notes<>'' AND content IS NULL) OR (status<>'Dispensado' AND octet_length(content)>0))
+  CHECK ((status='Dispensado' AND notes<>'' AND content IS NULL) OR (status<>'Dispensado' AND content IS NOT NULL AND octet_length(content)>0))
 );
 CREATE INDEX application_documents_application ON application_documents(application);
 CREATE INDEX application_documents_unit ON application_documents(unit);
