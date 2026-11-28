@@ -4,7 +4,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const esc = (value = "") => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 const githubPages = location.hostname.endsWith("github.io");
 const configuredApi = document.querySelector('meta[name="asu-api-url"]')?.content || "";
-let apiBase = (configuredApi || localStorage.getItem("asu-api-url") || (githubPages ? "" : location.origin)).replace(/\/$/, "");
+let apiBase = (localStorage.getItem("asu-api-url") || (githubPages ? configuredApi : location.origin)).replace(/\/$/, "");
 const previewMode = githubPages && !apiBase;
 const previewApi = previewMode ? window.createPreviewApi() : null;
 let units = [];

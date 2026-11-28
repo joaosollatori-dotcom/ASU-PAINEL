@@ -162,3 +162,11 @@ test('Ctrl+P gera cabeçalho atualizado após troca de unidade e remove filtros 
   assert.match(text,/Unidade B · cód. 2/);assert.doesNotMatch(text,/Participante \(código\): 2/);
   assert.equal(await page.locator('.print-report-header').count(),1);
 });
+test('backend próprio usa mesma origem e conexão explícita prevalece sobre meta',async()=>{
+ const requests=[];page.on('request',request=>{if(request.url().includes('/api/v1/'))requests.push(request.url());});
+ await open('inicio');assert.ok(requests.length>0);assert.ok(requests.every(url=>new URL(url).origin===base),requests.join('\n'));
+ requests.length=0;
+ await page.evaluate(()=>localStorage.setItem('asu-api-url','http://127.0.0.1:61999'));
+ await page.reload();await page.waitForFunction(()=>document.querySelector('#app h1')&&!document.querySelector('#app').hasAttribute('aria-busy'));
+ assert.ok(requests.length>0);assert.ok(requests.every(url=>new URL(url).origin==='http://127.0.0.1:61999'),requests.join('\n'));
+});
