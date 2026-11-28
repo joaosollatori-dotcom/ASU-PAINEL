@@ -53,7 +53,7 @@ Base examinada: `4c89feb`. Alterações em branch própria; não foram usados ca
 ## Verificação
 
 - 10 testes Java: contratos existentes, preservação de campos omitidos e rejeição de etapa/modalidade incompatível.
-- 15 testes em Chromium: contextos, navegação, homônimos, cancelamento, convites, documentos, saúde, encontros e abertura das áreas, com API isolada e dados sintéticos.
+- 16 testes em Chromium: contextos, navegação, homônimos, cancelamento, convites, documentos, saúde, encontros e abertura das áreas, com API isolada e dados sintéticos.
 - 1 teste de PostgreSQL via PGlite: aplica todas as migrações, conserva dados anteriores e exercita a consulta real de resultado parcial/final, precisão de estoque, arquivos anteriores, chamada sem presença presumida e exigências documentais.
 - `mvn verify`: empacotamento concluído. CI ampliado com os testes de navegador e banco.
 

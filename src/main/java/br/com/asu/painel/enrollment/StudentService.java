@@ -53,7 +53,9 @@ public class StudentService {
             String houseNumber, String complement, String district, String city, String state,
             String emergencyContactName, String emergencyContactPhone, String bloodType,
             String allergies, String medications, String disabilities, String specialNeeds,
-            boolean transportRequired, String notes, @Valid GuardianInput mother, @Valid GuardianInput father) {}
+            boolean transportRequired, String notes, @Valid GuardianInput mother, @Valid GuardianInput father,
+            List<@Valid AdditionalGuardianInput> additionalGuardians) {}
+    public record AdditionalGuardianInput(@NotBlank String relationship, @Valid @jakarta.validation.constraints.NotNull GuardianInput person) {}
 
     public List<StudentSummary> search(int unit, String query) {
         network.requireUnit(unit);
@@ -165,6 +167,7 @@ public class StudentService {
         upsertProfile(unit, id, input);
         syncGuardian(unit, id, "Mãe", input.mother(), 1);
         syncGuardian(unit, id, "Pai", input.father(), 2);
+        syncAdditionalGuardians(unit, id, input);
         return require(unit, id);
     }
 
@@ -181,6 +184,7 @@ public class StudentService {
         upsertProfile(unit, studentId, input);
         syncGuardian(unit, studentId, "Mãe", input.mother(), 1);
         syncGuardian(unit, studentId, "Pai", input.father(), 2);
+        syncAdditionalGuardians(unit, studentId, input);
         return require(unit, studentId);
     }
 
@@ -222,6 +226,14 @@ public class StudentService {
                 .param("medications", clean(input.medications())).param("disabilities", clean(input.disabilities()))
                 .param("specialNeeds", clean(input.specialNeeds())).param("transportRequired", input.transportRequired())
                 .param("notes", clean(input.notes())).update();
+    }
+
+    private void syncAdditionalGuardians(int unit, int student, StudentInput input) {
+        if (input.additionalGuardians() == null) return;
+        for (AdditionalGuardianInput guardian : input.additionalGuardians()) {
+            if (guardian.relationship() == null || guardian.relationship().isBlank() || guardian.person() == null) throw new BusinessException("Informe o vínculo e os dados do responsável adicional.");
+            syncGuardian(unit, student, guardian.relationship().trim(), guardian.person(), 3);
+        }
     }
 
     private void syncGuardian(int unit, int student, String relationship, GuardianInput input, int defaultPriority) {

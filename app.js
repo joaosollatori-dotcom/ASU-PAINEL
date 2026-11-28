@@ -133,6 +133,7 @@ function studentFields(detail = null) {
   const student=detail?.student||{};
   const mother=detail?.guardians?.find(item=>item.relationship==="Mãe")||{};
   const father=detail?.guardians?.find(item=>item.relationship==="Pai")||{};
+  const other=detail?.guardians?.find(item=>!["Mãe","Pai"].includes(item.relationship))||{};
   return `<fieldset><legend>Identificação do aluno</legend><div class="form-grid">
     ${input("name","Nome completo","text",true,value(student.name))}
     ${input("birth","Data de nascimento","date",true,value(student.birth))}
@@ -169,7 +170,7 @@ function studentFields(detail = null) {
     ${healthField("specialNeeds","Necessidades e adaptações",student.specialNeeds)}
     <label class="check-field"><input name="transportRequired" type="checkbox" ${checked(student.transportRequired)}> Necessita transporte escolar</label>
   </div>${textarea("notes","Observações importantes",student.notes||"")}</fieldset>
-  ${guardianFields("mother","Mãe",mother)}${guardianFields("father","Pai",father)}`;
+  ${guardianFields("mother","Mãe",mother)}${guardianFields("father","Pai",father)}<fieldset><legend>Outro responsável (opcional)</legend>${input("otherRelationship","Vínculo (ex.: avó, tutor)","text",false,`${value(other.relationship)} ${other.id?"readonly":""}`)}${guardianFields("other","Dados do responsável",other)}</fieldset>`;
 }
 
 function buildGuardian(raw,prefix) {
@@ -189,7 +190,7 @@ function buildStudentPayload(raw) {
     city:raw.city||"",state:raw.state||"",emergencyContactName:raw.emergencyContactName||"",
     emergencyContactPhone:raw.emergencyContactPhone||"",bloodType:raw.bloodType||"",allergies:healthValue(raw,"allergies"),
     medications:healthValue(raw,"medications"),disabilities:healthValue(raw,"disabilities"),specialNeeds:healthValue(raw,"specialNeeds"),
-    transportRequired:raw.transportRequired==="on",notes:raw.notes||"",mother:buildGuardian(raw,"mother"),father:buildGuardian(raw,"father")};
+    transportRequired:raw.transportRequired==="on",notes:raw.notes||"",mother:buildGuardian(raw,"mother"),father:buildGuardian(raw,"father"),additionalGuardians:raw.otherName?[{relationship:raw.otherRelationship||"",person:buildGuardian(raw,"other")}]:[]};
 }
 
 async function studentsPage() {

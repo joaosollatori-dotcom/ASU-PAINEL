@@ -70,7 +70,7 @@ test('diário limita etapas; biblioteca vazia bloqueia empréstimo',async()=>{
 });
 test('estoque aceita frações e identifica destinatário deliberadamente',async()=>{
   await open('almoxarifado');assert.equal(await page.locator('[name="quantity"]').getAttribute('step'),'0.001');
-  await page.locator('[name="purpose"]').selectOption('Distribuição');assert.equal(await page.locator('[name="direction"]').inputValue(),'Saída');
+  await page.locator('[name="purpose"]').selectOption('Distribuição');assert.equal(await page.locator('#movement-form [name="direction"]').inputValue(),'Saída');
   assert.equal(await page.locator('[name="person"]').getAttribute('required'),'');await page.locator('[name="recipientType"]').selectOption('Evento');assert.equal(await page.locator('[name="recipientReference"]').getAttribute('required'),'');
 });
 test('presença começa não registrada e salva por encontro com observação',async()=>{
@@ -111,4 +111,9 @@ test('gerar convite não registra envio por email ou WhatsApp',async()=>{
  await page.route('**/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([...classes,{...classes[0],id:21,year:11,yearName:'2027',name:'Grupo B'}])}));
  await open('matriculas');await page.locator('details').filter({has:page.locator('#invitation-form')}).locator('summary').click();await page.locator('#invitation-form [name="enrollment"]').selectOption('30');await page.locator('#invitation-form [name="destinationClass"]').selectOption('21');page.once('dialog',dialog=>dialog.accept());await page.locator('#invitation-form button').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Link gerado'));
  assert.equal(writes.filter(write=>write.path.endsWith('/sent')).length,0);assert.equal(writes.filter(write=>write.path.endsWith('/reenrollment-invitations')).length,1);
+});
+test('pré-inscrição admite responsável com vínculo diferente de mãe e pai',async()=>{
+ await open('prematriculas');await page.locator('details').evaluateAll(nodes=>nodes.forEach(node=>node.open=true));
+ await page.locator('#application-form [name="year"]').selectOption('10');await page.locator('#application-form [name="name"]').fill('Participante');await page.locator('#application-form [name="birth"]').fill('2010-01-02');await page.locator('[name="otherRelationship"]').fill('Avó');await page.locator('[name="otherName"]').fill('Responsável indicado');await page.locator('#application-form button').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Inscrição recebida.');
+ const write=writes.find(item=>item.path.endsWith('/enrollment-applications'));const guardian=JSON.parse(write.body).student.additionalGuardians[0];assert.equal(guardian.relationship,'Avó');assert.equal(guardian.person.authorizedPickup,false);
 });

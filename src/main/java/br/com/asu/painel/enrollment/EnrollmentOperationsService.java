@@ -204,7 +204,7 @@ public class EnrollmentOperationsService {
                     .param("kind", input.kind()).param("studentName", input.student().name().trim())
                     .param("birthDate", input.student().birth()).param("cpf", clean(input.student().cpf()))
                     .param("school", clean(input.student().currentSchool())).param("guardianName", guardian.name().trim())
-                    .param("relationship", guardian == input.student().mother() ? "Mãe" : "Pai")
+                    .param("relationship", guardianRelationship(input.student(), guardian))
                     .param("guardianPhone", clean(guardian.phone())).param("guardianEmail", clean(guardian.email()))
                     .param("origin", defaulted(input.origin(), "Portal de pré-matrícula"))
                     .param("formData", json.writeValueAsString(input.student())).query(Long.class).single();
@@ -392,7 +392,14 @@ public class EnrollmentOperationsService {
     private static StudentService.GuardianInput primaryGuardian(StudentService.StudentInput student) {
         if (student.mother() != null && !clean(student.mother().name()).isEmpty()) return student.mother();
         if (student.father() != null && !clean(student.father().name()).isEmpty()) return student.father();
+        if (student.additionalGuardians() != null) for (var guardian : student.additionalGuardians())
+            if (guardian.person() != null && !clean(guardian.person().name()).isEmpty()) return guardian.person();
         return null;
+    }
+    private static String guardianRelationship(StudentService.StudentInput student, StudentService.GuardianInput guardian) {
+        if (guardian == student.mother()) return "Mãe";
+        if (guardian == student.father()) return "Pai";
+        return student.additionalGuardians().stream().filter(item -> item.person() == guardian).findFirst().map(StudentService.AdditionalGuardianInput::relationship).orElse("Responsável");
     }
     private static String normalize(String value) {
         return value.toUpperCase().replace(' ', '_').replace('Á', 'A').replace('Í', 'I');
