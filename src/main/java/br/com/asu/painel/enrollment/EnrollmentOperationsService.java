@@ -87,6 +87,7 @@ public class EnrollmentOperationsService {
 
     @Transactional
     public Settings saveSettings(int unit, int year, SettingsInput input) {
+        academic.lockUnits(unit);
         academic.year(unit, year);
         jdbc.sql("""
                 INSERT INTO enrollment_settings(unit,year,portal_enabled,reenrollment_enabled,
@@ -114,6 +115,7 @@ public class EnrollmentOperationsService {
 
     @Transactional
     public Phase createPhase(int unit, int year, PhaseInput input) {
+        academic.lockUnits(unit);
         academic.year(unit, year); validatePhase(input);
         int id = jdbc.sql("""
                 INSERT INTO enrollment_phases(unit,year,name,phase_type,position,required,active)
@@ -126,6 +128,7 @@ public class EnrollmentOperationsService {
 
     @Transactional
     public Phase updatePhase(int unit, int year, int id, PhaseInput input) {
+        academic.lockUnits(unit);
         phase(unit, year, id); validatePhase(input);
         jdbc.sql("""
                 UPDATE enrollment_phases SET name=:name,phase_type=:type,position=:position,
@@ -138,6 +141,7 @@ public class EnrollmentOperationsService {
 
     @Transactional
     public void deletePhase(int unit, int year, int id) {
+        academic.lockUnits(unit);
         phase(unit, year, id);
         jdbc.sql("DELETE FROM enrollment_phases WHERE id=:id AND unit=:unit AND year=:year")
                 .param("id", id).param("unit", unit).param("year", year).update();
@@ -176,6 +180,7 @@ public class EnrollmentOperationsService {
 
     @Transactional
     public Application createApplication(int unit, ApplicationInput input) {
+        academic.lockUnits(unit);
         academic.year(unit, input.year());
         Settings configured = settings(unit, input.year());
         if (!configured.portalEnabled()) throw new BusinessException("O portal de inscrições está fechado neste período.");
@@ -223,6 +228,7 @@ public class EnrollmentOperationsService {
     }
     @Transactional
     public List<ApplicationDocument> addApplicationDocument(int unit, long id, String type, String status, String notes, org.springframework.web.multipart.MultipartFile file) {
+        academic.lockUnits(unit);
         Application application = requireApplication(unit, id);
         if (application.createdEnrollment() != null) throw new BusinessException("A inscrição já foi convertida. Use os documentos do participante.");
         if (clean(type).isEmpty() || !List.of("Entregue", "Validado", "Dispensado").contains(status)) throw new BusinessException("Documento ou situação inválida.");
@@ -253,6 +259,7 @@ public class EnrollmentOperationsService {
 
     @Transactional
     public Application updateApplicationStatus(int unit, long id, ApplicationStatusInput input) {
+        academic.lockUnits(unit);
         Application current = requireApplication(unit, id);
         if (!APPLICATION_STATUSES.contains(input.status())) throw new BusinessException("Situação de inscrição inválida.");
         if ("Convertida".equals(current.status())) throw new BusinessException("Inscrição já convertida em matrícula.");
@@ -268,6 +275,7 @@ public class EnrollmentOperationsService {
 
     @Transactional
     public EnrollmentService.Enrollment convertApplication(int unit, long id, ConvertApplicationInput input) {
+        academic.lockUnits(unit);
         Application application = requireApplication(unit, id);
         if (!"Deferida".equals(application.status()))
             throw new BusinessException("Defira a inscrição antes de convertê-la em matrícula.");
@@ -315,6 +323,7 @@ public class EnrollmentOperationsService {
 
     @Transactional
     public Invitation createInvitation(int unit, int enrollmentId, InvitationInput input) {
+        academic.lockUnits(unit);
         EnrollmentService.Enrollment enrollment = enrollments.require(unit, enrollmentId);
         if (input.destinationClass() != null) academic.schoolClass(unit, input.destinationClass());
         if (!List.of("Link", "E-mail", "WhatsApp").contains(input.channel()))
@@ -332,7 +341,10 @@ public class EnrollmentOperationsService {
 
     @Transactional
     public Invitation markInvitationSent(int unit, long id) {
+        academic.lockUnits(unit);
         Invitation invitation = requireInvitation(unit, id);
+        if (!List.of("Criado", "Enviado").contains(invitation.status()))
+            throw new BusinessException("Este convite já foi utilizado ou encerrado.");
         jdbc.sql("UPDATE reenrollment_invitations SET status='Enviado',sent_at=now() WHERE id=:id AND unit=:unit")
                 .param("id", id).param("unit", unit).update();
         event(unit, invitation.enrollment(), null, null, "LINK_REMATRÍCULA_ENVIADO", invitation.channel());
@@ -341,6 +353,8 @@ public class EnrollmentOperationsService {
 
     @Transactional
     public EnrollmentService.Enrollment acceptInvitation(UUID token, AcceptInvitationInput input) {
+        Invitation identified = invitationByToken(token);
+        academic.lockUnits(identified.unit());
         Invitation invitation = invitationByToken(token);
         if (OffsetDateTime.now().isAfter(invitation.expiresAt())) {
             jdbc.sql("UPDATE reenrollment_invitations SET status='Expirado' WHERE id=:id").param("id", invitation.id()).update();

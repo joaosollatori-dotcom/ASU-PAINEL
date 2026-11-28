@@ -6,7 +6,9 @@ import br.com.asu.painel.common.NotFoundException;
 import br.com.asu.painel.network.NetworkService;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import java.nio.charset.StandardCharsets;
+import br.com.asu.painel.reports.CsvReport;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -52,7 +54,14 @@ public class EnrollmentService {
     }
 
     public Enrollment require(int unit, int id) {
-        return list(unit, "").stream().filter(item -> item.id() == id).findFirst()
+        return jdbc.sql("""
+                SELECT e.id,e.unit,e.student,p.name studentName,e.class schoolClass,c.name className,
+                       e.year,y.name yearName,e.origin,e.status,e.previous,e.application,e.notes,
+                       e.financial_status financialStatus,e.document_status documentStatus,
+                       e.enrolled_on enrolledOn,e.updated_at updatedAt
+                FROM enrollments e JOIN people p ON p.id=e.student JOIN classes c ON c.id=e.class JOIN years y ON y.id=e.year
+                WHERE e.unit=:unit AND e.id=:id
+                """).param("unit", unit).param("id", id).query(Enrollment.class).optional()
                 .orElseThrow(() -> new NotFoundException("Matrícula não encontrada."));
     }
 
@@ -62,6 +71,7 @@ public class EnrollmentService {
 
     @Transactional
     public Enrollment create(int unit, EnrollmentInput input) {
+        academic.lockUnits(unit);
         AcademicService.SchoolClass schoolClass = academic.schoolClass(unit, input.schoolClass());
         assertStudent(unit, input.student());
         assertVacancy(schoolClass);
@@ -76,10 +86,11 @@ public class EnrollmentService {
 
     @Transactional
     public Enrollment update(int unit, int id, EnrollmentUpdateInput input) {
+        academic.lockUnits(unit);
         Enrollment current = require(unit, id);
         AcademicService.SchoolClass target = academic.schoolClass(unit, input.schoolClass());
         if (target.year() != current.year()) throw new BusinessException("A turma deve pertencer ao ano letivo da matrícula.");
-        if (target.id() != current.schoolClass()) assertVacancy(target);
+        if ("Ativa".equals(input.status()) && (target.id() != current.schoolClass() || !"Ativa".equals(current.status()))) assertVacancy(target);
         validateStatus(input.status());
         if (input.financialStatus() != null) validateFinancialStatus(input.financialStatus());
         validateDocumentStatus(input.documentStatus());
@@ -97,8 +108,11 @@ public class EnrollmentService {
 
     @Transactional
     public Enrollment setStatus(int unit, int id, String status) {
+        academic.lockUnits(unit);
         Enrollment enrollment = require(unit, id);
         validateStatus(status);
+        if ("Ativa".equals(status) && !"Ativa".equals(enrollment.status()))
+            assertVacancy(academic.schoolClass(unit, enrollment.schoolClass()));
         jdbc.sql("UPDATE enrollments SET status=:status WHERE id=:id AND unit=:unit")
                 .param("status", status).param("id", enrollment.id()).param("unit", unit).update();
         event(unit, id, enrollment.student(), "SITUAÇÃO_ALTERADA", "Nova situação: " + status);
@@ -107,10 +121,12 @@ public class EnrollmentService {
 
     @Transactional
     public Enrollment transferClass(int unit, int id, int destinationClass) {
+        academic.lockUnits(unit);
         Enrollment source = require(unit, id);
         if (!"Ativa".equals(source.status())) throw new BusinessException("Somente matrícula ativa pode trocar de turma.");
         AcademicService.SchoolClass target = academic.schoolClass(unit, destinationClass);
         if (target.year() != source.year()) throw new BusinessException("A turma de destino deve pertencer ao mesmo ano letivo.");
+        if (target.id() == source.schoolClass()) return source;
         assertVacancy(target);
         jdbc.sql("UPDATE enrollments SET class=:class WHERE id=:id AND unit=:unit")
                 .param("class", destinationClass).param("id", id).param("unit", unit).update();
@@ -120,6 +136,7 @@ public class EnrollmentService {
 
     @Transactional
     public Enrollment reenroll(int unit, int id, ReenrollmentInput input) {
+        academic.lockUnits(unit);
         Enrollment source = require(unit, id);
         AcademicService.SchoolClass target = academic.schoolClass(unit, input.destinationClass());
         if (!"Ativa".equals(source.status())) throw new BusinessException("Selecione uma inscrição ativa.");
@@ -136,6 +153,7 @@ public class EnrollmentService {
 
     @Transactional
     public Enrollment undoReenrollment(int unit, int id) {
+        academic.lockUnits(unit);
         Enrollment enrollment = require(unit, id);
         if (enrollment.previous() == null) throw new BusinessException("Esta matrícula não foi criada por rematrícula.");
         boolean hasMarks = jdbc.sql("SELECT EXISTS(SELECT 1 FROM marks WHERE enrollment=:id)")
@@ -149,6 +167,7 @@ public class EnrollmentService {
 
     @Transactional
     public Enrollment transferUnit(int unit, int id, TransferInput input) {
+        academic.lockUnits(unit, input.destinationUnit());
         Enrollment source = require(unit, id);
         if (!"Ativa".equals(source.status())) throw new BusinessException("Somente matrícula ativa pode ser transferida.");
         if (input.destinationUnit() == unit) throw new BusinessException("Selecione outra unidade.");
@@ -183,15 +202,27 @@ public class EnrollmentService {
     }
 
     public byte[] reportCsv(int unit, String status) {
-        StringBuilder csv = new StringBuilder("ID;Aluno;Ano;Turma;Origem;Situação;Documentos;Data\n");
-        for (Enrollment item : list(unit, status)) {
-            csv.append(item.id()).append(';').append(csv(item.studentName())).append(';')
-                    .append(csv(item.yearName())).append(';').append(csv(item.className())).append(';')
-                    .append(csv(item.origin())).append(';').append(csv(item.status())).append(';')
-                    .append(csv(item.documentStatus())).append(';')
-                    .append(item.enrolledOn()).append('\n');
-        }
-        return csv.toString().getBytes(StandardCharsets.UTF_8);
+        return reportCsv(unit, status, null, "", null);
+    }
+
+    public byte[] reportCsv(int unit, String status, Integer student, String search, String user) {
+        var selectedUnit = network.requireUnit(unit);
+        String term = clean(search).toLowerCase(Locale.forLanguageTag("pt-BR"));
+        var items = list(unit, status).stream()
+                .filter(item -> student == null || item.student() == student)
+                .filter(item -> term.isEmpty() || (item.studentName() + " · cód. " + item.student() + " "
+                        + item.yearName() + " " + item.className() + " " + item.origin() + " "
+                        + item.documentStatus() + " " + item.status()).toLowerCase(Locale.forLanguageTag("pt-BR")).contains(term))
+                .toList();
+        var rows = items.stream().map(item -> List.of(Integer.toString(item.id()), clean(item.studentName()),
+                clean(item.yearName()), clean(item.className()), clean(item.origin()), clean(item.status()),
+                clean(item.documentStatus()), item.enrolledOn() == null ? "" : item.enrolledOn().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))))
+                .toList();
+        String filters = "Situação: " + (clean(status).isEmpty() ? "Todas" : status)
+                + "; Participante: " + (student == null ? "Todos" : "cód. " + student)
+                + "; Busca: " + (term.isEmpty() ? "Sem busca" : search) + "; Período: Todos os anos letivos";
+        return CsvReport.create("Matrículas", selectedUnit.name() + " · cód. " + unit, user, filters,
+                List.of("ID", "Aluno", "Ano", "Turma", "Origem", "Situação", "Documentos", "Data da matrícula"), rows);
     }
 
     private void copyStudentRecord(int sourceUnit, int sourceStudent, int targetUnit, int targetStudent) {
@@ -267,7 +298,6 @@ public class EnrollmentService {
         if (!List.of("Pendente", "Incompleto", "Completo", "Validado").contains(status))
             throw new BusinessException("Situação documental inválida.");
     }
-    private static String csv(String value) { return '"' + clean(value).replace("\"", "\"\"") + '"'; }
 
     private void assertStudent(int unit, int student) {
         boolean valid = jdbc.sql("SELECT EXISTS(SELECT 1 FROM people WHERE id=:student AND unit=:unit AND (category='Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=people.id AND pr.role='Aluno')))")

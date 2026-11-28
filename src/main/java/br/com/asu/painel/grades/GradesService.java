@@ -45,6 +45,7 @@ public class GradesService {
 
     @Transactional
     public List<Mark> saveDiary(int unit, int classId, DiaryInput input) {
+        academic.lockUnits(unit);
         List<Mark> current = diary(unit, classId, input.subject(), input.period());
         if (!current.isEmpty() && current.getFirst().closed()) throw new BusinessException("A etapa está encerrada e não aceita alterações.");
         Map<Integer, Mark> allowed = current.stream().collect(java.util.stream.Collectors.toMap(Mark::enrollment, value -> value));
@@ -64,6 +65,7 @@ public class GradesService {
 
     @Transactional
     public void closePeriod(int unit, int classId, int period) {
+        academic.lockUnits(unit);
         AcademicService.SchoolClass schoolClass = academic.schoolClass(unit, classId);
         AcademicService.AcademicYear year = academic.year(unit, schoolClass.year());
         if (period < 1 || period > year.periods()) throw new BusinessException("Etapa avaliativa inválida.");

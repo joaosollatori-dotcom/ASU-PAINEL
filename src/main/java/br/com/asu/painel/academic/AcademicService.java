@@ -20,6 +20,17 @@ public class AcademicService {
     private final NetworkService network;
     public AcademicService(JdbcClient jdbc, NetworkService network) { this.jdbc = jdbc; this.network = network; }
 
+    /** Serializes academic writes within each unit; ordered locks avoid cross-unit transfer deadlocks.
+     * Must be called inside the caller's transaction, before reading mutable business state.
+     */
+    public void lockUnits(int... units) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+            throw new IllegalStateException("Academic write locks require an active transaction.");
+        java.util.Arrays.stream(units).distinct().sorted().forEach(unit ->
+                jdbc.sql("SELECT pg_advisory_xact_lock(1095976289, :unit)")
+                        .param("unit", unit).query().singleRow());
+    }
+
     public record AcademicYear(int id, int unit, String name, int periods, double minGrade, double minAttendance) {}
     public record AcademicYearInput(@NotBlank String name, @Min(1) @Max(12) int periods,
             @DecimalMin("0") @DecimalMax("10") double minGrade,
@@ -39,6 +50,7 @@ public class AcademicService {
 
     @Transactional
     public AcademicYear createYear(int unit, AcademicYearInput input) {
+        lockUnits(unit);
         network.requireUnit(unit);
         int id = jdbc.sql("INSERT INTO years(unit,name,periods,min_grade,min_attendance) VALUES (:unit,:name,:periods,:grade,:attendance) RETURNING id")
                 .param("unit", unit).param("name", input.name().trim()).param("periods", input.periods())
@@ -66,6 +78,7 @@ public class AcademicService {
 
     @Transactional
     public SchoolClass createClass(int unit, ClassInput input) {
+        lockUnits(unit);
         AcademicYear year = year(unit, input.year());
         int id = jdbc.sql("""
                 INSERT INTO classes(unit,year,name,course,stage,grade,shift,capacity,evaluation_mode)
@@ -77,7 +90,13 @@ public class AcademicService {
     }
 
     public SchoolClass schoolClass(int unit, int id) {
-        return classes(unit).stream().filter(item -> item.id() == id).findFirst()
+        return jdbc.sql("""
+                SELECT c.id,c.unit,c.year,y.name yearName,c.name,c.course,c.stage,c.grade,c.shift,c.capacity,c.evaluation_mode evaluationMode,
+                  count(e.id) FILTER (WHERE e.status='Ativa') occupied,
+                  greatest(c.capacity-count(e.id) FILTER (WHERE e.status='Ativa'),0) available
+                FROM classes c JOIN years y ON y.id=c.year LEFT JOIN enrollments e ON e.class=c.id
+                WHERE c.unit=:unit AND c.id=:id GROUP BY c.id,y.name
+                """).param("unit", unit).param("id", id).query(SchoolClass.class).optional()
                 .orElseThrow(() -> new NotFoundException("Turma não encontrada."));
     }
 
@@ -98,6 +117,7 @@ public class AcademicService {
 
     @Transactional
     public Subject createSubject(int unit, SubjectInput input) {
+        lockUnits(unit);
         schoolClass(unit, input.schoolClass());
         validateTeacher(unit, input.teacher());
         int id = jdbc.sql("INSERT INTO subjects(unit,class,name,teacher) VALUES (:unit,:class,:name,:teacher) RETURNING id")
@@ -108,6 +128,7 @@ public class AcademicService {
 
     @Transactional
     public AcademicYear updateYear(int unit, int id, AcademicYearInput input) {
+        lockUnits(unit);
         year(unit, id);
         boolean outside = jdbc.sql("SELECT EXISTS(SELECT 1 FROM marks m JOIN enrollments e ON e.id=m.enrollment WHERE e.unit=:unit AND e.year=:year AND m.period>:periods)")
                 .param("unit", unit).param("year", id).param("periods", input.periods()).query(Boolean.class).single();
@@ -118,6 +139,7 @@ public class AcademicService {
     }
     @Transactional
     public SchoolClass updateClass(int unit, int id, ClassInput input) {
+        lockUnits(unit);
         SchoolClass current = schoolClass(unit, id);
         year(unit, input.year());
         if (input.capacity() < current.occupied()) throw new BusinessException("Capacidade inferior ao número de inscrições ativas.");
@@ -130,6 +152,7 @@ public class AcademicService {
     }
     @Transactional
     public Subject updateSubject(int unit, int id, SubjectInput input) {
+        lockUnits(unit);
         Subject current = subjects(unit, null).stream().filter(item -> item.id() == id).findFirst().orElseThrow(() -> new NotFoundException("Atividade não encontrada."));
         schoolClass(unit, input.schoolClass());validateTeacher(unit, input.teacher());
         if (current.schoolClass() != input.schoolClass() && jdbc.sql("SELECT EXISTS(SELECT 1 FROM marks WHERE subject=:id)").param("id", id).query(Boolean.class).single())
