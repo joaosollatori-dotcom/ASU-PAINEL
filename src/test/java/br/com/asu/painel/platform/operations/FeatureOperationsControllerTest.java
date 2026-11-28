@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.mock.web.MockMultipartFile;
 
 class FeatureOperationsControllerTest {
     private FeatureOperationsService service;
@@ -67,5 +69,19 @@ class FeatureOperationsControllerTest {
         mvc.perform(get("/api/v1/units/1/feature-records/10/events"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].eventType").value("CRIADO"));
+    }
+
+    @Test
+    void uploadsVersionedEvidenceToAnOperationalRecord() throws Exception {
+        var attachment = new FeatureOperationsService.Attachment(5, 10, "Comprovante", "recibo.pdf",
+                "application/pdf", 4, 1, OffsetDateTime.parse("2026-11-28T10:00:00Z"));
+        when(service.upload(any(Integer.class), any(Long.class), any(String.class), any())).thenReturn(attachment);
+        var file = new MockMultipartFile("file", "recibo.pdf", "application/pdf", "PDF".getBytes());
+
+        mvc.perform(multipart("/api/v1/units/1/feature-records/10/attachments")
+                        .file(file).param("displayName", "Comprovante"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fileName").value("recibo.pdf"))
+                .andExpect(jsonPath("$.version").value(1));
     }
 }
