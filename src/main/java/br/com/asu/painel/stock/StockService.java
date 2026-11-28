@@ -40,7 +40,7 @@ public class StockService {
         int id = jdbc.sql("INSERT INTO stock_items(unit,name,code,measure) VALUES (:unit,:name,:code,:measure) RETURNING id")
                 .param("unit", unit).param("name", input.name().trim()).param("code", input.code().trim())
                 .param("measure", input.measure().trim()).query(Integer.class).single();
-        return items(unit).stream().filter(item -> item.id() == id).findFirst().orElseThrow();
+        return item(unit, id);
     }
 
     public List<Movement> movements(int unit) {
@@ -54,11 +54,14 @@ public class StockService {
 
     @Transactional
     public Movement move(int unit, MovementInput input) {
-        Item item = items(unit).stream().filter(value -> value.id() == input.item()).findFirst()
+        network.requireUnit(unit);
+        // Every movement of this item shares the transaction lock, including uniform deliveries.
+        int itemId = jdbc.sql("SELECT id FROM stock_items WHERE unit=:unit AND id=:id")
+                .param("unit", unit).param("id", input.item()).query(Integer.class).optional()
                 .orElseThrow(() -> new NotFoundException("Material não encontrado."));
-        jdbc.sql("SELECT pg_advisory_xact_lock(:item)").param("item", item.id()).query().singleRow();
+        jdbc.sql("SELECT pg_advisory_xact_lock(:item)").param("item", itemId).query().singleRow();
         BigDecimal balance = jdbc.sql("SELECT coalesce(sum(delta),0) FROM stock_movements WHERE unit=:unit AND item=:item")
-                .param("unit", unit).param("item", item.id()).query(BigDecimal.class).single();
+                .param("unit", unit).param("item", itemId).query(BigDecimal.class).single();
         BigDecimal delta = switch (input.direction()) {
             case "Entrada" -> input.quantity();
             case "Saída" -> input.quantity().negate();
@@ -75,12 +78,25 @@ public class StockService {
             } else if (clean(input.recipientReference()).isEmpty()) throw new BusinessException("Identifique o destinatário ou evento da entrega.");
         }
         int id = jdbc.sql("INSERT INTO stock_movements(unit,item,delta,note,purpose,recipient_type,person,recipient_reference) VALUES (:unit,:item,:delta,:note,:purpose,:type,:person,:reference) RETURNING id")
-                .param("unit", unit).param("item", item.id()).param("delta", delta)
+                .param("unit", unit).param("item", itemId).param("delta", delta)
                 .param("note", clean(input.note())).param("purpose", purpose)
                 .param("type", "Distribuição".equals(purpose) ? clean(input.recipientType()) : "")
                 .param("person", "Distribuição".equals(purpose) && "Pessoa".equals(input.recipientType()) ? input.person() : null)
                 .param("reference", "Distribuição".equals(purpose) ? clean(input.recipientReference()) : "").query(Integer.class).single();
-        return movements(unit).stream().filter(value -> value.id() == id).findFirst().orElseThrow();
+        return jdbc.sql("""
+                SELECT m.id,m.unit,m.item,i.name itemName,m.delta,m.note,m.purpose,m.recipient_type recipientType,
+                       m.person,m.recipient_reference recipientReference,m.created_at createdAt
+                FROM stock_movements m JOIN stock_items i ON i.id=m.item AND i.unit=m.unit
+                WHERE m.unit=:unit AND m.id=:id
+                """).param("unit", unit).param("id", id).query(Movement.class).single();
+    }
+
+    private Item item(int unit, int id) {
+        return jdbc.sql("""
+                SELECT i.id,i.unit,i.name,i.code,i.measure,coalesce(sum(m.delta),0) balance
+                FROM stock_items i LEFT JOIN stock_movements m ON m.item=i.id AND m.unit=i.unit
+                WHERE i.unit=:unit AND i.id=:id GROUP BY i.id
+                """).param("unit", unit).param("id", id).query(Item.class).single();
     }
     private static String clean(String value) { return value == null ? "" : value.trim(); }
 }

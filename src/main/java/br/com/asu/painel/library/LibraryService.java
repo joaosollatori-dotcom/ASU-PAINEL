@@ -88,16 +88,22 @@ public class LibraryService {
 
     @Transactional
     public Loan loan(int unit, LoanInput input) {
-        Copy copy = copies(unit).stream().filter(item -> item.id() == input.copy()).findFirst()
+        network.requireUnit(unit);
+        // Lock the exemplar before checking availability: concurrent borrowers must see
+        // the committed loan instead of racing into the unique constraint.
+        jdbc.sql("SELECT id FROM book_copies WHERE unit=:unit AND id=:copy FOR UPDATE")
+                .param("unit", unit).param("copy", input.copy()).query(Integer.class).optional()
                 .orElseThrow(() -> new NotFoundException("Exemplar não encontrado."));
-        if (!copy.available()) throw new BusinessException("Exemplar já está emprestado.");
+        boolean busy = jdbc.sql("SELECT EXISTS(SELECT 1 FROM book_loans WHERE unit=:unit AND copy=:copy AND returned_at IS NULL)")
+                .param("unit", unit).param("copy", input.copy()).query(Boolean.class).single();
+        if (busy) throw new BusinessException("Exemplar já está emprestado.");
         boolean student = jdbc.sql("SELECT EXISTS(SELECT 1 FROM people WHERE id=:id AND unit=:unit AND (category='Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=people.id AND pr.role='Aluno')))")
                 .param("id", input.student()).param("unit", unit).query(Boolean.class).single();
         if (!student) throw new BusinessException("Aluno inválido para esta unidade.");
         int id = jdbc.sql("INSERT INTO book_loans(unit,copy,student,due_on) VALUES (:unit,:copy,:student,:due) RETURNING id")
                 .param("unit", unit).param("copy", input.copy()).param("student", input.student())
                 .param("due", input.dueOn()).query(Integer.class).single();
-        return loans(unit, false).stream().filter(item -> item.id() == id).findFirst().orElseThrow();
+        return loanById(unit, id);
     }
 
     @Transactional
@@ -105,7 +111,18 @@ public class LibraryService {
         int changed = jdbc.sql("UPDATE book_loans SET returned_at=now() WHERE id=:id AND unit=:unit AND returned_at IS NULL")
                 .param("id", loanId).param("unit", unit).update();
         if (changed == 0) throw new NotFoundException("Empréstimo aberto não encontrado.");
-        return loans(unit, false).stream().filter(item -> item.id() == loanId).findFirst().orElseThrow();
+        return loanById(unit, loanId);
+    }
+
+    private Loan loanById(int unit, int id) {
+        return jdbc.sql("""
+                SELECT l.id,l.unit,l.copy,c.name copyName,b.name bookName,l.student,p.name studentName,
+                       l.due_on dueOn,l.loaned_at loanedAt,l.returned_at returnedAt,
+                       (l.returned_at IS NULL AND l.due_on<current_date) overdue
+                FROM book_loans l JOIN book_copies c ON c.id=l.copy AND c.unit=l.unit
+                JOIN books b ON b.id=c.book JOIN people p ON p.id=l.student
+                WHERE l.unit=:unit AND l.id=:id
+                """).param("unit", unit).param("id", id).query(Loan.class).single();
     }
 
     private static String clean(String value) { return value == null ? "" : value.trim(); }
