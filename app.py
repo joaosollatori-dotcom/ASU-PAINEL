@@ -1,5 +1,6 @@
 import argparse
 import csv
+from datetime import date
 import io
 import os
 from html import escape
@@ -31,6 +32,15 @@ NAV = {
     'anos': 'Anos letivos', 'turmas': 'Turmas e vagas', 'disciplinas': 'Disciplinas',
     'matriculas': 'Matrículas', 'diario': 'Diário de classe', 'resultados': 'Resultados',
 }
+NAV_GROUPS = (
+    ('Gestão escolar', ('inicio','unidades','pessoas','vinculos','cargos','equipe')),
+    ('Acadêmico', ('anos','turmas','disciplinas','matriculas','diario','resultados')),
+    ('Operações', ('acervo','exemplares','emprestimos','materiais','almoxarifado')),
+)
+NAV.update({
+    'acervo': 'Obras', 'exemplares': 'Exemplares', 'emprestimos': 'Empréstimos',
+    'materiais': 'Materiais', 'almoxarifado': 'Almoxarifado',
+})
 CATALOG = {
     'unidades': ('units', [('name','Nome','text'), ('address','Endereço','optional'), ('logo','URL da logomarca','optional')]),
     'pessoas': ('people', [('name','Nome','text'), ('category','Categoria',CATEGORIES),
@@ -49,6 +59,14 @@ CATALOG = {
         ('capacity','Capacidade','number')]),
     'disciplinas': ('subjects', [('name','Disciplina','text'), ('class','Turma','@classes'),
         ('teacher','Professor','?teachers')]),
+    'acervo': ('books', [('name','Título','text'), ('author','Autor','text'),
+        ('publisher','Editora','optional'), ('media','Mídia','optional'),
+        ('language','Idioma','optional'), ('collection','Coleção','optional'),
+        ('subject','Assunto ou gênero','optional'), ('digital_url','Link digital','optional'),
+        ('video_url','Link de vídeo','optional')]),
+    'exemplares': ('book_copies', [('name','Número de tombo','text'), ('book','Obra','@books')]),
+    'materiais': ('stock_items', [('name','Material','text'), ('code','Código','text'),
+        ('measure','Unidade de medida','text')]),
 }
 GLOBAL = {'units', 'roles', 'sectors'}
 ENROLLMENT_STATUS = ('Ativa', 'Cancelada', 'Transferida', 'Evadida')
@@ -158,6 +176,11 @@ class Panel:
                     and (mode != 'duplicate' or any(tokens.get((key,(person[key] or '').strip().casefold()),0)>1 for key in ('email','phone')))]
             filters = f'<form class="actions"><input type="hidden" name="unit" value="{self.unit}"><input type="hidden" name="page" value="pessoas">' + self.field('q','Pesquisa','optional',params.get('q','')) + self.select('filter','Filtro',[('email','Sem e-mail'),('phone','Sem celular'),('duplicate','Contato duplicado')],mode,False) + '<button>Filtrar</button></form>'
         captions = {key: dict(self.options(kind[1:])) for key,_,kind in fields if isinstance(kind,str) and kind.startswith(('@','?'))}
+        if page == 'acervo':
+            term = params.get('q','').strip().casefold()
+            rows = [row for row in rows if any(term in (row[key] or '').casefold()
+                    for key in ('name','author','subject'))]
+            filters = self.filter_form(page, self.field('q','Título, autor ou assunto','optional',params.get('q','')))
         if page == 'vinculos':
             captions['student'].update((r['id'],r['name']) for r in self.all(
                 'SELECT p.id,p.name FROM guardians g JOIN people p ON p.id=g.student WHERE g.unit=%s',self.unit
@@ -168,12 +191,29 @@ class Panel:
             if page == 'turmas':
                 occupied = self.one("SELECT count(*) AS total FROM enrollments WHERE class=%s AND status='Ativa'",row['id'])["total"]
                 cells.append(esc(max(0,row['capacity']-occupied)))
-            lines.append(cells + [self.link(page,'Editar',edit=row['id'])])
+            action = self.link(page,'Editar',edit=row['id'])
+            if page == 'acervo':
+                for key, label in (('digital_url','Abrir obra'),('video_url','Ver vídeo')):
+                    value = row[key]
+                    if value and urlsplit(value).scheme in ('http','https'):
+                        action += f' · <a href="{esc(value)}" target="_blank" rel="noopener noreferrer">{label}</a>'
+                action += ' · ' + self.link(page,'Excluir',remove=row['id'])
+            lines.append(cells + [action])
         headers = [label for _,label,_ in fields] + (['Vagas livres'] if page == 'turmas' else []) + ['Ações']
         extra = self.form(page,self.field('name','Novo setor'),action='sector',label='Cadastrar setor') if page == 'cargos' else ''
+        if page == 'acervo' and params.get('remove'):
+            book = self.row('books',params['remove'])
+            return '<p>Excluir a obra <strong>' + esc(book['name']) + '</strong>?</p>' + self.form(
+                page,'',action='delete',label='Confirmar exclusão',id=book['id'])
         return f'<h2>{"Editar registro" if identifier else "Novo registro"}</h2>' + self.form(page,controls,id=identifier or '') + extra + filters + table(headers,lines)
 
     def save_catalog(self, page, data):
+        if page == 'acervo' and data.get('action') == 'delete':
+            book = self.row('books',data.get('id'))
+            if self.one('SELECT 1 FROM book_copies WHERE book=%s', book['id']):
+                raise ValueError('Esta obra tem exemplares cadastrados.')
+            self.db.execute('DELETE FROM books WHERE id=%s', (book['id'],))
+            return
         if page == 'cargos' and data.get('action') == 'sector':
             name = data.get('name','').strip()
             if not name:
@@ -203,6 +243,15 @@ class Panel:
             elif kind == 'text' and not value:
                 raise ValueError(f'Preencha {label}.')
             values[key] = value
+        if source == 'books':
+            for key in ('digital_url','video_url'):
+                if values[key]:
+                    url = urlsplit(values[key])
+                    if url.scheme not in ('http','https') or not url.netloc:
+                        raise ValueError('Informe um link completo começando por http:// ou https://.')
+        if source == 'book_copies' and existing and values['book'] != existing['book']:
+            if self.one('SELECT 1 FROM book_loans WHERE copy=%s', existing['id']):
+                raise ValueError('O exemplar tem empréstimos registrados e deve permanecer vinculado à obra.')
         if source == 'roles':
             parent = values['parent']
             while parent is not None:
@@ -499,6 +548,95 @@ class Panel:
             return 'Em andamento'
         return 'Reprovado' if 'Reprovado' in results else 'Aprovado'
 
+    def filter_form(self, page, fields):
+        return (f'<form class="actions" method="get"><input type="hidden" name="unit" value="{self.unit}">'
+                f'<input type="hidden" name="page" value="{page}">{fields}<button>Filtrar</button></form>')
+
+    def loans_view(self, params):
+        fields = self.field('barcode','Número de tombo') + self.field('student','Aluno','@students')
+        fields += '<label>Devolução prevista<input type="date" name="due_on" required></label>'
+        form = self.form('emprestimos',fields,label='Registrar empréstimo')
+        search = self.filter_form('emprestimos', self.field('q','Aluno, obra ou tombo','optional',params.get('q','')) +
+                                  self.select('status','Situação',[('open','Em aberto'),('late','Atrasados'),('returned','Devolvidos')],params.get('status',''),False))
+        records = self.all("""SELECT l.*, p.name AS student_name, b.name AS title, c.name AS barcode,
+            l.due_on < (now() AT TIME ZONE 'America/Rio_Branco')::date AS overdue
+            FROM book_loans l JOIN people p ON p.id=l.student
+            JOIN book_copies c ON c.id=l.copy JOIN books b ON b.id=c.book
+            WHERE l.unit=%s ORDER BY l.loaned_at DESC, l.id DESC""", self.unit)
+        term = params.get('q','').strip().casefold()
+        rows = []
+        for record in records:
+            returned = record['returned_at'] is not None
+            status = 'returned' if returned else 'late' if record['overdue'] else 'open'
+            match = params.get('status','')
+            if match and match != status and not (match == 'open' and status == 'late'):
+                continue
+            if not any(term in record[key].casefold() for key in ('student_name','title','barcode')):
+                continue
+            label = {'returned':'Devolvido','late':'Atrasado','open':'Em aberto'}[status]
+            action = '' if returned else self.form('emprestimos','',action='return',label='Devolver',id=record['id'])
+            rows.append([esc(record[key]) for key in ('barcode','title','student_name','due_on')] +
+                        [esc(record['returned_at'].date() if returned else ''),label,action])
+        return form + '<h2>Histórico de empréstimos</h2>' + search + table(
+            ['Tombo','Obra','Aluno','Devolução prevista','Devolvido em','Situação','Ação'],rows)
+
+    def save_loan(self, data):
+        if data.get('action') == 'return':
+            loan = self.row('book_loans',data.get('id'))
+            if loan['returned_at']:
+                raise ValueError('Este exemplar já foi devolvido.')
+            self.db.execute('UPDATE book_loans SET returned_at=now() WHERE id=%s',(loan['id'],))
+            return
+        barcode = data.get('barcode','').strip()
+        copy = self.one('SELECT id FROM book_copies WHERE unit=%s AND name=%s',self.unit,barcode)
+        if not copy:
+            raise ValueError('Número de tombo indisponível nesta unidade.')
+        student = self.row('people',data.get('student'))
+        if student['category'] != 'Aluno':
+            raise ValueError('Selecione um aluno.')
+        if self.one('SELECT 1 FROM book_loans WHERE copy=%s AND returned_at IS NULL',copy['id']):
+            raise ValueError('Este exemplar já está emprestado.')
+        due_on = date.fromisoformat(data.get('due_on',''))
+        today = self.one("SELECT (now() AT TIME ZONE 'America/Rio_Branco')::date AS today")['today']
+        if due_on < today:
+            raise ValueError('O prazo de devolução deve ser hoje ou uma data futura.')
+        self.db.execute('INSERT INTO book_loans(unit,copy,student,due_on) VALUES (%s,%s,%s,%s)',
+                        (self.unit,copy['id'],student['id'],due_on))
+
+    def stock_view(self, params):
+        fields = self.field('item','Material','@stock_items') + self.field('direction','Movimento',('Entrada','Saída'))
+        fields += self.field('quantity','Quantidade','number') + self.field('note','Referência ou motivo','optional')
+        form = self.form('almoxarifado',fields,label='Registrar movimento')
+        balances = self.all("""SELECT i.name,i.code,i.measure,coalesce(sum(m.delta),0) AS balance
+            FROM stock_items i LEFT JOIN stock_movements m ON m.item=i.id
+            WHERE i.unit=%s GROUP BY i.id ORDER BY i.name""",self.unit)
+        history = self.all("""SELECT i.name,m.delta,m.note,
+            to_char(m.created_at AT TIME ZONE 'America/Rio_Branco','DD/MM/YYYY HH24:MI') AS recorded
+            FROM stock_movements m JOIN stock_items i ON i.id=m.item
+            WHERE m.unit=%s AND (%s::integer IS NULL OR m.item=%s) ORDER BY m.id DESC""",
+            self.unit, int(params['item']) if params.get('item') else None,
+            int(params['item']) if params.get('item') else None)
+        filters = self.filter_form('almoxarifado',self.field('item','Material','?stock_items',params.get('item','')))
+        rows = [[r['recorded'],esc(r['name']),'Entrada' if r['delta'] > 0 else 'Saída',
+                 str(abs(r['delta'])),esc(r['note'])] for r in history]
+        return (form + '<h2>Saldo por material</h2>' +
+                table(['Código','Material','Unidade de medida','Saldo'],[[esc(r[k]) for k in ('code','name','measure','balance')] for r in balances]) +
+                '<h2>Histórico de movimentações</h2>' + filters + table(['Data','Material','Movimento','Quantidade','Referência'],rows))
+
+    def save_stock(self, data):
+        item = self.row('stock_items',data.get('item'))
+        direction = data.get('direction')
+        quantity = int(data.get('quantity',''))
+        if quantity <= 0 or direction not in ('Entrada','Saída'):
+            raise ValueError('Informe um movimento e uma quantidade positiva.')
+        if direction == 'Saída':
+            balance = self.one('SELECT coalesce(sum(delta),0) AS total FROM stock_movements WHERE item=%s',item['id'])['total']
+            if quantity > balance:
+                raise ValueError(f'Saldo insuficiente. Disponível: {balance}.')
+            quantity = -quantity
+        self.db.execute('INSERT INTO stock_movements(unit,item,delta,note) VALUES (%s,%s,%s,%s)',
+                        (self.unit,item['id'],quantity,data.get('note','').strip()))
+
     def dashboard(self):
         rows = self.all("""SELECT u.name,
             (SELECT count(*) FROM people p WHERE p.unit=u.id AND p.category='Aluno') students,
@@ -506,21 +644,69 @@ class Panel:
             (SELECT count(*) AS total FROM enrollments e WHERE e.unit=u.id AND e.status='Ativa') enrollments,
             (SELECT count(*) FROM subjects s WHERE s.unit=u.id AND s.teacher IS NULL) unassigned
             FROM units u ORDER BY u.id""")
-        values = [[esc(r[key]) for key in ('name','students','classes','enrollments','unassigned')] for r in rows]
-        values.append(['Total da rede'] + [str(sum(r[key] for r in rows)) for key in ('students','classes','enrollments','unassigned')])
-        return '<h2>Indicadores da rede</h2>' + table(['Unidade','Alunos cadastrados','Turmas','Matrículas ativas','Disciplinas sem professor'],values)
+        metrics = (
+            ('students','Alunos cadastrados','pessoas'),
+            ('classes','Turmas','turmas'),
+            ('enrollments','Matrículas ativas','matriculas'),
+            ('unassigned','Disciplinas sem professor','disciplinas'),
+        )
+        cards = ''.join(
+            '<article class="metric"><span>' + esc(label) + '</span><strong>' +
+            str(sum(row[key] for row in rows)) + '</strong>' + self.link(page,'Consultar') + '</article>'
+            for key,label,page in metrics
+        )
+        values = [[esc(row['name']), *(str(row[key]) for key,_,_ in metrics)] for row in rows]
+        shortcuts = ''.join(self.link(page,label) for page,label in (
+            ('matriculas','Registrar matrícula'),('diario','Abrir diário de classe'),
+            ('emprestimos','Registrar empréstimo'),('almoxarifado','Movimentar estoque')
+        ))
+        return ('<section class="overview" aria-label="Indicadores da rede">' + cards + '</section>' +
+                '<section class="dashboard-block"><h2>Resumo por unidade</h2>' +
+                table(['Unidade',*(label for _,label,_ in metrics)],values) + '</section>' +
+                '<section class="dashboard-block"><h2>Ações rápidas</h2><div class="shortcuts">' +
+                shortcuts + '</div></section>')
 
     def render(self, page, content, message='', error=False):
         unit = self.row('units',self.unit)
-        nav = ''.join(f'<a href="{esc(self.url(key))}"' + (' aria-current="page"' if key==page else '') + f'>{esc(label)}</a>' for key,label in NAV.items())
-        switcher = ' · '.join(f'<a href="/?unit={r["id"]}&amp;page={page}">{esc(r["name"])}</a>' for r in self.records('units') if r['id'] != self.unit)
+        nav = ''.join(
+            f'<section class="nav-group"><h2>{esc(title)}</h2>' +
+            ''.join(f'<a href="{esc(self.url(key))}"' +
+                    (' aria-current="page"' if key == page else '') +
+                    f'>{esc(NAV[key])}</a>' for key in pages) + '</section>'
+            for title,pages in NAV_GROUPS
+        )
+        school_options = ''.join(
+            f'<option value="{row["id"]}"' +
+            (' selected' if row['id'] == self.unit else '') +
+            f'>{esc(row["name"])}</option>' for row in self.records('units')
+        )
         alert = f'<p class="notice{"" if error else " success"}" role="status">{esc(message)}</p>' if message else ''
-        return f'''<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><title>{esc(NAV[page])} | Painel ASU</title>
-<link rel="stylesheet" href="/style.css"></head><body>
-<header><strong>Painel ASU</strong><div>{esc(unit["name"])}{(" · "+switcher) if switcher else ""}</div></header>
-<div class="layout"><nav aria-label="Menu">{nav}</nav>
-<main><h1>{esc(NAV[page])}</h1>{alert}{content}</main></div></body></html>'''
+        return f"""<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{esc(NAV[page])} | Painel ASU</title><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="{esc(self.url('inicio'))}"><span class="brand-mark">ASU</span><strong>Painel ASU</strong></a>
+    <nav aria-label="Menu principal">{nav}</nav>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <span class="current-school">{esc(unit["name"])}</span>
+      <form class="school-switch" method="get">
+        <input type="hidden" name="page" value="{page}">
+        <label for="unit-picker">Unidade</label><select id="unit-picker" name="unit">{school_options}</select>
+        <button type="submit">Trocar</button>
+      </form>
+    </header>
+    <main><h1>{esc(NAV[page])}</h1>{alert}{content}</main>
+  </div>
+</div>
+</body>
+</html>"""
 
 
 def parsed(query):
@@ -575,6 +761,10 @@ class Handler(BaseHTTPRequestHandler):
                             panel.save_enrollment(data)
                         elif page == 'diario':
                             panel.save_diary(data)
+                        elif page == 'emprestimos':
+                            panel.save_loan(data)
+                        elif page == 'almoxarifado':
+                            panel.save_stock(data)
                         else:
                             raise ValueError('Operação indisponível.')
                     query = {'saved':1}
@@ -597,7 +787,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif page == 'inicio':
                     content = panel.dashboard()
                 else:
-                    views = {'matriculas':panel.enrollment_view,'diario':panel.diary_view,'resultados':panel.results_view}
+                    views = {'matriculas':panel.enrollment_view,'diario':panel.diary_view,'resultados':panel.results_view,
+                             'emprestimos':panel.loans_view,'almoxarifado':panel.stock_view}
                     content = views[page](params)
                 html = panel.render(page,content,'Operação concluída.' if params.get('saved') else '')
                 return self.send_content(html,'text/html; charset=utf-8')

@@ -30,4 +30,21 @@ A migração cria o esquema `asu` e cadastra as duas unidades, os setores e os c
 
 A média é aritmética, com o mesmo peso para cada etapa. A frequência é calculada pelo total de aulas e faltas de cada disciplina. Após o fechamento de todas as etapas, o aluno precisa atingir ambos os mínimos em todas as disciplinas para ser aprovado. Transferências de turma com lançamentos e novas enturmações em turmas com etapa fechada ainda exigem um fluxo próprio.
 
-Os demais itens do catálogo seguem como escopo futuro, incluindo financeiro, portais, secretaria avançada, biblioteca, estoque, comunicação e integrações.
+## Biblioteca e almoxarifado
+
+- Em **Obras**, registre título, autor, editora, mídia, idioma, coleção, assunto e links. Pesquise pelo título, autor ou assunto.
+- Em **Exemplares**, associe cada tombo a uma obra da unidade. Em **Empréstimos**, informe o tombo, escolha o aluno e defina o prazo. O histórico permite consultar os atrasos e registrar a devolução.
+- Em **Materiais**, cadastre o código e a unidade de medida. Em **Almoxarifado**, registre entradas e saídas, consulte o saldo e filtre o histórico. Uma saída acima do saldo é recusada.
+
+Aplique as migrações com `python3 app.py --init-db` ao atualizar uma instalação. Os novos dados ficam separados por unidade.
+
+### Cobertura desta etapa
+
+| Área | Itens do catálogo | Fluxo entregue |
+| --- | --- | --- |
+| Biblioteca | ASU-251, ASU-253, ASU-262 a ASU-266, ASU-269, ASU-274, ASU-276 | Obras e exemplares, exclusão de obra sem exemplares, pesquisa, acesso por link ao conteúdo digital, empréstimo por tombo, devolução e consulta de pendências. |
+| Almoxarifado | ASU-278 a ASU-281 | Cadastro de materiais de consumo, entradas, saídas, saldo e histórico. |
+
+## Próximos módulos
+
+Os códigos ASU do catálogo são a referência de escopo. A lista recebida contém códigos repetidos e saltos de numeração. Nesta etapa, o núcleo acadêmico foi ampliado com circulação básica de biblioteca e controle de materiais de consumo. Cadastros independentes de autores e editoras, reservas e relatórios da biblioteca ainda fazem parte da expansão. Pré-matrícula, secretaria avançada, portais, financeiro, compras, patrimônio, comunicação, acesso físico e integrações também continuam pendentes.
