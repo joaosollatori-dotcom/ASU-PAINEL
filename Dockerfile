@@ -3,7 +3,7 @@ WORKDIR /workspace
 COPY pom.xml .
 RUN mvn --batch-mode --no-transfer-progress dependency:go-offline
 COPY src src
-COPY index.html preview-api.js app.js style.css ./
+COPY index.html favicon.svg preview-api.js app.js style.css ./
 RUN mvn --batch-mode --no-transfer-progress package -DskipTests
 
 FROM eclipse-temurin:21-jre
