@@ -2,6 +2,7 @@ package br.com.asu.painel.enrollment;
 
 import jakarta.validation.Valid;
 import java.util.List;
+import java.security.Principal;
 import java.util.Map;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -49,10 +50,13 @@ public class EnrollmentController {
     @GetMapping("/{id}/events") List<EnrollmentService.Event> events(@PathVariable int unitId,
             @PathVariable int id) { return service.events(unitId, id); }
     @GetMapping(value = "/report.csv", produces = "text/csv") ResponseEntity<byte[]> report(@PathVariable int unitId,
-            @RequestParam(defaultValue = "") String status) {
+            @RequestParam(defaultValue = "") String status,
+            @RequestParam(required = false) Integer student,
+            @RequestParam(defaultValue = "") String search, Principal principal) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType("text/csv;charset=UTF-8"));
-        headers.setContentDisposition(ContentDisposition.attachment().filename("matriculas.csv").build());
-        return ResponseEntity.ok().headers(headers).body(service.reportCsv(unitId, status));
+        headers.setContentDisposition(ContentDisposition.attachment().filename("matriculas-unidade-" + unitId + ".csv").build());
+        headers.setCacheControl("no-store");
+        return ResponseEntity.ok().headers(headers).body(service.reportCsv(unitId, status, student, search, principal == null ? null : principal.getName()));
     }
 }

@@ -129,3 +129,36 @@ test('sidebar abre sanfonas por teclado e acompanha a página ativa',async()=>{
  await page.reload();await page.locator('#app h1').filter({hasText:'Obras'}).waitFor();assert.equal(await page.getByRole('button',{name:'Biblioteca',exact:true}).getAttribute('aria-expanded'),'true');
  assert.equal(writes.length,0);
 });
+test('CSV preserva participante e busca da lista; impressão identifica contexto e registros visíveis',async()=>{
+  await open('matriculas?student=2');
+  const report=page.locator('[data-enrollment-report]');
+  assert.equal(new URL(await report.getAttribute('href')).searchParams.get('student'),'2');
+  const search=page.locator('.list-search input').first();
+  await search.fill('Nome igual');
+  assert.equal(new URL(await report.getAttribute('href')).searchParams.get('search'),'Nome igual');
+  await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
+  const header=page.locator('.print-report-header');
+  assert.match(await header.innerText(),/Matrículas/);
+  const metadata=await header.textContent();
+  for(const text of ['Data de emissão','Horário de emissão','America/Sao_Paulo','Unidade A · cód. 1','Não identificado','Participante (código): 2','Nome igual','1 em 1 lista(s)','Identificador da emissão']) assert.ok(metadata.includes(text),text);
+  assert.doesNotMatch(metadata,/UsuárioAdministrador/);
+  await page.emulateMedia({media:'print'});
+  assert.equal(await header.isVisible(),true);assert.equal(await page.locator('.sidebar').isVisible(),false);
+  await page.emulateMedia({media:'screen'});
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  assert.equal(await header.count(),0);
+  assert.equal(await page.locator('.print-field-value').count(),0);
+  await search.fill('inexistente');
+  await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
+  assert.match(await page.locator('.print-report-header').textContent(),/0 em 1 lista\(s\)/);
+});
+test('Ctrl+P gera cabeçalho atualizado após troca de unidade e remove filtros anteriores',async()=>{
+  await open('matriculas?student=2');
+  await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
+  await page.locator('#unit-picker').selectOption('2');
+  await page.waitForFunction(()=>!location.hash.includes('student=')&&!document.querySelector('#app').hasAttribute('aria-busy'));
+  await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
+  const text=await page.locator('.print-report-header').textContent();
+  assert.match(text,/Unidade B · cód. 2/);assert.doesNotMatch(text,/Participante \(código\): 2/);
+  assert.equal(await page.locator('.print-report-header').count(),1);
+});

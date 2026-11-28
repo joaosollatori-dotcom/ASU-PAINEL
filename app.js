@@ -339,7 +339,7 @@ async function enrollmentsPage() {
   const allDestinationClasses=unitClasses.flatMap(group=>group.classes.map(item=>({...item,name:`${group.unit.name} — ${item.yearName} / ${item.name}`,unit:group.unit.id})));
   window.enrollmentContext={active,classes,allDestinationClasses};
   const rows=enrollments.filter(item=>!selectedStudent||item.student===selectedStudent).map(item=>`<tr><td>${esc(item.studentName)} · cód. ${item.student}</td><td>${esc(item.yearName)}</td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.documentStatus)}</td><td><span class="status status-${item.status.toLowerCase()}">${esc(item.status)}</span></td><td class="row-actions"><button type="button" class="link-button" data-edit-enrollment="${item.id}" data-class="${item.schoolClass}" data-origin="${esc(item.origin)}" data-status="${esc(item.status)}" data-documents="${esc(item.documentStatus)}">Editar</button>${item.status==="Ativa"?`<details><summary>Operações desta inscrição</summary>${[["class-transfer-form","Transferir turma"],["reenrollment-form","Inscrever em outro período"],["unit-transfer-form","Transferir unidade"],["invitation-form","Gerar convite"]].map(([operation,label])=>`<p><a href="#matriculas?student=${item.student}&enrollment=${item.id}&operation=${operation}">${label}</a></p>`).join("")}</details><button type="button" class="link-button danger" data-enrollment-status="${item.id}" data-status="Cancelada">Cancelar</button>`:""}${item.previous?`<button type="button" class="link-button danger" data-undo-reenrollment="${item.id}">Desfazer rematrícula</button>`:""}</td></tr>`).join("");
-  return pageTitle("Matrículas")+`<div class="actions"><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv">Baixar relatório CSV</a></div>
+  return pageTitle("Matrículas")+`<div class="actions"><a class="button-secondary" data-enrollment-report href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv${selectedStudent?`?student=${selectedStudent}`:""}">Baixar relatório CSV</a></div>
     <form class="panel" id="enrollment-form"><label>Aluno<select name="student" required>${personOptions(students,Number(params().get("student")))}</select></label><label>Turma<select name="schoolClass" required>${options(classes.filter(item=>item.available>0).map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(params().get("class")))}</select></label>${input("origin","Origem da matrícula", "text", true, 'value="Matrícula presencial"')}<button>Registrar matrícula</button></form>
     ${table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}
     <section class="dashboard-block"><h2>Operações de matrícula</h2>
@@ -544,7 +544,7 @@ function enhancePage(route) {
     const label=document.createElement("label");label.className="list-search";label.textContent="Buscar nesta lista ";
     const search=document.createElement("input");search.type="search";search.placeholder="Nome, código ou informação exibida";label.append(search);wrap.before(label);
     const status=document.createElement("p");status.className="list-result-message";status.setAttribute("role","status");wrap.after(status);
-    search.oninput=()=>{let visible=0;for(const row of wrap.querySelectorAll("tbody tr")){row.hidden=!row.textContent.toLocaleLowerCase("pt-BR").includes(search.value.toLocaleLowerCase("pt-BR"));if(!row.hidden)visible++;}status.textContent=visible?"":"Nenhum resultado para esta busca.";};
+    search.oninput=()=>{const report=app.querySelector('[data-enrollment-report]');if(report&&wrap===app.querySelector('.table-wrap')){const url=new URL(report.href);if(search.value)url.searchParams.set('search',search.value);else url.searchParams.delete('search');report.href=url.href;}let visible=0;for(const row of wrap.querySelectorAll("tbody tr")){row.hidden=!row.textContent.toLocaleLowerCase("pt-BR").includes(search.value.toLocaleLowerCase("pt-BR"));if(!row.hidden)visible++;}status.textContent=visible?"":"Nenhum resultado para esta busca.";};
   }
 
   if(route==="matriculas"){
@@ -646,6 +646,42 @@ window.addEventListener("hashchange",()=>{
   if(!canLeave()){restoringHash=true;location.hash=activeHash;return;}
   activeHash=location.hash;render();
 });
+function preparePrintReport() {
+  const app=$("#app");
+  app.querySelectorAll(".print-report-header,.print-field-value").forEach(node=>node.remove());
+  const now=new Date();
+  const title=app.querySelector("h1")?.textContent||"Consulta administrativa";
+  const selectedUnit=units.find(unit=>unit.id===currentUnit);
+  const labels={student:"Participante (código)",person:"Pessoa (código)",class:"Turma (código)",meeting:"Encontro (código)",period:"Etapa",category:"Categoria",status:"Situação",year:"Ano letivo"};
+  const filters=[...params()].filter(([key])=>labels[key]).map(([key,value])=>`${labels[key]}: ${value}`);
+  const lists=[...app.querySelectorAll(".table-wrap")].filter(wrap=>!wrap.closest("details:not([open])"));
+  let total=0;
+  for(const wrap of lists)for(const control of wrap.querySelectorAll('input:not([type="hidden"]),select,textarea')) {
+    const text=document.createElement("span");text.className="print-field-value";
+    text.textContent=control.tagName==="SELECT"?[...control.selectedOptions].map(option=>option.textContent).join(", "):["checkbox","radio"].includes(control.type)?(control.checked?"Sim":"Não"):control.value;
+    control.after(text);
+  }
+  for(const [index,wrap] of lists.entries()) {
+    const search=wrap.previousElementSibling?.querySelector('input[type="search"]');
+    if(search?.value)filters.push(`Busca na lista ${index+1}: ${search.value}`);
+    total += [...wrap.querySelectorAll("tbody tr")].filter(row=>!row.hidden&&!row.querySelector(".empty-state")).length;
+  }
+  const header=document.createElement("section");header.className="print-report-header";
+  const fields=[
+    ["Data de emissão",new Intl.DateTimeFormat("pt-BR",{timeZone:"America/Sao_Paulo"}).format(now)],
+    ["Horário de emissão",new Intl.DateTimeFormat("pt-BR",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(now)+" (America/Sao_Paulo)"],
+    ["Unidade",`${selectedUnit?.name||"Não selecionada"}${selectedUnit?` · cód. ${selectedUnit.id}`:""}`],
+    ["Usuário","Não identificado (sem sessão autenticada)"],
+    ["Filtros / período",filters.length?filters.join("; "):"Sem filtros específicos; todos os períodos disponíveis na consulta"],
+    ["Total de registros exibidos",`${total} em ${lists.length} lista(s)`],
+    ["Fonte",previewMode?"Dados demonstrativos":"Painel ASU — consulta ao servidor"],
+    ["Identificador da emissão",crypto.randomUUID()]
+  ];
+  header.innerHTML=`<p>Painel ASU · Relatório administrativo</p><h2>${esc(title)}</h2><dl>${fields.map(([label,text])=>`<div><dt>${esc(label)}</dt><dd>${esc(text)}</dd></div>`).join("")}</dl>`;
+  app.prepend(header);
+}
+window.addEventListener("beforeprint",preparePrintReport);
+window.addEventListener("afterprint",()=>document.querySelectorAll(".print-report-header,.print-field-value").forEach(node=>node.remove()));
 window.addEventListener("beforeunload",event=>{if(dirtyForms.size){event.preventDefault();event.returnValue="";}});
 const updateClock=()=>{const clock=$("#system-clock");if(clock)clock.textContent=new Date().toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});};
 updateClock();setInterval(updateClock,30000);
