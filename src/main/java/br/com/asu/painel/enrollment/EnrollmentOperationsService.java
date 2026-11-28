@@ -3,8 +3,8 @@ package br.com.asu.painel.enrollment;
 import br.com.asu.painel.academic.AcademicService;
 import br.com.asu.painel.common.BusinessException;
 import br.com.asu.painel.common.NotFoundException;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Min;
@@ -207,7 +207,7 @@ public class EnrollmentOperationsService {
                     .param("formData", json.writeValueAsString(input.student())).query(Long.class).single();
             event(unit, null, id, null, "INSCRIÇÃO_RECEBIDA", "Inscrição recebida pelo portal.");
             return requireApplication(unit, id);
-        } catch (JsonProcessingException error) {
+        } catch (JacksonException error) {
             throw new BusinessException("Não foi possível registrar os dados da inscrição.");
         }
     }
@@ -247,7 +247,7 @@ public class EnrollmentOperationsService {
                     .param("application", id).param("enrollment", enrollment.id()).update();
             event(unit, enrollment.id(), id, student.student().id(), "INSCRIÇÃO_CONVERTIDA", "Matrícula criada a partir da inscrição.");
             return enrollments.require(unit, enrollment.id());
-        } catch (JsonProcessingException error) {
+        } catch (JacksonException error) {
             throw new BusinessException("Os dados completos da inscrição não puderam ser lidos.");
         }
     }
