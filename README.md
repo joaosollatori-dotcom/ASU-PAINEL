@@ -1,5 +1,7 @@
 # Painel ASU
 
+O desenvolvimento segue [DDD e engenharia de requisitos orientada a valor](docs/DDD_E_REQUISITOS.md), com contextos delimitados, vocabulário de domínio e validação por múltiplos stakeholders.
+
 Plataforma web de gestão escolar para **ASU - Mutuns** e **ASU - R. de Palha**. O projeto é uma aplicação Java real conectada ao PostgreSQL do Supabase; o navegador não usa dados fictícios nem localStorage como banco.
 
 ## Arquitetura
