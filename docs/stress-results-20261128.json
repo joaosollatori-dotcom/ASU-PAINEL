@@ -1,0 +1,452 @@
+{
+  "http": {
+    "run": "mx0v2o2u",
+    "startedAt": "2026-11-28T20:26:59.814Z",
+    "base": "http://127.0.0.1:8080",
+    "runtime": "v24.22.3",
+    "machine": {
+      "platform": "linux",
+      "arch": "x64",
+      "cpus": 9,
+      "totalMemoryBytes": 10451427328
+    },
+    "scope": "Real Java HTTP backend with disposable PostgreSQL; closed-loop concurrent workers; not a production capacity certification",
+    "phases": [
+      {
+        "name": "100 empréstimos disputando um exemplar",
+        "concurrency": 100,
+        "total": 100,
+        "errors": 0,
+        "statuses": {
+          "201": 1,
+          "422": 99
+        },
+        "examples": [],
+        "seconds": 0.079331009,
+        "requests": 100,
+        "requestsPerSecond": 1260.541133417325,
+        "p50Ms": 63.721602000000075,
+        "p95Ms": 76.24876300000005,
+        "p99Ms": 78.05496499999981
+      },
+      {
+        "name": "100 devoluções simultâneas do mesmo empréstimo",
+        "concurrency": 100,
+        "total": 100,
+        "errors": 0,
+        "statuses": {
+          "200": 1,
+          "404": 99
+        },
+        "examples": [],
+        "seconds": 0.03555808399999978,
+        "requests": 100,
+        "requestsPerSecond": 2812.3000103155337,
+        "p50Ms": 24.680217999999968,
+        "p95Ms": 32.538912999999866,
+        "p99Ms": 33.55960099999993
+      },
+      {
+        "name": "Carga mista 10",
+        "concurrency": 10,
+        "total": 1000,
+        "errors": 0,
+        "statuses": {
+          "200": 800,
+          "201": 200
+        },
+        "examples": [],
+        "seconds": 3.323974528,
+        "requests": 1000,
+        "requestsPerSecond": 300.8446639937669,
+        "p50Ms": 8.612330999999358,
+        "p95Ms": 216.1194730000002,
+        "p99Ms": 296.13007100000004
+      },
+      {
+        "name": "Carga mista 50",
+        "concurrency": 50,
+        "total": 2000,
+        "errors": 0,
+        "statuses": {
+          "200": 1600,
+          "201": 400
+        },
+        "examples": [],
+        "seconds": 5.706199894999999,
+        "requests": 2000,
+        "requestsPerSecond": 350.4959582212463,
+        "p50Ms": 113.96069399999942,
+        "p95Ms": 352.72757100000126,
+        "p99Ms": 469.193303
+      },
+      {
+        "name": "Carga mista 100",
+        "concurrency": 100,
+        "total": 4000,
+        "errors": 0,
+        "statuses": {
+          "200": 3200,
+          "201": 800
+        },
+        "examples": [],
+        "seconds": 10.994037819999999,
+        "requests": 4000,
+        "requestsPerSecond": 363.83356738352575,
+        "p50Ms": 220.871997000002,
+        "p95Ms": 675.5221029999993,
+        "p99Ms": 913.087148999999
+      },
+      {
+        "name": "Carga mista 200",
+        "concurrency": 200,
+        "total": 8000,
+        "errors": 0,
+        "statuses": {
+          "200": 6400,
+          "201": 1600
+        },
+        "examples": [],
+        "seconds": 24.660050422000005,
+        "requests": 8000,
+        "requestsPerSecond": 324.4113399242261,
+        "p50Ms": 501.8969070000021,
+        "p95Ms": 1563.881303000002,
+        "p99Ms": 2280.9058549999972
+      },
+      {
+        "name": "Carga mista 500",
+        "concurrency": 500,
+        "total": 20000,
+        "errors": 0,
+        "statuses": {
+          "200": 16000,
+          "201": 4000
+        },
+        "examples": [],
+        "seconds": 52.946234450000006,
+        "requests": 20000,
+        "requestsPerSecond": 377.74168848375956,
+        "p50Ms": 1197.0022580000004,
+        "p95Ms": 2279.8389289999977,
+        "p99Ms": 2948.2044250000035
+      },
+      {
+        "name": "Carga mista 1000",
+        "concurrency": 1000,
+        "total": 30000,
+        "errors": 0,
+        "statuses": {
+          "200": 24000,
+          "201": 6000
+        },
+        "examples": [],
+        "seconds": 71.41047974400001,
+        "requests": 30000,
+        "requestsPerSecond": 420.1064060561872,
+        "p50Ms": 2267.1029740000085,
+        "p95Ms": 3298.5790160000033,
+        "p99Ms": 3936.6565700000065
+      },
+      {
+        "name": "Carga mista 200",
+        "concurrency": 200,
+        "total": 20000,
+        "errors": 0,
+        "statuses": {
+          "200": 16000,
+          "201": 4000
+        },
+        "examples": [],
+        "seconds": 46.699298320000004,
+        "requests": 20000,
+        "requestsPerSecond": 428.2719595260933,
+        "p50Ms": 361.60099700000137,
+        "p95Ms": 1198.4939390000072,
+        "p99Ms": 1756.556053999986
+      },
+      {
+        "name": "100 baixas disputando saldo de 10",
+        "concurrency": 100,
+        "total": 100,
+        "errors": 0,
+        "statuses": {
+          "201": 10,
+          "422": 90
+        },
+        "examples": [],
+        "seconds": 0.09103525799998897,
+        "requests": 100,
+        "requestsPerSecond": 1098.4754939675363,
+        "p50Ms": 50.02573900000425,
+        "p95Ms": 85.07453899999382,
+        "p99Ms": 90.38630099999136
+      },
+      {
+        "name": "Recuperação após pico",
+        "concurrency": 1,
+        "total": 50,
+        "errors": 0,
+        "statuses": {
+          "200": 50
+        },
+        "examples": [],
+        "seconds": 0.03459985499997856,
+        "requests": 50,
+        "requestsPerSecond": 1445.092761227785,
+        "p50Ms": 0.5675850000116043,
+        "p95Ms": 1.5652879999834113,
+        "p99Ms": 3.505211000010604
+      }
+    ],
+    "assertions": [
+      {
+        "name": "Um único empréstimo aceito por exemplar",
+        "actual": 1,
+        "expected": 1,
+        "ok": true
+      },
+      {
+        "name": "Uma devolução altera o empréstimo",
+        "actual": 1,
+        "expected": 1,
+        "ok": true
+      },
+      {
+        "name": "Nenhum empréstimo aberto após devolução",
+        "actual": 0,
+        "expected": 0,
+        "ok": true
+      },
+      {
+        "name": "Saldo corresponde a todas entradas e saídas confirmadas",
+        "actual": 1000000,
+        "expected": 1000000,
+        "ok": true
+      },
+      {
+        "name": "Número de movimentos persistidos",
+        "actual": 17001,
+        "expected": 17001,
+        "ok": true
+      },
+      {
+        "name": "1000 pessoas preservadas após edição em massa",
+        "actual": 1000,
+        "expected": 1000,
+        "ok": true
+      },
+      {
+        "name": "Última edição confirmada de cada pessoa foi preservada",
+        "actual": 0,
+        "expected": 0,
+        "ok": true
+      },
+      {
+        "name": "200 matrículas preservadas",
+        "actual": 200,
+        "expected": 200,
+        "ok": true
+      },
+      {
+        "name": "Exatamente 10 baixas aceitas",
+        "actual": 10,
+        "expected": 10,
+        "ok": true
+      },
+      {
+        "name": "Saldo nunca ultrapassa o disponível",
+        "actual": 0,
+        "expected": 0,
+        "ok": true
+      }
+    ],
+    "failures": [],
+    "unit": {
+      "id": 100,
+      "name": "STRESS mx0v2o2u",
+      "address": "Base descartável",
+      "logo": ""
+    },
+    "profile": "massive",
+    "acceptedEdits": 8500,
+    "finishedAt": "2026-11-28T20:30:39.129Z",
+    "ok": true
+  },
+  "browser": {
+    "startedAt": "2026-11-28T20:31:54.138Z",
+    "scope": "20 isolated browser contexts against real Java and PostgreSQL; no API mocks",
+    "sessions": [
+      {
+        "session": 15,
+        "ok": true,
+        "requests": 36,
+        "ms": 2470.865881,
+        "pdfBytes": 27049
+      },
+      {
+        "session": 12,
+        "ok": true,
+        "requests": 36,
+        "ms": 2498.859845,
+        "pdfBytes": 27025
+      },
+      {
+        "session": 5,
+        "ok": true,
+        "requests": 36,
+        "ms": 2505.0239690000003,
+        "pdfBytes": 26882
+      },
+      {
+        "session": 9,
+        "ok": true,
+        "requests": 36,
+        "ms": 2514.510868,
+        "pdfBytes": 27022
+      },
+      {
+        "session": 11,
+        "ok": true,
+        "requests": 36,
+        "ms": 2516.6398249999997,
+        "pdfBytes": 27023
+      },
+      {
+        "session": 10,
+        "ok": true,
+        "requests": 36,
+        "ms": 2518.01791,
+        "pdfBytes": 27018
+      },
+      {
+        "session": 7,
+        "ok": true,
+        "requests": 36,
+        "ms": 2523.845968,
+        "pdfBytes": 26904
+      },
+      {
+        "session": 13,
+        "ok": true,
+        "requests": 36,
+        "ms": 2535.405949,
+        "pdfBytes": 27015
+      },
+      {
+        "session": 16,
+        "ok": true,
+        "requests": 36,
+        "ms": 2536.141698,
+        "pdfBytes": 27018
+      },
+      {
+        "session": 8,
+        "ok": true,
+        "requests": 36,
+        "ms": 2536.348149,
+        "pdfBytes": 26878
+      },
+      {
+        "session": 14,
+        "ok": true,
+        "requests": 36,
+        "ms": 2537.1193200000002,
+        "pdfBytes": 27020
+      },
+      {
+        "session": 17,
+        "ok": true,
+        "requests": 36,
+        "ms": 2550.350078,
+        "pdfBytes": 27020
+      },
+      {
+        "session": 3,
+        "ok": true,
+        "requests": 36,
+        "ms": 2569.61952,
+        "pdfBytes": 26879
+      },
+      {
+        "session": 4,
+        "ok": true,
+        "requests": 36,
+        "ms": 2575.684095,
+        "pdfBytes": 27060
+      },
+      {
+        "session": 0,
+        "ok": true,
+        "requests": 36,
+        "ms": 2576.2698170000003,
+        "pdfBytes": 27022
+      },
+      {
+        "session": 18,
+        "ok": true,
+        "requests": 36,
+        "ms": 2577.056512,
+        "pdfBytes": 27025
+      },
+      {
+        "session": 2,
+        "ok": true,
+        "requests": 36,
+        "ms": 2589.468186,
+        "pdfBytes": 27019
+      },
+      {
+        "session": 6,
+        "ok": true,
+        "requests": 36,
+        "ms": 2595.650747,
+        "pdfBytes": 27061
+      },
+      {
+        "session": 1,
+        "ok": true,
+        "requests": 36,
+        "ms": 2599.8949,
+        "pdfBytes": 27024
+      },
+      {
+        "session": 19,
+        "ok": true,
+        "requests": 36,
+        "ms": 2610.947357,
+        "pdfBytes": 27016
+      }
+    ],
+    "failures": [],
+    "unit": {
+      "id": 133,
+      "name": "BROWSER STRESS mx0v8z6j",
+      "address": "Descartável",
+      "logo": ""
+    },
+    "persistedPeople": 20,
+    "finishedAt": "2026-11-28T20:31:56.984Z"
+  },
+  "verification": {
+    "java": {
+      "command": "mvn verify",
+      "tests": 22,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "realPostgresqlConcurrencyTests": 8
+    },
+    "node": {
+      "command": "npm test",
+      "tests": 21,
+      "failures": 0,
+      "skipped": 0
+    },
+    "printSample": {
+      "visualInspection": "passed",
+      "pdfTextMetadata": "passed",
+      "operationalControlsAbsent": "passed"
+    }
+  }
+}
