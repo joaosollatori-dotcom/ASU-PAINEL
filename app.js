@@ -508,6 +508,7 @@ function enhancePage(route) {
     if(control.type==="hidden"||control.type==="checkbox")continue;
     const label=control.closest("label");
     if(label&&label.firstChild.nodeType===Node.TEXT_NODE&&!label.firstChild.textContent.includes("*")&&!label.firstChild.textContent.includes("opcional"))label.firstChild.textContent+=control.required?" *":" (opcional)";
+    if(label&&label.firstChild.nodeType===Node.TEXT_NODE){const caption=document.createElement("span");caption.className="field-caption";caption.textContent=label.firstChild.textContent;label.replaceChild(caption,label.firstChild);}
     const name=control.name.toLowerCase();
     if(name.endsWith("cpf")) {control.placeholder="000.000.000-00";control.inputMode="numeric";}
     if(name.includes("phone")) {control.placeholder="(00) 90000-0000";control.inputMode="tel";}
@@ -540,9 +541,9 @@ function enhancePage(route) {
   app.onchange = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
   /* Additional table filters use only already loaded records. */
   for(const wrap of app.querySelectorAll(".table-wrap")) {
-    const label=document.createElement("label");label.textContent="Buscar nesta lista ";
+    const label=document.createElement("label");label.className="list-search";label.textContent="Buscar nesta lista ";
     const search=document.createElement("input");search.type="search";search.placeholder="Nome, código ou informação exibida";label.append(search);wrap.before(label);
-    const status=document.createElement("p");status.setAttribute("role","status");wrap.after(status);
+    const status=document.createElement("p");status.className="list-result-message";status.setAttribute("role","status");wrap.after(status);
     search.oninput=()=>{let visible=0;for(const row of wrap.querySelectorAll("tbody tr")){row.hidden=!row.textContent.toLocaleLowerCase("pt-BR").includes(search.value.toLocaleLowerCase("pt-BR"));if(!row.hidden)visible++;}status.textContent=visible?"":"Nenhum resultado para esta busca.";};
   }
 
@@ -611,11 +612,17 @@ function enhancePage(route) {
     form.addEventListener("invalid",()=>{block.open=true;},true);
   }
   const resolutions={exemplares:["acervo?new=1","Cadastrar obra"],emprestimos:["exemplares?new=1","Consultar exemplares / cadastrar"],almoxarifado:["materiais?new=1","Cadastrar material"],matriculas:["alunos?new=1","Cadastrar participante"],disciplinas:["turmas?new=1","Cadastrar turma"]};
-  if(app.querySelector("form button:disabled")&&resolutions[route]){const [href,text]=resolutions[route];const link=document.createElement("a");link.href="#"+href;link.textContent=text;app.prepend(link);}
+  const dependencyForms={exemplares:"#copy-form",emprestimos:"#loan-form",almoxarifado:"#movement-form",matriculas:"#enrollment-form",disciplinas:"#subject-form"};
+  if(app.querySelector(`${dependencyForms[route]||"#no-dependency"} button:disabled`)&&resolutions[route]){const [href,text]=resolutions[route];const link=document.createElement("a");link.className="dependency-action";link.href="#"+href;link.textContent=text;app.querySelector(".page-heading").after(link);}
   for(const id of ["class-transfer-form","reenrollment-form","unit-transfer-form","invitation-form"]) {
     const form=$("#"+id);if(!form)continue;
-    const section=document.createElement("details");const title=document.createElement("summary");title.textContent=form.querySelector("button").textContent;form.before(section);section.append(title,form);
+    const notices=[];let previous=form.previousElementSibling;while(previous?.classList.contains("notice")){notices.unshift(previous);previous=previous.previousElementSibling;}
+    const section=document.createElement("details");const title=document.createElement("summary");title.textContent=form.querySelector("button").textContent;form.before(section);section.append(title,...notices,form);
     if(params().get("operation")===id){section.open=true;const source=form.querySelector('[name="enrollment"]');source.value=params().get("enrollment")||"";source.onchange?.();}
+  }
+  for(const form of app.querySelectorAll("form.panel:not(.filter-panel)")) {
+    const buttons=[...form.querySelectorAll(":scope > button")];
+    if(buttons.length){const actions=document.createElement("div");actions.className="form-actions";buttons[0].before(actions);actions.append(...buttons);}
   }
   for(const form of app.querySelectorAll("form")) {
     const original=form.onsubmit;if(!original)continue;
