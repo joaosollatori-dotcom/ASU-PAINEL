@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 public class FeatureOperationsController {
@@ -65,5 +67,36 @@ public class FeatureOperationsController {
         headers.setContentDisposition(ContentDisposition.attachment()
                 .filename(code.toLowerCase() + ".csv", StandardCharsets.UTF_8).build());
         return ResponseEntity.ok().headers(headers).body(service.reportCsv(unitId, code, status));
+    }
+
+    @GetMapping("/api/v1/units/{unitId}/feature-records/{id}/attachments")
+    List<FeatureOperationsService.Attachment> attachments(@PathVariable int unitId, @PathVariable long id) {
+        return service.attachments(unitId, id);
+    }
+
+    @PostMapping(value = "/api/v1/units/{unitId}/feature-records/{id}/attachments",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    FeatureOperationsService.Attachment upload(@PathVariable int unitId, @PathVariable long id,
+            @RequestParam String displayName, @RequestPart("file") MultipartFile file) {
+        return service.upload(unitId, id, displayName, file);
+    }
+
+    @PutMapping(value = "/api/v1/units/{unitId}/feature-records/{id}/attachments/{attachmentId}/file",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    FeatureOperationsService.Attachment replaceAttachment(@PathVariable int unitId, @PathVariable long id,
+            @PathVariable long attachmentId, @RequestPart("file") MultipartFile file) {
+        return service.replaceAttachment(unitId, id, attachmentId, file);
+    }
+
+    @GetMapping("/api/v1/units/{unitId}/feature-records/{id}/attachments/{attachmentId}/download")
+    ResponseEntity<byte[]> downloadAttachment(@PathVariable int unitId, @PathVariable long id,
+            @PathVariable long attachmentId) {
+        var file = service.downloadAttachment(unitId, id, attachmentId);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(file.fileName(), StandardCharsets.UTF_8).build());
+        headers.setContentType(MediaType.parseMediaType(file.mimeType()));
+        return ResponseEntity.ok().headers(headers).body(file.content());
     }
 }

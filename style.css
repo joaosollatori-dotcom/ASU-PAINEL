@@ -191,6 +191,7 @@ td form.panel button:hover { background: #d9eaff; }
 .row-actions a { margin-right: 10px; }
 .row-actions button { margin: 2px 8px 2px 0; }
 .filter-panel input[type="search"] { min-width: 260px; }
+.two-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .link-button { min-height: auto; padding: 0; border: 0; background: transparent; color: var(--blue); font-size: .9rem; text-decoration: underline; text-underline-offset: 3px; }
 .link-button:hover { background: transparent; color: var(--navy); }
 .link-button + .link-button { margin-left: 10px; }

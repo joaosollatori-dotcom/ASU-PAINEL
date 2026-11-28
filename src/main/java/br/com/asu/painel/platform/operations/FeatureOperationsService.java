@@ -8,6 +8,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -19,9 +20,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class FeatureOperationsService {
+    private static final long MAX_FILE_SIZE = 10 * 1024 * 1024;
     private static final List<String> PRIORITIES = List.of("BAIXA", "NORMAL", "ALTA", "URGENTE");
     private static final Map<String, List<String>> TRANSITIONS = Map.of(
             "ABERTO", List.of("EM_ANALISE", "CONCLUIDO", "ATIVO", "CANCELADO"),
@@ -49,6 +52,9 @@ public class FeatureOperationsService {
     public record TransitionInput(@NotBlank String status, String description, Map<String, Object> details) {}
     public record OperationEvent(long id, long operation, String eventType, String fromStatus,
             String toStatus, String description, Map<String, Object> details, OffsetDateTime occurredAt) {}
+    public record Attachment(long id, long operation, String displayName, String fileName,
+            String mimeType, int sizeBytes, int version, OffsetDateTime updatedAt) {}
+    public record StoredAttachment(String fileName, String mimeType, byte[] content) {}
 
     public List<OperationRecord> list(int unit, String featureCode, String status) {
         network.requireUnit(unit);
@@ -144,6 +150,74 @@ public class FeatureOperationsService {
         return csv.toString().getBytes(StandardCharsets.UTF_8);
     }
 
+    public List<Attachment> attachments(int unit, long operation) {
+        require(unit, operation);
+        return jdbc.sql("""
+                SELECT id,operation,display_name,file_name,mime_type,size_bytes,version,updated_at
+                FROM operation_attachments WHERE operation=:operation ORDER BY updated_at DESC,id DESC
+                """).param("operation", operation).query(Attachment.class).list();
+    }
+
+    @Transactional
+    public Attachment upload(int unit, long operation, String displayName, MultipartFile file) {
+        require(unit, operation);
+        validateFile(file);
+        try {
+            long id = jdbc.sql("""
+                    INSERT INTO operation_attachments(operation,display_name,file_name,mime_type,size_bytes,content)
+                    VALUES (:operation,:displayName,:fileName,:mimeType,:size,:content) RETURNING id
+                    """).param("operation", operation).param("displayName", defaulted(displayName, safeFileName(file.getOriginalFilename())))
+                    .param("fileName", safeFileName(file.getOriginalFilename()))
+                    .param("mimeType", defaulted(file.getContentType(), "application/octet-stream"))
+                    .param("size", Math.toIntExact(file.getSize())).param("content", file.getBytes())
+                    .query(Long.class).single();
+            event(operation, "ANEXO_INCLUIDO", "", "", "Evidência anexada", Map.of("attachment", id));
+            return requireAttachment(unit, operation, id);
+        } catch (IOException error) {
+            throw new BusinessException("Não foi possível ler o arquivo enviado.");
+        }
+    }
+
+    @Transactional
+    public Attachment replaceAttachment(int unit, long operation, long attachment, MultipartFile file) {
+        requireAttachment(unit, operation, attachment);
+        validateFile(file);
+        try {
+            jdbc.sql("""
+                    UPDATE operation_attachments SET file_name=:fileName,mime_type=:mimeType,size_bytes=:size,
+                      content=:content,version=version+1,updated_at=now()
+                    WHERE id=:id AND operation=:operation
+                    """).param("fileName", safeFileName(file.getOriginalFilename()))
+                    .param("mimeType", defaulted(file.getContentType(), "application/octet-stream"))
+                    .param("size", Math.toIntExact(file.getSize())).param("content", file.getBytes())
+                    .param("id", attachment).param("operation", operation).update();
+            event(operation, "ANEXO_SUBSTITUIDO", "", "", "Nova versão do anexo", Map.of("attachment", attachment));
+            return requireAttachment(unit, operation, attachment);
+        } catch (IOException error) {
+            throw new BusinessException("Não foi possível ler o arquivo enviado.");
+        }
+    }
+
+    public StoredAttachment downloadAttachment(int unit, long operation, long attachment) {
+        requireAttachment(unit, operation, attachment);
+        return jdbc.sql("SELECT file_name,mime_type,content FROM operation_attachments WHERE id=:id AND operation=:operation")
+                .param("id", attachment).param("operation", operation).query(StoredAttachment.class).single();
+    }
+
+    private Attachment requireAttachment(int unit, long operation, long attachment) {
+        require(unit, operation);
+        return jdbc.sql("""
+                SELECT id,operation,display_name,file_name,mime_type,size_bytes,version,updated_at
+                FROM operation_attachments WHERE id=:id AND operation=:operation
+                """).param("id", attachment).param("operation", operation).query(Attachment.class).optional()
+                .orElseThrow(() -> new NotFoundException("Anexo operacional não encontrado."));
+    }
+
+    private void validateFile(MultipartFile file) {
+        if (file == null || file.isEmpty()) throw new BusinessException("Selecione um arquivo.");
+        if (file.getSize() > MAX_FILE_SIZE) throw new BusinessException("O arquivo deve possuir no máximo 10 MB.");
+    }
+
     private void validate(int unit, OperationInput input) {
         if (!PRIORITIES.contains(priority(input.priority()))) throw new BusinessException("Prioridade inválida.");
         assertReference("people", input.person(), unit, "Pessoa");
@@ -203,4 +277,8 @@ public class FeatureOperationsService {
     private static String clean(String value) { return value == null ? "" : value.trim(); }
     private static String defaulted(String value, String fallback) { return clean(value).isEmpty() ? fallback : clean(value); }
     private static String csv(String value) { return '"' + clean(value).replace("\"", "\"\"") + '"'; }
+    private static String safeFileName(String value) {
+        String result = defaulted(value, "arquivo.bin").replace('\\', '_').replace('/', '_');
+        return result.length() > 180 ? result.substring(result.length() - 180) : result;
+    }
 }
