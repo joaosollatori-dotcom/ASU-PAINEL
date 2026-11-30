@@ -66,7 +66,7 @@ public class AccessService {
     @Value("${asu.auth.cookie-secure:false}") private boolean cookieSecure;
     @Value("${asu.auth.cookie-same-site:Lax}") private String cookieSameSite;
     @Value("${asu.auth.session-minutes:60}") private long sessionMinutes;
-    @Value("${asu.auth.refresh-days:30}") private long refreshDays;
+    @Value("${asu.auth.session-hours:24}") private long sessionHours;
     @Value("${asu.auth.email-verification-enabled:true}") private boolean emailVerificationEnabled;
     @Value("${asu.auth.otp-expiry-minutes:60}") private long otpExpiryMinutes;
     @Value("${asu.auth.invite-expiry-days:7}") private long inviteExpiryDays;
@@ -566,7 +566,8 @@ public class AccessService {
         jdbc.sql("UPDATE app_users SET last_login_at=now(),updated_at=now() WHERE id=:id")
                 .param("id", context.appUserId()).update();
         setCookie(response, "asu_session", session.accessToken(), Math.max(60, session.expiresIn()), "/");
-        setCookie(response, "asu_refresh", session.refreshToken(), Duration.ofDays(refreshDays).toSeconds(), "/api/v1/auth");
+        setCookie(response, "asu_refresh", session.refreshToken(),
+                Duration.ofHours(Math.max(1, sessionHours)).toSeconds(), "/api/v1/auth");
     }
 
     private boolean secureCookie() { return cookieSecure || "None".equalsIgnoreCase(cookieSameSite); }

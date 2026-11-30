@@ -11,6 +11,7 @@ let units = [];
 let unitsLoadedAt = 0;
 const responseCache = new Map();
 const inflightRequests = new Map();
+let refreshPromise = null;
 let pendingFormView = null;
 let pendingFormTimer = null;
 let lastFormView = null;
@@ -143,7 +144,7 @@ async function request(path, options = {}) {
   if (previewApi) return previewApi.request(path, options);
   if (!apiBase) throw new Error("Configure a URL do servidor Java para usar o painel.");
   const method = (options.method || "GET").toUpperCase();
-  const cacheable = method === "GET" && !options.body && options.cache !== false;
+  const cacheable = method === "GET" && !options.body && options.cache !== false && !options._retry;
   const cacheKey = `${currentUnit}|${path}`;
   if (cacheable) {
     const cached = responseCache.get(cacheKey);
@@ -179,19 +180,24 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-async function refreshSession() {
-  try {
-    const headers={"Content-Type":"application/json"};
-    if(currentUnit)headers["X-ASU-Unit"]=String(currentUnit);
-    const response = await fetch(apiBase + "/api/v1/auth/refresh", {method:"POST", credentials:"include", headers});
-    if (!response.ok) return false;
-    const body = await response.json().catch(() => null);
-    if (!body) return false;
-    responseCache.clear();
-    auth = body;
-    if (body.selectedUnit) currentUnit = Number(body.selectedUnit) || currentUnit;
-    return true;
-  } catch { return false; }
+function refreshSession() {
+  if (refreshPromise) return refreshPromise;
+  const attempt = (async () => {
+    try {
+      const headers={"Content-Type":"application/json"};
+      if(currentUnit)headers["X-ASU-Unit"]=String(currentUnit);
+      const response = await fetch(apiBase + "/api/v1/auth/refresh", {method:"POST", credentials:"include", headers});
+      if (!response.ok) return false;
+      const body = await response.json().catch(() => null);
+      if (!body) return false;
+      responseCache.clear();
+      auth = body;
+      if (body.selectedUnit) currentUnit = Number(body.selectedUnit) || currentUnit;
+      return true;
+    } catch { return false; }
+  })();
+  refreshPromise = attempt.finally(() => { refreshPromise = null; });
+  return refreshPromise;
 }
 
 const pageTitle = text => `<div class="page-heading"><div><span class="eyebrow">${esc(units.find(unit => unit.id === currentUnit)?.name || "Rede ASU")}</span><h1>${esc(text)}</h1></div><span class="mode-badge">${previewMode ? "Visualização gratuita" : "Dados do servidor"}</span></div>`;

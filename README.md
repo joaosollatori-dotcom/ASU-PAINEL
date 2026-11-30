@@ -44,6 +44,7 @@ export AUTH_COOKIE_SECURE='true'        # obrigatório no Render/HTTPS
 export AUTH_COOKIE_SAME_SITE='None'     # use None se o frontend estiver em outro domínio
 export AUTH_EMAIL_VERIFICATION_ENABLED='true' # false = login temporário só com senha
 export AUTH_OTP_EXPIRY_MINUTES='60'      # mantenha igual ao Email OTP Expiration do Supabase
+export AUTH_SESSION_HOURS='24'           # mantém o login por 24h após a confirmação
 ```
 
 O padrão é `AUTH_ENABLED=false` para não bloquear o painel durante a implantação. Ative com `AUTH_ENABLED=true` somente depois de aplicar a migração, criar o primeiro administrador e configurar as chaves.
@@ -68,6 +69,8 @@ FROM access_profiles WHERE code = 'NETWORK_ADMIN';
 ```
 
 O template padrão **Magic Link** do Supabase já funciona: o usuário clica no link e entra. Se quiser oferecer também o código numérico, edite o template **Magic Link** e inclua `{{ .Token }}` como texto. O campo do painel aceita códigos de 6 a 10 dígitos, conforme a configuração de tamanho do OTP no Supabase. O desafio de login fica salvo no navegador pelo mesmo prazo de `AUTH_OTP_EXPIRY_MINUTES`, permitindo sair para abrir o e-mail e voltar sem perder a tela de confirmação.
+
+Depois da confirmação, o login é renovado automaticamente por `AUTH_SESSION_HOURS` (padrão: 24 horas). Para isso funcionar por 24h, o **Refresh Token Expiration** do Supabase também precisa ser de pelo menos 24h.
 
 Depois do login, o administrador pode convidar diretores, secretaria, educadores e responsáveis em **Acessos > Usuários**. O convite gera o vínculo e o e-mail de primeiro acesso. Se `SUPABASE_SERVICE_ROLE_KEY` não estiver configurada, o convite fica registrado e o código pode ser entregue manualmente; nesse caso, crie a conta em **Authentication > Users** com o mesmo e-mail.
 

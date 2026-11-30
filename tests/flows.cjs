@@ -163,6 +163,22 @@ test('login com código e escolha de unidade',async()=>{
   await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
   assert.deepEqual(errors,[]);
 });
+test('sessão é renovada automaticamente ao reabrir dentro do prazo',async()=>{
+  requireLogin=true;
+  let meCalls=0,refreshCalls=0;
+  await page.route('**/api/v1/auth/me',route=>{
+    meCalls++;
+    return route.fulfill({status:meCalls===1?401:200,contentType:'application/json',body:JSON.stringify(meCalls===1?{message:'Sessão expirada.'}:authFixture)});
+  });
+  await page.route('**/api/v1/auth/refresh',route=>{
+    refreshCalls++;
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(authFixture)});
+  });
+  await open('inicio');
+  assert.equal(refreshCalls,1);
+  await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
+  assert.deepEqual(errors,[]);
+});
 test('login direto com senha quando a verificação por e-mail está desativada',async()=>{
   requireLogin=true;passwordOnly=true;
   await open('inicio');
