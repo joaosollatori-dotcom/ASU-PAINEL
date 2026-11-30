@@ -43,4 +43,4 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - `wrangler.jsonc` precisa do `id` real do Hyperdrive.
 - O bundle usa `nodejs_compat` por causa do `postgres.js`.
 - Static Assets usam `not_found_handling: "none"`; o `notFound` do Worker entrega `index.html` para rotas SPA e JSON 404 para `/api/*`.
-- A suíte atual tem 16 testes de serviço e 32 testes de navegador.
+- A suíte atual tem 16 testes de serviço e 33 testes de navegador.

@@ -60,13 +60,14 @@ function saved(form) { dirtyForms.delete(form); }
 function normalizeLoginChallenge(value) {
   if (!value?.challengeId) return null;
   const now = Date.now();
-  const issuedAtMs = Number(value.issuedAtMs) || now;
-  let expiresAtMs = Number(value.expiresAtMs);
-  if (!Number.isFinite(expiresAtMs)) {
-    const parsed = value.expiresAt ? Date.parse(value.expiresAt) : NaN;
-    expiresAtMs = Number.isFinite(parsed) ? parsed : issuedAtMs + DEFAULT_OTP_MS;
+  const issuedAtMs = Number(value.issuedAtMs) || (value.issuedAt ? Date.parse(value.issuedAt) : NaN);
+  let expiresAtMs = Number(value.expiresAtMs) || (value.expiresAt ? Date.parse(value.expiresAt) : NaN);
+  if (!Number.isFinite(expiresAtMs)) expiresAtMs = (Number.isFinite(issuedAtMs) ? issuedAtMs : now) + DEFAULT_OTP_MS;
+  if (Number.isFinite(issuedAtMs) && expiresAtMs > issuedAtMs) {
+    const duration = expiresAtMs - issuedAtMs;
+    return {...value, issuedAtMs: now, expiresAtMs: now + duration};
   }
-  return expiresAtMs > now ? {...value, issuedAtMs, expiresAtMs} : null;
+  return expiresAtMs > now ? {...value, issuedAtMs: Number.isFinite(issuedAtMs) ? issuedAtMs : now, expiresAtMs} : null;
 }
 function saveLoginChallenge(value) {
   const normalized = normalizeLoginChallenge(value);

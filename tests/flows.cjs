@@ -163,6 +163,18 @@ test('login com código e escolha de unidade',async()=>{
   await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
   assert.deepEqual(errors,[]);
 });
+test('login usa a duração do desafio quando o relógio do navegador está adiantado',async()=>{
+  requireLogin=true;
+  const issuedAt=new Date(Date.now()-2*3600000).toISOString();
+  const expiresAt=new Date(Date.now()-3600000).toISOString();
+  await page.route('**/api/v1/auth/login',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({challengeId:'test-challenge',email:'t***@asu.local',message:'Código enviado.',issuedAt,expiresAt})}));
+  await open('inicio');
+  await page.locator('#login-form [name="email"]').fill('teste@asu.local');
+  await page.locator('#login-form [name="password"]').fill('senha');
+  await page.locator('#login-form button').click();
+  await page.locator('#verify-form').waitFor();
+  assert.deepEqual(errors,[]);
+});
 test('sessão é renovada automaticamente ao reabrir dentro do prazo',async()=>{
   requireLogin=true;
   let meCalls=0,refreshCalls=0;
