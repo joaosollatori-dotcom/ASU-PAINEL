@@ -3,8 +3,9 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const esc = (value = "") => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 const githubPages = location.hostname.endsWith("github.io");
-const configuredApi = document.querySelector('meta[name="asu-api-url"]')?.content || "";
-let apiBase = (configuredApi || localStorage.getItem("asu-api-url") || (githubPages ? "" : location.origin)).replace(/\/$/, "");
+const configuredApi = (document.querySelector('meta[name="asu-api-url"]')?.content || "").trim();
+const storedApi = (localStorage.getItem("asu-api-url") || "").trim();
+let apiBase = (githubPages ? (configuredApi || storedApi) : location.origin).replace(/\/$/, "");
 const previewMode = githubPages && !apiBase;
 const previewApi = previewMode ? window.createPreviewApi() : null;
 let units = [];
@@ -940,7 +941,15 @@ function maintenancePage() {
 }
 
 function connectionPage() {
-  return pageTitle("Conexão com a API")+`<section class="dashboard-block">${previewMode?'<p class="notice preview-notice">Você está visualizando gratuitamente pelo GitHub Pages. Esta conexão só será necessária quando a API for publicada.</p>':""}<p>Para operar com dados persistentes do Supabase, informe a URL pública da API.</p><form class="panel" id="connection-form">${input("url","URL da API","url",true,`value="${esc(apiBase)}" placeholder="https://api.exemplo.com"`)}<button>Salvar e conectar</button></form></section>`;
+  const notice = previewMode
+    ? '<p class="notice preview-notice">Você está visualizando gratuitamente pelo GitHub Pages. Esta conexão só será necessária quando a API for publicada.</p>'
+    : githubPages
+      ? '<p>Este frontend está conectado à API configurada abaixo.</p>'
+      : '<p class="notice">A API é servida pela mesma origem deste painel. Nenhuma configuração é necessária.</p>';
+  const form = githubPages
+    ? `<p>Informe a URL pública da API para conectar este frontend ao Worker.</p><form class="panel" id="connection-form">${input("url","URL da API","url",true,`value="${esc(apiBase)}" placeholder="https://api.exemplo.com"`)}<button>Salvar e conectar</button></form>`
+    : "";
+  return pageTitle("Conexão com a API")+`<section class="dashboard-block">${notice}${form}</section>`;
 }
 
 async function bind(route) {
