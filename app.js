@@ -1017,9 +1017,9 @@ function verifyPage() {
   return `<div class="auth-card">${authBrand}
     <span class="eyebrow">Confirmação de acesso</span>
     <h1>Confirme seu e-mail</h1>
-    <p class="auth-lead">Enviamos um link de acesso para <strong>${esc(loginChallenge?.email || "seu e-mail")}</strong>. Clique no link para entrar. Se o e-mail também mostrar um código de 6 dígitos, você pode digitá-lo abaixo.</p>
+    <p class="auth-lead">Enviamos um link de acesso para <strong>${esc(loginChallenge?.email || "seu e-mail")}</strong>. Clique no link para entrar. Se o e-mail também mostrar um código de verificação, você pode digitá-lo abaixo.</p>
     <form id="verify-form" class="panel">
-      <label>Código de 6 dígitos<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label>
+      <label>Código de verificação<input name="code" inputmode="numeric" pattern="[0-9]{6,10}" minlength="6" maxlength="10" autocomplete="one-time-code"></label>
       <button>Entrar com código</button>
       <button type="button" class="button-secondary" id="resend-code">Reenviar link</button>
       <p id="verify-error" class="notice" role="alert" hidden></p>

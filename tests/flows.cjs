@@ -152,7 +152,7 @@ test('login com código e escolha de unidade',async()=>{
   await page.locator('#login-form [name="password"]').fill('senha');
   await page.locator('#login-form button').click();
   await page.locator('#verify-form').waitFor();
-  await page.locator('#verify-form [name="code"]').fill('123456');
+  await page.locator('#verify-form [name="code"]').fill('12345678');
   await page.locator('#verify-form button').first().click();
   await page.locator('.unit-option').first().waitFor();
   await page.locator('.unit-option').first().click();
