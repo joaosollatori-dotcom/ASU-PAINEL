@@ -158,6 +158,8 @@ CREATE INDEX IF NOT EXISTS user_access_effective_idx
     ON user_access(app_user, unit, active, status, valid_from, valid_until);
 CREATE INDEX IF NOT EXISTS profile_permissions_profile_permission_idx
     ON profile_permissions(profile, permission);
+ALTER TABLE user_permission_overrides ADD COLUMN IF NOT EXISTS user_access INTEGER;
+ALTER TABLE user_permission_overrides ADD COLUMN IF NOT EXISTS effect TEXT NOT NULL DEFAULT 'ALLOW';
 CREATE INDEX IF NOT EXISTS user_permission_overrides_access_effect_idx
     ON user_permission_overrides(user_access, effect);
 CREATE INDEX IF NOT EXISTS enrollments_unit_student_status_idx
