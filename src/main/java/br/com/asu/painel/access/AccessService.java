@@ -56,6 +56,7 @@ public class AccessService {
     @Value("${asu.auth.cookie-same-site:Lax}") private String cookieSameSite;
     @Value("${asu.auth.session-minutes:60}") private long sessionMinutes;
     @Value("${asu.auth.refresh-days:30}") private long refreshDays;
+    @Value("${asu.auth.email-verification-enabled:true}") private boolean emailVerificationEnabled;
     @Value("${asu.auth.invite-expiry-days:7}") private long inviteExpiryDays;
 
     public AccessService(JdbcClient jdbc, SupabaseAuthClient auth, ObjectMapper json) {
@@ -226,7 +227,7 @@ public class AccessService {
         return Boolean.TRUE.equals(jdbc.sql(sql).param("person", personId).param("unit", unit).query(Boolean.class).single());
     }
 
-    public ChallengeView login(LoginInput input, HttpServletRequest request) {
+    public Object login(LoginInput input, HttpServletRequest request, HttpServletResponse response) {
         if (input == null || blank(input.email()) || blank(input.password())) {
             throw new BusinessException("Informe e-mail e senha.");
         }
@@ -235,6 +236,12 @@ public class AccessService {
         AuthContext context = contextFor(UUID.fromString(session.userId()), email);
         if (context == null) throw new AccessDeniedException("Não há acesso configurado para este e-mail.");
         requireActiveAccess(context);
+        if (!emailVerificationEnabled) {
+            createSession(context, session, request, response);
+            audit(context.userId(), context.personIdentityId(), context.unitId(), "LOGIN_SUCCESS", "auth",
+                    maskEmail(email), null, null, request);
+            return me(context, null);
+        }
         auth.sendOtp(email);
         UUID challengeId = UUID.randomUUID();
         insert("""

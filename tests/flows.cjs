@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-let server,browser,page,base,writes,errors,requireLogin=false,authPermissions=null,accessRequestsFixture=[],accessApprovalFixture=null,preEnrollmentsFixture=[];
+let server,browser,page,base,writes,errors,requireLogin=false,passwordOnly=false,authPermissions=null,accessRequestsFixture=[],accessApprovalFixture=null,preEnrollmentsFixture=[];
 const authFixture={userId:'00000000-0000-0000-0000-000000000001',name:'Teste',email:'teste@asu.local',units:[{id:1,name:'Unidade A'},{id:2,name:'Unidade B'}],selectedUnit:1,permissions:['*'],profiles:[{id:0,code:'NETWORK_ADMIN',name:'Administrador da rede',scope:'REDE',rank:100,description:''}]};
 const people=[{id:1,unit:1,name:'Nome igual',birth:'2010-01-02',category:'Aluno',phone:'',email:''},{id:2,unit:1,name:'Nome igual',birth:'2011-03-04',category:'Aluno',phone:'',email:''}];
 const years=[{id:10,unit:1,name:'2026',periods:4,minGrade:6,minAttendance:75},{id:11,unit:1,name:'2027',periods:4,minGrade:6,minAttendance:75}];
@@ -18,14 +18,14 @@ before(async()=>{
 });
 after(async()=>{await browser?.close();server?.close();});
 beforeEach(async()=>{
-  if(page)await page.close();page=await browser.newPage();writes=[];errors=[];requireLogin=false;authPermissions=null;accessRequestsFixture=[];accessApprovalFixture=null;preEnrollmentsFixture=[];page.on('pageerror',error=>errors.push(error.message));
+  if(page)await page.close();page=await browser.newPage();writes=[];errors=[];requireLogin=false;passwordOnly=false;authPermissions=null;accessRequestsFixture=[];accessApprovalFixture=null;preEnrollmentsFixture=[];page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),url=new URL(req.url()),endpoint=url.pathname,unit=Number(endpoint.split('/')[4]);
     const body=req.postData()?JSON.parse(req.postData()):{};
     const demoAuth={...authFixture,permissions:authPermissions||authFixture.permissions};
     let result=[];
     if(endpoint==='/api/v1/auth/me')result=requireLogin?null:demoAuth;
-    else if(endpoint==='/api/v1/auth/login')result={challengeId:'test-challenge',email:body.email||'teste@asu.local',message:'Código enviado.'};
+    else if(endpoint==='/api/v1/auth/login')result=passwordOnly?{...demoAuth,selectedUnit:1}:{challengeId:'test-challenge',email:body.email||'teste@asu.local',message:'Código enviado.'};
     else if(endpoint==='/api/v1/auth/verify')result={...demoAuth,selectedUnit:null};
     else if(endpoint==='/api/v1/auth/magic'){writes.push({path:endpoint,body:req.postData()});result=demoAuth;}
     else if(endpoint==='/api/v1/auth/resend')result={message:'Novo código enviado.'};
@@ -155,6 +155,15 @@ test('login com código e escolha de unidade',async()=>{
   await page.locator('#verify-form button').first().click();
   await page.locator('.unit-option').first().waitFor();
   await page.locator('.unit-option').first().click();
+  await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
+  assert.deepEqual(errors,[]);
+});
+test('login direto com senha quando a verificação por e-mail está desativada',async()=>{
+  requireLogin=true;passwordOnly=true;
+  await open('inicio');
+  await page.locator('#login-form [name="email"]').fill('teste@asu.local');
+  await page.locator('#login-form [name="password"]').fill('senha');
+  await page.locator('#login-form button').click();
   await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
   assert.deepEqual(errors,[]);
 });

@@ -35,4 +35,5 @@ asu:
     cookie-same-site: ${AUTH_COOKIE_SAME_SITE:Lax}
     session-minutes: ${AUTH_SESSION_MINUTES:60}
     refresh-days: ${AUTH_REFRESH_DAYS:30}
+    email-verification-enabled: ${AUTH_EMAIL_VERIFICATION_ENABLED:true}
     invite-expiry-days: ${AUTH_INVITE_EXPIRY_DAYS:7}

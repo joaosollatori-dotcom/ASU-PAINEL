@@ -42,9 +42,12 @@ export SUPABASE_SERVICE_ROLE_KEY='...' # apenas no backend; usado para convites
 export AUTH_ENABLED='true'
 export AUTH_COOKIE_SECURE='true'        # obrigatório no Render/HTTPS
 export AUTH_COOKIE_SAME_SITE='None'     # use None se o frontend estiver em outro domínio
+export AUTH_EMAIL_VERIFICATION_ENABLED='true' # false = login temporário só com senha
 ```
 
 O padrão é `AUTH_ENABLED=false` para não bloquear o painel durante a implantação. Ative com `AUTH_ENABLED=true` somente depois de aplicar a migração, criar o primeiro administrador e configurar as chaves.
+
+Por padrão, o login exige o link/código por e-mail. Se o SMTP ainda não estiver configurado, defina `AUTH_EMAIL_VERIFICATION_ENABLED=false` para liberar temporariamente o login só com senha. Reative assim que o SMTP estiver funcionando.
 
 Para criar o primeiro administrador da rede:
 

@@ -25,8 +25,8 @@ public class AccessController {
     public AccessController(AccessService service) { this.service = service; }
 
     @PostMapping("/login")
-    ChallengeView login(@RequestBody LoginInput input, HttpServletRequest request) {
-        return service.login(input, request);
+    Object login(@RequestBody LoginInput input, HttpServletRequest request, HttpServletResponse response) {
+        return service.login(input, request, response);
     }
 
     @PostMapping("/verify")
