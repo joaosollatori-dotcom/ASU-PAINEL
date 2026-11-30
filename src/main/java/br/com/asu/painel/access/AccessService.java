@@ -244,11 +244,11 @@ public class AccessService {
         }
         auth.sendOtp(email);
         UUID challengeId = UUID.randomUUID();
-        insert("""
+        jdbc.sql("""
                 INSERT INTO login_challenges(id,email,app_user,expires_at)
                 VALUES (:id,:email,:appUser,:expiresAt)
-                """, params("id", challengeId, "email", email, "appUser", context.appUserId(),
-                "expiresAt", OffsetDateTime.now().plusMinutes(10)));
+                """).param("id", challengeId).param("email", email).param("appUser", context.appUserId())
+                .param("expiresAt", OffsetDateTime.now().plusMinutes(10)).update();
         audit(context.userId(), context.personIdentityId(), context.unitId(), "LOGIN_CHALLENGE", "auth",
                 maskEmail(email), null, null, request);
         return new ChallengeView(challengeId.toString(), maskEmail(email),
