@@ -29,6 +29,24 @@ let restoringHash = false;
 const dirtyForms = new Set();
 const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
 const mobileMedia = window.matchMedia("(max-width: 960px)");
+const SIDEBAR_STORAGE_KEY = "asu-sidebar";
+const sidebarCollapsed = () => document.documentElement.dataset.sidebar === "collapsed";
+function applySidebarState(collapsed, { persist = false, focus = false } = {}) {
+  document.documentElement.dataset.sidebar = collapsed ? "collapsed" : "expanded";
+  const button = $("#sidebar-collapse");
+  if (button) {
+    button.setAttribute("aria-expanded", String(!collapsed));
+    button.setAttribute("aria-label", collapsed ? "Expandir menu" : "Recolher menu");
+    button.title = collapsed ? "Expandir menu" : "Recolher menu";
+  }
+  if (persist) {
+    try { localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? "collapsed" : "expanded"); } catch {}
+  }
+  if (focus) button?.focus({ preventScroll: true });
+}
+function toggleSidebar() {
+  applySidebarState(!sidebarCollapsed(), { persist: true, focus: true });
+}
 const params = () => new URLSearchParams(location.hash.split("?")[1] || "");
 const personLabel = person => `${person.name} — cód. ${person.id}${person.birth ? ` · ${formatDate(person.birth)}` : ""}`;
 const personOptions = (people, selected) => options(people.map(person => ({...person, name:personLabel(person)})), selected);
@@ -374,6 +392,7 @@ function initShell() {
     pendingFormTimer = setTimeout(() => { pendingFormView = null; }, 30000);
   }, true);
   applyTheme(localStorage.getItem("asu-theme") || "system");
+  applySidebarState(sidebarCollapsed());
   setNavOpen(false);
 
   $("#theme-toggle")?.addEventListener("click", () => {
@@ -386,6 +405,7 @@ function initShell() {
   });
 
   $("#mobile-menu-button")?.addEventListener("click", () => setNavOpen(!document.body.classList.contains("nav-open")));
+  $("#sidebar-collapse")?.addEventListener("click", toggleSidebar);
   $("#sidebar-backdrop")?.addEventListener("click", () => setNavOpen(false));
   $("#main-nav")?.addEventListener("click", event => { if (event.target.closest("a")) setNavOpen(false); });
   $("#account-button")?.addEventListener("click", event => { event.stopPropagation(); toggleAccountMenu(); });
@@ -443,7 +463,7 @@ function renderNav(route) {
     const open=navState.expanded===index;
     const icon=navIcons[navIconIndex[group]] || navIcons[0];
     return `<section class="nav-group ${index===activeGroup?"is-current-group":""}">
-      <h2><button type="button" class="nav-toggle" id="nav-toggle-${index}" aria-expanded="${open}" aria-controls="nav-panel-${index}">
+      <h2><button type="button" class="nav-toggle" id="nav-toggle-${index}" aria-expanded="${open}" aria-controls="nav-panel-${index}" aria-label="${esc(group)}" title="${esc(group)}">
         <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span>
         <span class="nav-group-name">${esc(group)}</span><svg class="nav-chevron" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button></h2>
@@ -452,7 +472,9 @@ function renderNav(route) {
   }).join("");
   nav.scrollTop=scrollTop;
   nav.querySelectorAll(".nav-toggle").forEach((button,index)=>button.onclick=()=>{
-    navState.expanded=navState.expanded===index?null:index;
+    const wasCollapsed=sidebarCollapsed()&&!mobileMedia.matches;
+    if(wasCollapsed)applySidebarState(false,{persist:true});
+    navState.expanded=wasCollapsed?index:(navState.expanded===index?null:index);
     nav.querySelectorAll(".nav-toggle").forEach((toggle,position)=>{
       const open=navState.expanded===position;
       toggle.setAttribute("aria-expanded",String(open));

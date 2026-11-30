@@ -264,7 +264,25 @@ test('sidebar abre sanfonas por teclado e acompanha a página ativa',async()=>{
  await library.press('Enter');await page.locator('#main-nav a[href="#acervo"]').click();await page.locator('#app h1').filter({hasText:'Obras'}).waitFor();
  assert.equal(await page.locator('#main-nav a[aria-current="page"]').getAttribute('href'),'#acervo');
  await page.reload();await page.locator('#app h1').filter({hasText:'Obras'}).waitFor();assert.equal(await page.getByRole('button',{name:'Biblioteca',exact:true}).getAttribute('aria-expanded'),'true');
- assert.equal(writes.length,0);
+   assert.equal(writes.length,0);
+});
+test('sidebar flutuante recolhe, persiste e expande ao abrir um grupo',async()=>{
+  await open('inicio');
+  const toggle=page.locator('#sidebar-collapse');
+  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+  await toggle.click();
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.sidebar),'collapsed');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('asu-sidebar')),'collapsed');
+  assert.equal(await page.locator('#sidebar .brand-copy').isVisible(),false);
+  assert.equal(await page.locator('#sidebar').getAttribute('inert'),null);
+  await page.reload();
+  await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.sidebar),'collapsed');
+  assert.equal(await page.locator('#sidebar-collapse').getAttribute('aria-expanded'),'false');
+  await page.locator('#main-nav .nav-toggle').first().click();
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.sidebar),'expanded');
+  assert.equal(await page.locator('#main-nav .nav-toggle').first().getAttribute('aria-expanded'),'true');
+  assert.deepEqual(errors,[]);
 });
 
 test('tema alterna e persiste a preferência',async()=>{
