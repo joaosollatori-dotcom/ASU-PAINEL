@@ -13,7 +13,7 @@ import { attendance, create as createMeeting, saveAttendance } from '../src/serv
 import { createItem, items, move } from '../src/services/stock';
 import { createBook, createCopy, giveBack, loan } from '../src/services/library';
 import { documents, replaceFile, upload, versions } from '../src/services/student-operations';
-import { addApplicationDocument, createApplication, convertApplication, preEnroll, saveSettings, updateApplicationStatus, createInvitation, acceptInvitation } from '../src/services/enrollment-operations';
+import { addApplicationDocument, acceptInvitation, convertApplication, createApplication, createInvitation, createPhase, phases, preEnroll, saveSettings, updateApplicationStatus } from '../src/services/enrollment-operations';
 import { create as createEvent, list as listEvents } from '../src/services/events';
 import { create as createGallery, list as listGallery } from '../src/services/gallery';
 import { create as createLessonPlan } from '../src/services/lesson-plans';
@@ -24,6 +24,7 @@ import type { AppConfig } from '../src/env';
 import { addRoles, changeRole, createPerson, roles, search as searchPeople, updatePerson } from '../src/services/people';
 import { developmentContext } from '../src/auth/context';
 import { createRequiredDocument, expectations, requiredDocuments, saveExpectation } from '../src/services/student-operations';
+import { unwrapDatabaseError } from '../src/lib/errors';
 
 const root = path.join(import.meta.dirname, '..');
 let db: Database;
@@ -178,6 +179,20 @@ test('transferência, rematrícula, encerramento e histórico', async () => {
   const transferred = await transferUnit(db, 1, transferable.id, unit2.id, class2.id);
   assert.equal(transferred.unit, unit2.id);
   assert.equal(transferred.studentName, 'Eva Teste');
+});
+
+test('fases de matrícula: cria e bloqueia nome ou ordem duplicados', async () => {
+  const year = await createYear(db, 1, { name: '2030', periods: 4, minGrade: 6, minAttendance: 75 });
+  const created = await createPhase(db, 1, year.id, { name: 'Inscrição', phaseType: 'Cadastro', position: 1, required: true, active: true });
+  assert.equal(created.position, 1);
+  assert.equal((await phases(db, 1, year.id)).length, 1);
+  await assert.rejects(() => createPhase(db, 1, year.id, { name: 'Outra', phaseType: 'Documentos', position: 1 }), /ordem/);
+  await assert.rejects(() => createPhase(db, 1, year.id, { name: 'inscrição', phaseType: 'Documentos', position: 2 }), /nome/);
+});
+
+test('erros do banco são encontrados dentro de causas encadeadas', () => {
+  const error = new Error('Failed query', { cause: { code: '23505', constraint: 'enrollment_phases_unit_year_position_key', message: 'duplicate key' } });
+  assert.deepEqual(unwrapDatabaseError(error), { code: '23505', constraint: 'enrollment_phases_unit_year_position_key', message: 'duplicate key' });
 });
 
 test('pré-matrícula de aluno existente', async () => {

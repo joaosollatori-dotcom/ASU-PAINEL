@@ -161,9 +161,22 @@ function toPhase(entry: Record<string, unknown>): Phase {
 async function createPhaseImpl(db: Database, unit: number, year: number, input: { name: string; phaseType: string; position: number; required?: boolean; active?: boolean }): Promise<Phase> {
   await requireYear(db, unit, year);
   validatePhase(input.phaseType);
+  const name = input.name.trim();
+  const duplicate = await row<Record<string, unknown>>(db, sql`
+    SELECT name, position FROM enrollment_phases
+    WHERE unit = ${unit} AND year = ${year}
+      AND (lower(name) = lower(${name}) OR position = ${input.position})
+    LIMIT 1
+  `);
+  if (duplicate) {
+    if (Number(duplicate.position) === input.position) {
+      throw new BusinessError('Já existe uma fase nesta ordem no ano letivo. Escolha outra ordem.');
+    }
+    throw new BusinessError('Já existe uma fase com este nome no ano letivo.');
+  }
   const id = await scalar<number>(db, sql`
     INSERT INTO enrollment_phases(unit, year, name, phase_type, position, required, active)
-    VALUES (${unit}, ${year}, ${input.name.trim()}, ${input.phaseType}, ${input.position},
+    VALUES (${unit}, ${year}, ${name}, ${input.phaseType}, ${input.position},
       ${Boolean(input.required)}, ${Boolean(input.active)}) RETURNING id
   `);
   return phase(db, unit, year, Number(id));

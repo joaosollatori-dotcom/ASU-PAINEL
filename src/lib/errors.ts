@@ -50,3 +50,25 @@ export class ConflictError extends HttpError {
     super(409, message);
   }
 }
+
+export interface DatabaseErrorInfo {
+  code?: string;
+  message?: string;
+  constraint?: string;
+}
+
+export function unwrapDatabaseError(error: unknown): DatabaseErrorInfo {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    const candidate = current as { code?: unknown; message?: unknown; constraint?: unknown; cause?: unknown };
+    if (typeof candidate.code === 'string') {
+      return {
+        code: candidate.code,
+        message: typeof candidate.message === 'string' ? candidate.message : '',
+        constraint: typeof candidate.constraint === 'string' ? candidate.constraint : '',
+      };
+    }
+    current = candidate.cause;
+  }
+  return {};
+}
