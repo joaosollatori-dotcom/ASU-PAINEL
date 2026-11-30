@@ -71,6 +71,12 @@ public class EnrollmentOperationsController {
         return service.convertApplication(unitId, id, input);
     }
 
+    @PostMapping("/api/v1/units/{unitId}/students/{studentId}/pre-enrollment")
+    @ResponseStatus(HttpStatus.CREATED)
+    EnrollmentOperationsService.Application preEnroll(@PathVariable int unitId, @PathVariable int studentId) {
+        return service.preEnroll(unitId, studentId);
+    }
+
     @GetMapping("/api/v1/units/{unitId}/enrollment-applications/{id}/documents")
     List<EnrollmentOperationsService.ApplicationDocument> applicationDocuments(@PathVariable int unitId, @PathVariable long id) { return service.applicationDocuments(unitId, id); }
     @PostMapping(value="/api/v1/units/{unitId}/enrollment-applications/{id}/documents", consumes="multipart/form-data")

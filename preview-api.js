@@ -21,6 +21,7 @@ window.createPreviewApi = function createPreviewApi() {
       classes:[{id:121,unit:1,year:111,name:"6º A",course:"Ensino Fundamental",stage:"Anos finais",grade:"6º ano",shift:"Manhã",capacity:30}],
       subjects:[{id:131,unit:1,schoolClass:121,name:"Matemática",teacher:104}],
       enrollments:[{id:141,unit:1,student:101,schoolClass:121,year:111,origin:"Matrícula presencial",status:"Ativa",previous:null}],
+      applications:[],
       marks:[{enrollment:141,subject:131,period:1,grade:8.5,lessons:20,absences:1}],
       books:[{id:151,unit:1,name:"O Pequeno Príncipe",author:"Antoine de Saint-Exupéry",publisher:"Agir",media:"Livro",language:"Português",collection:"Literatura",subject:"Ficção",digitalUrl:"",videoUrl:""}],
       copies:[{id:161,unit:1,book:151,name:"ASU-M-0001"}], loans:[],
@@ -36,13 +37,13 @@ window.createPreviewApi = function createPreviewApi() {
       classes:[{id:221,unit:2,year:211,name:"5º A",course:"Ensino Fundamental",stage:"Anos iniciais",grade:"5º ano",shift:"Tarde",capacity:25}],
       subjects:[{id:231,unit:2,schoolClass:221,name:"Língua Portuguesa",teacher:202}],
       enrollments:[{id:241,unit:2,student:201,schoolClass:221,year:211,origin:"Matrícula online",status:"Ativa",previous:null}],
-      marks:[],books:[],copies:[],loans:[],items:[],movements:[]
+      applications:[],marks:[],books:[],copies:[],loans:[],items:[],movements:[]
     }
   };
 
   const clone = value => structuredClone(value);
   const bodyOf = options => options.body ? JSON.parse(options.body) : {};
-  const unitData = id => data[id] || (data[id] = {people:[],years:[],classes:[],subjects:[],enrollments:[],marks:[],books:[],copies:[],loans:[],items:[],movements:[]});
+  const unitData = id => data[id] || (data[id] = {people:[],years:[],classes:[],subjects:[],enrollments:[],applications:[],marks:[],books:[],copies:[],loans:[],items:[],movements:[]});
   const byId = (items,id) => items.find(item => item.id === Number(id));
   const classesView = id => {
     const d=unitData(id);
@@ -57,7 +58,11 @@ window.createPreviewApi = function createPreviewApi() {
   };
   const enrollmentsView = id => {
     const d=unitData(id);
-    return d.enrollments.map(item=>({...item,studentName:byId(d.people,item.student)?.name||"",className:byId(d.classes,item.schoolClass)?.name||"",yearName:byId(d.years,item.year)?.name||""}));
+    return d.enrollments.map(item=>({...item,studentName:byId(d.people,item.student)?.name||"",className:byId(d.classes,item.schoolClass)?.name||"",yearName:byId(d.years,item.year)?.name||"",enrolledOn:item.enrolledOn||""}));
+  };
+  const applicationsView = id => {
+    const d=unitData(id);
+    return d.applications.map(item=>({...item,yearName:byId(d.years,item.year)?.name||"",desiredClassName:byId(d.classes,item.desiredClass)?.name||""}));
   };
 
   async function request(path, options={}) {
@@ -88,8 +93,42 @@ window.createPreviewApi = function createPreviewApi() {
       if(resource==="classes") {if(method==="POST"){const item={id:nextId(),unit,...payload};d.classes.push(item);return clone(classesView(unit).find(value=>value.id===item.id));}return clone(classesView(unit));}
       if(resource==="subjects") {if(method==="POST"){const item={id:nextId(),unit,...payload};d.subjects.push(item);return clone(subjectsView(unit).find(value=>value.id===item.id));}return clone(subjectsView(unit,url.searchParams.get("classId")));}
     }
+    if(area==="students") {
+      const studentId=Number(parts[5]);const resource=parts[6];const person=byId(d.people,studentId);
+      if(method==="POST"&&resource==="pre-enrollment") {
+        if(!person)throw new Error("Participante não encontrado.");
+        const currentYear=Math.max(...d.years.map(item=>Number(item.name)||0),new Date().getFullYear());
+        const targetName=String(currentYear+1);
+        let target=d.years.find(item=>item.name===targetName);
+        if(!target){const template=d.years[0]||{};target={id:nextId(),unit,name:targetName,periods:template.periods||4,minGrade:template.minGrade||6,minAttendance:template.minAttendance||75};d.years.push(target);}
+        if(d.applications.some(item=>item.student===studentId&&item.year===target.id&&!["Cancelada","Indeferida"].includes(item.status)))throw new Error(`Este participante já possui pré-matrícula para ${targetName}.`);
+        const application={id:nextId(),token:"preview",unit,year:target.id,desiredClass:null,kind:"Rematrícula",studentName:person.name,birthDate:person.birth||"",cpf:"",currentSchool:"",guardianName:"Não informado",guardianRelationship:"Responsável",guardianPhone:"",guardianEmail:"",origin:"Pré-matrícula na ficha do aluno",status:"Recebida",formData:"{}",reviewNotes:"",submittedAt:new Date().toISOString(),reviewedAt:null,createdStudent:null,createdEnrollment:null,student:studentId};
+        d.applications.push(application);return clone(applicationsView(unit).find(item=>item.id===application.id));
+      }
+      if(!studentId)return clone(d.people.filter(item=>item.category==="Aluno").map(item=>({...item,age:item.birth?Math.floor((Date.now()-new Date(item.birth).getTime())/31557600000):null,cpf:"",rgNumber:"",currentSchool:"",motherName:"",fatherName:""})));
+      if(resource==="documents"||resource==="document-expectations")return clone([]);
+      if(!person)throw new Error("Participante não encontrado.");
+      return clone({student:person,guardians:[]});
+    }
+    if(area==="enrollment-applications") {
+      if(method==="POST"){
+        const student=payload.student||{};
+        const guardian=student.mother?.name?student.mother:student.father?.name?student.father:null;
+        const item={id:nextId(),token:"preview",unit,year:payload.year,desiredClass:payload.desiredClass||null,kind:payload.kind,studentName:student.name||"",birthDate:student.birth||"",cpf:student.cpf||"",currentSchool:student.currentSchool||"",guardianName:guardian?.name||"Não informado",guardianRelationship:student.mother?.name?"Mãe":student.father?.name?"Pai":"Responsável",guardianPhone:guardian?.phone||"",guardianEmail:guardian?.email||"",origin:payload.origin||"Portal de pré-matrícula",status:"Recebida",formData:JSON.stringify(student),reviewNotes:"",submittedAt:new Date().toISOString(),reviewedAt:null,createdStudent:null,createdEnrollment:null,student:null};
+        d.applications.push(item);return clone(applicationsView(unit).find(value=>value.id===item.id));
+      }
+      return clone(applicationsView(unit));
+    }
     if(area==="enrollments") {
-      if(method==="POST"){const klass=byId(d.classes,payload.schoolClass);const item={id:nextId(),unit,student:payload.student,schoolClass:payload.schoolClass,year:klass?.year,origin:payload.origin,status:"Ativa",previous:null};d.enrollments.push(item);return clone(enrollmentsView(unit).find(value=>value.id===item.id));}
+      if(parts[5]==="close-year"&&method==="POST"){
+        let closed=0;for(const item of d.enrollments){if(item.year===Number(payload.year)&&item.status==="Ativa"){item.status="Concluída";closed++;}}
+        return clone({closed});
+      }
+      if(parts[5]==="history"&&method==="POST"){
+        let created=0,skipped=0;for(const student of payload.students||[]){if(d.enrollments.some(item=>item.student===student&&item.year===Number(payload.year))){skipped++;continue;}d.enrollments.push({id:nextId(),unit,student,schoolClass:payload.schoolClass,year:Number(payload.year),origin:"Histórico da unidade",status:"Concluída",previous:null,enrolledOn:date});created++;}
+        return clone({created,skipped});
+      }
+      if(method==="POST"){const klass=byId(d.classes,payload.schoolClass);const item={id:nextId(),unit,student:payload.student,schoolClass:payload.schoolClass,year:klass?.year,origin:payload.origin,status:"Ativa",previous:null,enrolledOn:date};d.enrollments.push(item);return clone(enrollmentsView(unit).find(value=>value.id===item.id));}
       return clone(enrollmentsView(unit));
     }
     if(area==="classes") {
