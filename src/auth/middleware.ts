@@ -32,6 +32,20 @@ const userCache = new Map<string, { user: supabase.SupabaseUser; expiresAt: numb
 
 export async function databaseMiddleware(c: Context<AppEnv>, next: Next): Promise<void> {
   const handle = createDb(c.env.HYPERDRIVE.connectionString);
+  if (c.req.query('diag') === '1') {
+    try {
+      const info = await handle.db.execute(sql`
+        SELECT current_database() AS db, current_user AS usr,
+          current_setting('search_path') AS path,
+          to_regclass('asu.reenrollment_invitations') AS qualified,
+          to_regclass('reenrollment_invitations') AS unqualified
+      `);
+      console.log('DB diag:', JSON.stringify(Array.from(info as unknown as Record<string, unknown>[])[0]));
+    } catch (error) {
+      const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+      console.error('DB diag error:', cause?.code ?? error, cause?.message ?? '');
+    }
+  }
   c.set('db', handle.db);
   c.set(
     'ip',
