@@ -145,7 +145,7 @@ const navGroups = {
 const routeTitles = {
   inicio:"Visão geral", unidades:"Unidades",
   alunos:"Participantes", pessoas:"Pessoas e responsáveis",
-  prematriculas:"Pré-matrículas online", matriculas:"Matrículas e histórico da unidade", "historico-unidade":"Histórico da unidade",
+  prematriculas:"Pré-matrículas online", matriculas:"Matrículas", "historico-unidade":"Histórico da unidade",
   "documentos-aluno":"Documentos", uniformes:"Uniformes", "config-matriculas":"Configuração de matrículas", rematricula:"Rematrícula online",
   anos:"Anos letivos", turmas:"Turmas e vagas", disciplinas:"Matérias e educadores", aulas:"Planejamento de aulas",
   eventos:"Eventos", galeria:"Galeria", encontros:"Encontros e presença", diario:"Diário de classe", resultados:"Resultados",
@@ -235,7 +235,20 @@ function refreshSession() {
   return refreshPromise;
 }
 
-const pageTitle = text => `<div class="page-heading"><div><h1>${esc(text)}</h1></div></div>`;
+const pageTitle = (text, actions="") => `<div class="page-heading"><div><h1>${esc(text)}</h1></div>${actions}</div>`;
+const actionIcon = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const icons = {
+  edit: actionIcon('<path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.5 6.5 4 4"/>'),
+  actions: actionIcon('<path d="M4 7h8m4 0h4M4 17h4m4 0h8"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
+  close: actionIcon('<path d="m6 6 12 12M18 6 6 18"/>'),
+  check: actionIcon('<path d="m5 12 4 4L19 6"/>'),
+  undo: actionIcon('<path d="M9 7 4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6v1"/>'),
+  transfer: actionIcon('<path d="M4 8h14m-4-4 4 4-4 4M20 16H6m4 4-4-4 4-4"/>'),
+  reenroll: actionIcon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 11h18M12 14v6m-3-3h6"/>'),
+  unit: actionIcon('<path d="M4 21V5l8-3v19M12 21h8V9l-8-3"/><path d="M8 8h.01M8 12h.01M8 16h.01M16 12h.01M16 16h.01"/>'),
+  invite: actionIcon('<path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/>'),
+  reset: actionIcon('<path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M5.5 15a7 7 0 0 0 11.5 2.5M18.5 9A7 7 0 0 0 7 6.5"/>')
+};
 const authBrand = `<div class="auth-brand"><span class="brand-emblem" aria-hidden="true">ASU</span><span class="auth-brand-name">Painel ASU</span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}>${esc(item.name)}</option>`).join("")}`;
 const evaluationModes = ["Notas","Frequência","Descritivo","Sem classificação"];
@@ -314,7 +327,10 @@ function setNavOpen(open) {
 function closeAccountMenu() {
   const menu = $("#account-menu");
   const button = $("#account-button");
-  if (menu) menu.hidden = true;
+  if (menu) {
+    menu.hidden = true;
+    if (window.accountMenuHome && menu.parentElement !== window.accountMenuHome) window.accountMenuHome.append(menu);
+  }
   if (button) button.setAttribute("aria-expanded", "false");
 }
 
@@ -322,10 +338,85 @@ function toggleAccountMenu() {
   const menu = $("#account-menu");
   const button = $("#account-button");
   if (!menu || !button) return;
-  const open = menu.hidden;
-  menu.hidden = !open;
-  button.setAttribute("aria-expanded", String(open));
-  if (open) menu.querySelector("button")?.focus({ preventScroll: true });
+  if (menu.hidden) {
+    if (!window.accountMenuHome) window.accountMenuHome = menu.parentElement;
+    document.body.append(menu);
+    menu.hidden = false;
+    const rect = button.getBoundingClientRect();
+    const width = Math.min(300, window.innerWidth - 24);
+    menu.style.width = `${width}px`;
+    menu.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - width - 12))}px`;
+    menu.style.top = `${Math.max(12, rect.top - menu.offsetHeight - 8)}px`;
+    button.setAttribute("aria-expanded", "true");
+    menu.querySelector("button")?.focus({ preventScroll: true });
+  } else {
+    closeAccountMenu();
+  }
+}
+
+function closeEnrollmentCard() {
+  $("#enrollment-action-card")?.remove();
+  if(window.enrollmentCardOutside){document.removeEventListener("click",window.enrollmentCardOutside,true);window.enrollmentCardOutside=null;}
+}
+
+function openEnrollmentCard(button, focusOperations=false) {
+  closeEnrollmentCard();
+  const d=button.dataset;
+  const card=document.createElement("div");
+  card.id="enrollment-action-card";
+  card.className="enrollment-action-card";
+  card.setAttribute("role","dialog");
+  card.setAttribute("aria-label","Alterar matrícula");
+  const operations=d.status==="Ativa"?[["class-transfer-form","Transferir turma",icons.transfer],["reenrollment-form","Inscrever em outro período",icons.reenroll],["unit-transfer-form","Transferir unidade",icons.unit],["invitation-form","Gerar convite",icons.invite]].map(([operation,label,icon])=>`<a class="icon-action" href="#matriculas?student=${d.student}&enrollment=${d.enrollment}&operation=${operation}" aria-label="${label}" title="${label}">${icon}</a>`).join(""):'<p class="muted">Operações disponíveis apenas para matrícula ativa.</p>';
+  card.innerHTML=`<div class="enrollment-action-head"><div><strong>Alterar matrícula</strong><small>${esc(d.name)} · ${esc(d.className)} · ${esc(d.year)}</small></div><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="enrollment-action-form" data-enrollment="${d.enrollment}" data-class="${d.class}"><label>Origem<input name="origin" value="${esc(d.origin)}" required></label><label>Situação<select name="status">${["Ativa","Cancelada","Transferida"].map(status=>`<option ${status===d.status?"selected":""}>${status}</option>`).join("")}</select></label><label>Situação documental<input name="documentStatus" value="${esc(d.documents)}" required></label><button type="submit" class="icon-action" data-save-enrollment aria-label="Salvar alteração" title="Salvar alteração">${icons.check}</button></form><div class="enrollment-action-operations"><strong>Operações desta inscrição</strong><div class="row-actions">${operations}</div></div>`;
+  document.body.append(card);
+  const rect=button.getBoundingClientRect();
+  const width=card.offsetWidth,height=card.offsetHeight;
+  const left=Math.max(12,Math.min(rect.left,window.innerWidth-width-12));
+  let top=rect.bottom+8;
+  if(top+height>window.innerHeight-12)top=Math.max(12,rect.top-height-8);
+  card.style.left=`${left}px`;
+  card.style.top=`${top}px`;
+  card.querySelector("[data-close-enrollment]").onclick=closeEnrollmentCard;
+  card.querySelector("form").onsubmit=async event=>{event.preventDefault();const form=event.target;try{const raw=Object.fromEntries(new FormData(form));await request(`/api/v1/units/${currentUnit}/enrollments/${form.dataset.enrollment}`,{method:"PUT",body:JSON.stringify({schoolClass:Number(form.dataset.class),origin:raw.origin,status:raw.status,documentStatus:raw.documentStatus})});closeEnrollmentCard();toast("Matrícula alterada.");await render();}catch(error){reportError(error);}};
+  card.onkeydown=event=>{if(event.key==="Escape"){event.preventDefault();closeEnrollmentCard();button.focus({preventScroll:true});}};
+  (focusOperations?card.querySelector(".enrollment-action-operations a"):card.querySelector("form input"))?.focus({preventScroll:true});
+  window.enrollmentCardOutside=event=>{if(!card.contains(event.target)&&event.target!==button)closeEnrollmentCard();};
+  document.addEventListener("click",window.enrollmentCardOutside,true);
+}
+
+function setupAdvancedSearch(route) {
+  const widget=$("#advanced-search"), title=$("#module-title"), toggle=$("#advanced-search-toggle"), panel=$("#advanced-search-panel"), input=$("#advanced-search-input"), slot=$("#advanced-filter-slot"), close=$("#advanced-search-close"), reset=$("#advanced-filter-reset"), count=$("#advanced-filter-count"), status=$("#advanced-search-status");
+  if(!widget||!title||!toggle||!panel||!input||!slot)return;
+  const active=route==="matriculas";
+  title.hidden=active;
+  widget.hidden=!active;
+  const setPanel=open=>{panel.hidden=!open;toggle.setAttribute("aria-expanded",String(open));if(open)panel.querySelector("select,input")?.focus({preventScroll:true});};
+  setPanel(false);
+  if(!active){slot.replaceChildren();return;}
+  const form=$("#app #enrollment-history-filter") || $("#enrollment-history-filter");
+  if(form&&form.parentElement!==slot){slot.replaceChildren();slot.append(form);}
+  if(!form)slot.replaceChildren();
+  if(form){const submit=form.querySelector("button");if(submit){submit.className="icon-action";submit.innerHTML=icons.check;submit.setAttribute("aria-label","Aplicar filtros");submit.title="Aplicar filtros";}}
+  const filters=["year","status","link"].filter(key=>params().get(key)).length;
+  if(count){count.textContent=String(filters);count.hidden=!filters;}
+  input.value="";
+  const applySearch=()=>{
+    const term=input.value.toLocaleLowerCase("pt-BR").trim();let visible=0;
+    for(const row of document.querySelectorAll("#app .table-wrap tbody tr")){
+      row.hidden=Boolean(term)&&!row.textContent.toLocaleLowerCase("pt-BR").includes(term);
+      if(!row.hidden)visible++;
+    }
+    if(status)status.textContent=term?(visible?`${visible} resultado(s) encontrado(s).`:"Nenhum resultado para esta busca."):"";
+  };
+  input.oninput=applySearch;
+  toggle.onclick=()=>setPanel(panel.hidden);
+  close.onclick=()=>{setPanel(false);toggle.focus({preventScroll:true});};
+  reset.onclick=()=>{input.value="";applySearch();setPanel(false);if(location.hash!=="#matriculas")location.hash="matriculas";};
+  panel.onkeydown=event=>{if(event.key==="Escape"){event.preventDefault();close.click();}};
+  if(window.__advancedSearchOutside)document.removeEventListener("click",window.__advancedSearchOutside);
+  window.__advancedSearchOutside=event=>{if(!panel.hidden&&!widget.contains(event.target))setPanel(false);};
+  document.addEventListener("click",window.__advancedSearchOutside);
 }
 
 function syncShell() {
@@ -334,12 +425,10 @@ function syncShell() {
   const profiles = (auth?.profiles || []).map(profile => profile.name).filter(Boolean).join(", ") || "Acesso à rede";
   const initials = authInitials(name);
   const setText = (selector, text) => { const element = $(selector); if (element) element.textContent = text; };
-  setText("#sidebar-user-name", name);
-  setText("#sidebar-user-role", profiles);
   setText("#account-menu-name", name);
   setText("#account-menu-email", email);
   setText("#account-menu-profiles", profiles);
-  for (const selector of ["#sidebar-avatar", "#account-avatar", "#account-menu-avatar"]) {
+  for (const selector of ["#account-avatar", "#account-menu-avatar"]) {
     const element = $(selector);
     if (!element) continue;
     if (auth?.hasPhoto) element.innerHTML = `<img src="${esc(myPhotoUrl(Date.now()))}" alt="">`;
@@ -351,6 +440,7 @@ function syncShell() {
   if (footer) footer.hidden = !auth;
   const route=currentRouteKey();
   setText("#module-title", routeTitles[route] || $("#app h1")?.textContent?.trim() || "Painel ASU");
+  setupAdvancedSearch(route);
   const title = $("#app h1")?.textContent?.trim();
   document.title = title ? `${title} · Painel ASU` : "Painel ASU";
   if (!auth?.selectedUnit) closeAccountMenu();
@@ -425,14 +515,13 @@ function initShell() {
   $("#main-nav")?.addEventListener("click", event => { if (event.target.closest("a")) setNavOpen(false); });
   $("#account-button")?.addEventListener("click", event => { event.stopPropagation(); toggleAccountMenu(); });
   $("#account-logout")?.addEventListener("click", logout);
-  $("#logout-button")?.addEventListener("click", logout);
 
   document.addEventListener("click", event => {
     if (event.target.closest('a[href^="#"]')) {
       pendingFormView = null;
       lastFormView = null;
     }
-    if (!event.target.closest(".account-menu")) closeAccountMenu();
+    if (!event.target.closest(".account-menu") && !event.target.closest("#account-menu")) closeAccountMenu();
   }, true);
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
@@ -804,7 +893,9 @@ async function enrollmentsPage() {
   const activeStudentIds=new Set(enrollments.filter(item=>item.status==="Ativa").map(item=>item.student));
   const unlinkedStudents=students.filter(student=>!activeStudentIds.has(student.id));
   const visible=showUnlinked?[]:enrollments.filter(item=>!selectedStudent||item.student===selectedStudent).filter(item=>!yearFilter||item.yearName===yearFilter).filter(item=>!statusFilter||item.status===statusFilter);
-  const rows=visible.map(item=>`<tr><td>${esc(item.studentName)} · cód. ${item.student}</td><td>${esc(item.yearName)}</td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.documentStatus)}</td><td><span class="status status-${item.status.toLowerCase()}">${esc(item.status)}</span></td><td class="row-actions"><button type="button" class="link-button" data-edit-enrollment="${item.id}" data-class="${item.schoolClass}" data-origin="${esc(item.origin)}" data-status="${esc(item.status)}" data-documents="${esc(item.documentStatus)}">Editar</button>${item.status==="Ativa"?`<details><summary>Operações desta inscrição</summary>${[["class-transfer-form","Transferir turma"],["reenrollment-form","Inscrever em outro período"],["unit-transfer-form","Transferir unidade"],["invitation-form","Gerar convite"]].map(([operation,label])=>`<p><a href="#matriculas?student=${item.student}&enrollment=${item.id}&operation=${operation}">${label}</a></p>`).join("")}</details><button type="button" class="link-button danger" data-enrollment-status="${item.id}" data-status="Cancelada">Cancelar</button>`:""}${item.previous?`<button type="button" class="link-button danger" data-undo-reenrollment="${item.id}">Desfazer rematrícula</button>`:""}</td></tr>`).join("");
+  const enrollmentAttributes=item=>`data-enrollment="${item.id}" data-student="${item.student}" data-class="${item.schoolClass}" data-year="${esc(item.yearName)}" data-class-name="${esc(item.className)}" data-name="${esc(item.studentName)}" data-origin="${esc(item.origin)}" data-status="${esc(item.status)}" data-documents="${esc(item.documentStatus)}"`;
+  const enrollmentActions=item=>`<button type="button" class="icon-action" data-edit-enrollment="${item.id}" ${enrollmentAttributes(item)} aria-label="Alterar matrícula" title="Alterar matrícula">${icons.edit}</button><button type="button" class="icon-action" data-enrollment-actions="${item.id}" ${enrollmentAttributes(item)} ${item.status!=="Ativa"?"disabled":""} aria-label="Operações desta inscrição" title="Operações desta inscrição">${icons.actions}</button><button type="button" class="icon-action danger" data-enrollment-status="${item.id}" data-status="Cancelada" ${item.status!=="Ativa"?"disabled":""} aria-label="Cancelar matrícula" title="Cancelar matrícula">${icons.close}</button>${item.previous?`<button type="button" class="icon-action danger" data-undo-reenrollment="${item.id}" aria-label="Desfazer rematrícula" title="Desfazer rematrícula">${icons.undo}</button>`:""}`;
+  const rows=visible.map(item=>`<tr><td>${esc(item.studentName)} · cód. ${item.student}</td><td>${esc(item.yearName)}</td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.documentStatus)}</td><td><span class="status status-${item.status.toLowerCase()}">${esc(item.status)}</span></td><td class="row-actions enrollment-actions">${enrollmentActions(item)}</td></tr>`).join("");
   const unlinkedRows=unlinkedStudents.map(student=>`<tr><td><a href="#alunos?student=${student.id}">${esc(student.name)} · cód. ${student.id}</a></td><td>${esc(formatDate(student.birth))}</td><td>${esc(student.phone||"—")}</td><td>${esc(student.email||"—")}</td><td class="row-actions"><a href="#matriculas?student=${student.id}&new=1">Matricular</a></td></tr>`).join("");
   const linkOptions=`<option value="" ${linkFilter!=="sem"?"selected":""}>Todas</option><option value="sem" ${showUnlinked?"selected":""}>Sem matrícula ativa</option>`;
   const historyFilter=showUnlinked
@@ -813,7 +904,7 @@ async function enrollmentsPage() {
   const unlinkedSection=showUnlinked
     ? `<h2>Cadastros sem matrícula ativa</h2><p class="notice"><strong>${unlinkedStudents.length}</strong> cadastro(s) de aluno sem matrícula ativa vinculada. Matrículas canceladas ou transferidas não contam como vínculo ativo. Use “Matricular” para iniciar uma inscrição.</p>${table(["Participante","Nascimento","Contato","E-mail","Ações"],unlinkedRows)}`
     : "";
-  return pageTitle("Matrículas e histórico da unidade")+`<p>O histórico é preservado por ano. Para o próximo ano, faça uma nova matrícula ou marque a pré-matrícula na ficha do aluno.</p><form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form><div class="actions"><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv">Baixar relatório CSV</a><a class="button-secondary" href="#historico-unidade">Histórico da unidade</a></div>
+  return pageTitle("Matrículas e histórico da unidade", `<div class="actions page-heading-actions"><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv">Baixar relatório CSV</a><a class="button-secondary" href="#historico-unidade">Histórico da unidade</a></div>`)+`<p>O histórico é preservado por ano. Para o próximo ano, faça uma nova matrícula ou marque a pré-matrícula na ficha do aluno.</p><form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>
     <form class="panel" id="enrollment-form"><label>Aluno<select name="student" required>${personOptions(students,Number(params().get("student")))}</select></label><label>Turma<select name="schoolClass" required>${options(classes.filter(item=>item.available>0).map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(params().get("class")))}</select></label>${input("origin","Origem da matrícula", "text", true, 'value="Matrícula presencial"')}<button>Registrar matrícula</button></form>
     ${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}
     <section class="dashboard-block"><h2>Operações de matrícula</h2>
@@ -1109,7 +1200,8 @@ async function bind(route) {
   document.querySelectorAll("[data-uniform-status]").forEach(button=>button.onclick=async()=>{try{const condition=button.dataset.status==="Devolvido"?prompt("Condição na devolução:",""):"";if(condition===null)return;await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,conditionOnReturn:condition})});toast("Movimentação de uniforme registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-edit-document]").forEach(button=>button.onclick=async()=>{try{const displayName=prompt("Nome do documento:",button.dataset.name);if(!displayName)return;const status=prompt("Situação (Pendente, Entregue, Validado, Devolvido, Rejeitado ou Arquivado):",button.dataset.status);if(status===null)return;const student=Number($("#document-form")?.dataset.student);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${button.dataset.editDocument}`,{method:"PUT",body:JSON.stringify({documentType:button.dataset.type,displayName,status,returnedOn:status==="Devolvido"?new Date().toISOString().slice(0,10):null,})});toast("Documento alterado.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-replace-document]").forEach(button=>button.onclick=()=>{const picker=document.createElement("input");picker.type="file";picker.accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx";picker.onchange=async()=>{if(!picker.files[0])return;try{const student=Number($("#document-form")?.dataset.student);const multipart=new FormData();multipart.append("file",picker.files[0]);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${button.dataset.replaceDocument}/file`,{method:"PUT",body:multipart});toast("Arquivo substituído; versão anterior preservada.");await render();}catch(error){reportError(error);}};picker.click();});
-  document.querySelectorAll("[data-edit-enrollment]").forEach(button=>button.onclick=async()=>{try{const origin=prompt("Origem da matrícula:",button.dataset.origin);if(origin===null)return;const status=prompt("Situação:",button.dataset.status);if(status===null)return;const documentStatus=prompt("Situação documental:",button.dataset.documents);if(documentStatus===null)return;await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.editEnrollment}`,{method:"PUT",body:JSON.stringify({schoolClass:Number(button.dataset.class),origin,status,documentStatus})});toast("Matrícula alterada.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-edit-enrollment]").forEach(button=>button.onclick=()=>openEnrollmentCard(button));
+  document.querySelectorAll("[data-enrollment-actions]").forEach(button=>button.onclick=()=>openEnrollmentCard(button,true));
   document.querySelectorAll("[data-enrollment-status]").forEach(button=>button.onclick=async()=>{if(!confirm("Confirmar alteração da situação da matrícula?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.enrollmentStatus}/status`,{method:"PATCH",body:JSON.stringify({status:button.dataset.status})});toast("Situação alterada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-undo-reenrollment]").forEach(button=>button.onclick=async()=>{if(!confirm("Desfazer esta rematrícula preservando o histórico?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.undoReenrollment}/undo-reenrollment`,{method:"POST",body:"{}"});toast("Rematrícula desfeita.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-delete-phase]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir esta fase?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollment-settings/${$("#phase-form").dataset.year}/phases/${button.dataset.deletePhase}`,{method:"DELETE"});toast("Fase excluída.");await render();}catch(error){reportError(error);}});
@@ -1458,6 +1550,8 @@ function renderFooter() {
 
 async function render() {
   const version=++renderVersion;
+  closeEnrollmentCard();
+  $("#advanced-filter-slot")?.replaceChildren();
   const pending = pendingFormView || (lastFormView && Date.now() - lastFormView.at < 1200 ? lastFormView : null);
   if (pendingFormView) lastFormView = {...pendingFormView, at: Date.now()};
   pendingFormView = null;
@@ -1578,7 +1672,7 @@ function enhancePage(route) {
   app.oninput = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
   app.onchange = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
   /* Additional table filters use only already loaded records. */
-  for(const wrap of app.querySelectorAll(".table-wrap")) {
+  if(route!=="matriculas") for(const wrap of app.querySelectorAll(".table-wrap")) {
     const label=document.createElement("label");label.className="list-search";
     const caption=document.createElement("span");caption.className="sr-only";caption.textContent="Buscar nesta lista";label.append(caption);
     const search=document.createElement("input");search.type="search";search.placeholder="Buscar nesta lista";search.setAttribute("aria-label","Buscar nesta lista");label.append(search);wrap.before(label);
