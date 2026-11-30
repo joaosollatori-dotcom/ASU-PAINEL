@@ -6,6 +6,7 @@ import {
   academicYearInputSchema,
   classInputSchema,
   personInputSchema,
+  roleInputSchema,
   rolesInputSchema,
   responsibilityInputSchema,
   studentInputSchema,
@@ -35,6 +36,7 @@ import {
 } from '../services/academic';
 import {
   addRoles,
+  changeRole,
   createPerson,
   duplicateContacts,
   photo as personPhoto,
@@ -164,6 +166,11 @@ core.get('/api/v1/units/:unitId/people/:id/roles', requirePermission('people.rea
 core.put('/api/v1/units/:unitId/people/:id/roles', requirePermission('people.update'), async (c) => {
   const input = await parseBody(c, rolesInputSchema);
   return c.json(await addRoles(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input.roles));
+});
+
+core.put('/api/v1/units/:unitId/people/:id/role', requirePermission('people.update'), async (c) => {
+  const input = await parseBody(c, roleInputSchema);
+  return c.json(await changeRole(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input.role));
 });
 
 core.post('/api/v1/units/:unitId/people/:id/photo', requirePermission('people.update'), async (c) => {

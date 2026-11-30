@@ -100,6 +100,21 @@ test('cancelar navegação preserva cadastro sem autorização pré-marcada',asy
   await page.locator('[name="name"]').fill('Rascunho');page.once('dialog',dialog=>dialog.dismiss());await page.locator('#main-nav a[href="#pessoas"]').click();
   await page.waitForFunction(()=>location.hash==='#alunos?new=1');assert.equal(await page.locator('[name="name"]').inputValue(),'Rascunho');
 });
+test('participante troca o papel principal e passa para pessoas',async()=>{
+  await open('alunos?student=2');
+  await page.locator('[data-change-role="2"]').click();
+  const dialog=page.locator('dialog').filter({hasText:'Alterar papel'});
+  await dialog.waitFor();
+  assert.match(await dialog.innerText(),/papel atual: Aluno/);
+  assert.equal(await dialog.locator('option[value="Voluntário"]').count(),1);
+  await dialog.locator('[name="role"]').selectOption('Professor');
+  await dialog.getByRole('button',{name:'Salvar papel'}).click();
+  await page.waitForFunction(()=>location.hash.startsWith('#pessoas?category=Professor'));
+  const write=writes.find(item=>item.path.endsWith('/people/2/role'));
+  assert.ok(write);
+  assert.equal(JSON.parse(write.body).role,'Professor');
+  assert.deepEqual(errors,[]);
+});
 test('cancelar análise não escreve; editar matrícula omite campos não editados',async()=>{
   await open('matriculas');
   const actions=page.locator('#app .enrollment-actions');
@@ -117,7 +132,7 @@ test('cancelar análise não escreve; editar matrícula omite campos não editad
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('alterada'));
   const body=JSON.parse(writes.find(write=>write.path.endsWith('/enrollments/30')).body);assert.equal('notes' in body,false);assert.equal('financialStatus' in body,false);assert.equal(body.origin,'Origem nova');
 });
-test('ordena tabelas por texto, número e situação com clique alternado',async()=>{
+test('ordena tabelas por texto e número, mas não por situação ou ações',async()=>{
   await page.route('**/api/v1/units/1/enrollments',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
     {...enrollment,id:31,student:1,studentName:'Zélia',year:10,yearName:'2026',className:'Grupo B',status:'Transferida'},
     {...enrollment,id:32,student:2,studentName:'Ana',year:11,yearName:'2025',className:'Grupo A',status:'Ativa'},
@@ -134,10 +149,12 @@ test('ordena tabelas por texto, número e situação com clique alternado',async
   assert.deepEqual(await column(2),['2025','2026','2027']);
   await table.locator('[data-table-sort="1"]').click();
   assert.deepEqual(await column(2),['2027','2026','2025']);
-  await table.locator('[data-table-sort="5"]').click();
-  assert.deepEqual(await column(6),['Ativa','Cancelada','Transferida']);
-  await table.locator('[data-table-sort="5"]').click();
-  assert.deepEqual(await column(6),['Transferida','Cancelada','Ativa']);
+  assert.equal(await table.locator('[data-table-sort="5"]').count(),0);
+  assert.equal(await table.locator('[data-table-sort="6"]').count(),0);
+  await table.locator('[data-table-sort="2"]').click();
+  assert.deepEqual(await column(3),['Grupo A','Grupo B','Grupo C']);
+  await table.locator('[data-table-sort="2"]').click();
+  assert.deepEqual(await column(3),['Grupo C','Grupo B','Grupo A']);
   assert.equal(await table.locator('th[aria-sort="descending"]').count(),1);
 });
 test('matrículas filtram cadastros sem matrícula ativa',async()=>{

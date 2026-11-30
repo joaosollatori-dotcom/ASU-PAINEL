@@ -43,9 +43,10 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - `wrangler.jsonc` precisa do `id` real do Hyperdrive.
 - O bundle usa `nodejs_compat` por causa do `postgres.js`.
 - Static Assets usam `not_found_handling: "none"`; o `notFound` do Worker entrega `index.html` para rotas SPA e JSON 404 para `/api/*`.
-- A suíte atual tem 16 testes de serviço e 38 testes de navegador.
+- A suíte atual tem 16 testes de serviço e 39 testes de navegador.
 - Em Matrículas, o filtro `#enrollment-history-filter` é movido para o widget `#advanced-search`; o botão de aplicar fica em `#advanced-filter-actions` e precisa ser reanexado a cada `syncShell`. Limpe `#advanced-filter-slot` no início de `render()` para o `bind` encontrar o formulário novo.
 - As ações de linha de matrícula são dois botões de ícone (operações e cancelar); a edição fica dentro de `#enrollment-action-card`, junto das operações da inscrição. O formulário inline de nova matrícula foi removido: o botão da página ou `?new=1` abre o modal `#enrollment-create-card`.
 - Relatórios de matrículas usam `GET /enrollments/report.pdf` e o gerador leve em `src/lib/pdf.ts`; não há mais exportação CSV. Os atalhos de relatório e histórico no cabeçalho são apenas ícones.
-- Toda tabela gerada por `table()` tem cabeçalhos clicáveis; o primeiro clique ordena A-Z e o segundo Z-A, detectando números e datas automaticamente. A ordenação é feita no DOM e preserva os handlers das linhas.
+- Toda tabela gerada por `table()` tem cabeçalhos clicáveis; o primeiro clique ordena A-Z e o segundo Z-A, detectando números e datas automaticamente. As colunas Situação, Ação e Ações não são ordenáveis. A ordenação é feita no DOM e preserva os handlers das linhas.
+- O papel principal de uma pessoa pode ser alterado em Participantes (lista ou ficha) por `PUT /people/:id/role`; sair de Aluno remove o cadastro da lista de participantes sem apagar ficha, matrículas ou documentos. Os papéis disponíveis incluem Voluntário e Outro.
 - O popover da conta é movido para `document.body` ao abrir para não ser cortado pelo `overflow`/`backdrop-filter` da sidebar.

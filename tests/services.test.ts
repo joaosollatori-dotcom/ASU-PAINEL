@@ -21,7 +21,7 @@ import { insights } from '../src/services/intelligence';
 import { createUnit, dashboard } from '../src/services/network';
 import { contextFor, users, profiles, permissionCatalog, auditLog, invitations, profilePermissions, userPermissions, me, requestAccess, createInvitation as createAccessInvitation } from '../src/auth/access-service';
 import type { AppConfig } from '../src/env';
-import { createPerson, search as searchPeople, updatePerson } from '../src/services/people';
+import { addRoles, changeRole, createPerson, roles, search as searchPeople, updatePerson } from '../src/services/people';
 import { developmentContext } from '../src/auth/context';
 import { createRequiredDocument, expectations, requiredDocuments, saveExpectation } from '../src/services/student-operations';
 
@@ -250,11 +250,21 @@ test('administração de acessos e auditoria', async () => {
   assert.ok(Array.isArray(await auditLog(db, context, 10)));
 });
 
-test('pessoas: cadastro, busca e edição', async () => {
+test('pessoas: cadastro, busca, edição e troca de papel', async () => {
   const person = await createPerson(db, 1, { category: 'Funcionário', name: 'Zé Servidor', email: 'ze@asu.local' });
   assert.equal((await searchPeople(db, 1, 'Zé', '', '')).length, 1);
   const updated = await updatePerson(db, 1, person.id, { category: 'Funcionário', name: 'Zé Servidor', email: 'ze@asu.local', phone: '1133334444' });
   assert.equal(updated.phone, '1133334444');
+  assert.ok((await addRoles(db, 1, person.id, ['Voluntário'])).includes('Voluntário'));
+  const professor = await changeRole(db, 1, person.id, 'Professor');
+  assert.equal(professor.category, 'Professor');
+  assert.ok((await roles(db, 1, person.id)).includes('Professor'));
+  assert.equal((await searchPeople(db, 1, 'Zé', 'Professor', '')).length, 1);
+  const candidate = await createStudent(db, 1, { name: 'Rita Papel', birth: '2012-01-01', mother: { name: 'Mãe Rita', phone: '11911112222' } });
+  const changed = await changeRole(db, 1, candidate.student.id, 'Voluntário');
+  assert.equal(changed.category, 'Voluntário');
+  assert.equal((await searchStudents(db, 1, 'Rita')).length, 0);
+  assert.equal((await searchPeople(db, 1, 'Rita', 'Voluntário', '')).length, 1);
 });
 
 test('convite de acesso registra vínculo e auditoria', async () => {
