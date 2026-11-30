@@ -10,6 +10,7 @@ import br.com.asu.painel.access.AccessDtos.ChallengeView;
 import br.com.asu.painel.access.AccessDtos.InvitationInput;
 import br.com.asu.painel.access.AccessDtos.InvitationView;
 import br.com.asu.painel.access.AccessDtos.LoginInput;
+import br.com.asu.painel.access.AccessDtos.MagicLinkInput;
 import br.com.asu.painel.access.AccessDtos.MeView;
 import br.com.asu.painel.access.AccessDtos.MessageView;
 import br.com.asu.painel.access.AccessDtos.ProfileView;
@@ -279,6 +280,24 @@ public class AccessService {
         audit(context.userId(), context.personIdentityId(), context.unitId(), "LOGIN_SUCCESS", "auth",
                 maskEmail(email), null, null, request);
         return me(context, null, false);
+    }
+
+    public MeView magic(MagicLinkInput input, HttpServletRequest request, HttpServletResponse response) {
+        if (input == null || blank(input.accessToken())) throw new UnauthorizedException("Link de acesso inválido.");
+        SupabaseAuthClient.UserInfo user = auth.user(input.accessToken());
+        if (user == null || blank(user.id())) throw new UnauthorizedException("Link de acesso inválido.");
+        UUID userId;
+        try { userId = UUID.fromString(user.id()); }
+        catch (IllegalArgumentException error) { throw new UnauthorizedException("Link de acesso inválido."); }
+        AuthContext context = contextFor(userId, user.email());
+        if (context == null) throw new AccessDeniedException("Não há acesso configurado para este e-mail.");
+        requireActiveAccess(context);
+        long expires = input.expiresIn() == null ? 3600 : Math.max(60, input.expiresIn());
+        createSession(context, new SupabaseAuthClient.Session(input.accessToken(), input.refreshToken(),
+                expires, user.id(), user.email()), request, response);
+        audit(context.userId(), context.personIdentityId(), context.unitId(), "LOGIN_SUCCESS", "auth",
+                maskEmail(user.email()), null, null, request);
+        return me(context, null);
     }
 
     public MessageView resend(ResendInput input, HttpServletRequest request) {

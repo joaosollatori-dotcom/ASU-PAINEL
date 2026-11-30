@@ -27,6 +27,7 @@ beforeEach(async()=>{
     if(endpoint==='/api/v1/auth/me')result=requireLogin?null:demoAuth;
     else if(endpoint==='/api/v1/auth/login')result={challengeId:'test-challenge',email:body.email||'teste@asu.local',message:'Código enviado.'};
     else if(endpoint==='/api/v1/auth/verify')result={...demoAuth,selectedUnit:null};
+    else if(endpoint==='/api/v1/auth/magic'){writes.push({path:endpoint,body:req.postData()});result=demoAuth;}
     else if(endpoint==='/api/v1/auth/resend')result={message:'Novo código enviado.'};
     else if(endpoint==='/api/v1/auth/select-unit')result={...demoAuth,selectedUnit:Number(body.unit)||1};
     else if(endpoint==='/api/v1/auth/logout')result={message:'Sessão encerrada.'};
@@ -64,6 +65,14 @@ test('ficha mantém pessoa nos documentos e distingue homônimos',async()=>{
   const options=await page.locator('#student-document-filter option').allTextContents();assert.notEqual(options[1],options[2]);
   await page.locator('#student-document-filter select').selectOption('1');await page.waitForFunction(()=>document.querySelector('#document-form')?.dataset.student==='1');
   assert.match(await page.locator('#app h1').innerText(),/cód. 1/);
+});
+test('link mágico confirma a sessão e abre o painel',async()=>{
+  await page.goto(base+'/#access_token=test-access&refresh_token=test-refresh&expires_in=3600&type=magiclink');
+  await page.locator('#app[aria-busy]').waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>location.hash),'#inicio');
+  assert.match(await page.locator('#app h1').innerText(),/Visão geral/);
+  const write=writes.find(item=>item.path.endsWith('/auth/magic'));assert.ok(write);
+  assert.equal(JSON.parse(write.body).accessToken,'test-access');assert.deepEqual(errors,[]);
 });
 test('ficha do aluno registra pré-matrícula para o próximo ano',async()=>{
   await open('alunos?student=1');

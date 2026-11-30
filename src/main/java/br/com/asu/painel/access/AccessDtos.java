@@ -8,6 +8,7 @@ public final class AccessDtos {
 
     public record LoginInput(String email, String password) {}
     public record VerifyInput(String challengeId, String code) {}
+    public record MagicLinkInput(String accessToken, String refreshToken, Long expiresIn) {}
     public record ResendInput(String challengeId) {}
     public record UnitSelectionInput(int unit) {}
     public record AccessRequestInput(String fullName, String cpf, String email, String phone, String birthDate, int unit, String message) {}

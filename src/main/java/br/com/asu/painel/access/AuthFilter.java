@@ -44,6 +44,7 @@ public class AuthFilter extends OncePerRequestFilter {
         if (!path.startsWith("/api/")) return true;
         return path.equals("/api/v1/auth/login")
                 || path.equals("/api/v1/auth/verify")
+                || path.equals("/api/v1/auth/magic")
                 || path.equals("/api/v1/auth/resend")
                 || path.equals("/api/v1/auth/refresh")
                 || path.equals("/api/v1/auth/access-request")

@@ -31,7 +31,7 @@ Abra `http://localhost:8080`. A aplicação configura o `search_path` como `asu`
 
 ## Controle de acesso
 
-A autenticação usa o Supabase Auth (e-mail, senha e código de 6 dígitos). O backend valida a sessão e aplica perfis e permissões por unidade. Aplique a migração `supabase/migrations/20261129130000_access_control.sql` antes de ativar.
+A autenticação usa o Supabase Auth (e-mail, senha e confirmação por link mágico ou código de 6 dígitos). O backend valida a sessão e aplica perfis e permissões por unidade. Aplique a migração `supabase/migrations/20261129130000_access_control.sql` antes de ativar.
 
 Variáveis de ambiente do backend:
 
@@ -63,7 +63,7 @@ SELECT 'UUID_DO_USUARIO_AUTH', <ID_RETORNADO_ACIMA>, id, 1, true, 'ACTIVE'
 FROM access_profiles WHERE code = 'NETWORK_ADMIN';
 ```
 
-No Supabase, edite o template de e-mail **Magic Link** e inclua `{{ .Token }}` para que o e-mail mostre o código de 6 dígitos usado na tela de verificação.
+O template padrão **Magic Link** do Supabase já funciona: o usuário clica no link e entra. Se quiser oferecer também o código de 6 dígitos, edite o template **Magic Link** e inclua `{{ .Token }}`.
 
 Depois do login, o administrador pode convidar diretores, secretaria, educadores e responsáveis em **Acessos > Usuários**. O convite gera o vínculo e o e-mail de primeiro acesso. Se `SUPABASE_SERVICE_ROLE_KEY` não estiver configurada, o convite fica registrado e o código pode ser entregue manualmente; nesse caso, crie a conta em **Authentication > Users** com o mesmo e-mail.
 

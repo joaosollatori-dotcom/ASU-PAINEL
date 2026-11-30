@@ -3,6 +3,7 @@ package br.com.asu.painel.access;
 import br.com.asu.painel.access.AccessDtos.AccessRequestInput;
 import br.com.asu.painel.access.AccessDtos.ChallengeView;
 import br.com.asu.painel.access.AccessDtos.LoginInput;
+import br.com.asu.painel.access.AccessDtos.MagicLinkInput;
 import br.com.asu.painel.access.AccessDtos.MeView;
 import br.com.asu.painel.access.AccessDtos.MessageView;
 import br.com.asu.painel.access.AccessDtos.ResendInput;
@@ -31,6 +32,11 @@ public class AccessController {
     @PostMapping("/verify")
     MeView verify(@RequestBody VerifyInput input, HttpServletRequest request, HttpServletResponse response) {
         return service.verify(input, request, response);
+    }
+
+    @PostMapping("/magic")
+    MeView magic(@RequestBody MagicLinkInput input, HttpServletRequest request, HttpServletResponse response) {
+        return service.magic(input, request, response);
     }
 
     @PostMapping("/resend")

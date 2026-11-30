@@ -61,7 +61,7 @@ async function request(path, options = {}) {
   const headers = isFormData ? {...(options.headers || {})} : {"Content-Type":"application/json", ...(options.headers || {})};
   if (currentUnit) headers["X-ASU-Unit"] = String(currentUnit);
   const response = await fetch(apiBase + path, {...options, credentials:"include", headers});
-  const publicAuth=["/api/v1/auth/login","/api/v1/auth/verify","/api/v1/auth/resend","/api/v1/auth/access-request","/api/v1/auth/refresh"];
+  const publicAuth=["/api/v1/auth/login","/api/v1/auth/verify","/api/v1/auth/magic","/api/v1/auth/resend","/api/v1/auth/access-request","/api/v1/auth/refresh"];
   if (response.status === 401 && !options._retry && !publicAuth.includes(path)) {
     if (await refreshSession()) return request(path, {...options, _retry:true});
     auth = null;
@@ -564,13 +564,13 @@ function loginPage() {
 
 function verifyPage() {
   return `<div class="auth-card">
-    <span class="eyebrow">Verificação em duas etapas</span>
-    <h1>Digite o código</h1>
-    <p class="auth-lead">Enviamos um código de 6 dígitos para <strong>${esc(loginChallenge?.email || "seu e-mail")}</strong>.</p>
+    <span class="eyebrow">Confirmação de acesso</span>
+    <h1>Confirme seu e-mail</h1>
+    <p class="auth-lead">Enviamos um link de acesso para <strong>${esc(loginChallenge?.email || "seu e-mail")}</strong>. Clique no link para entrar. Se o e-mail também mostrar um código de 6 dígitos, você pode digitá-lo abaixo.</p>
     <form id="verify-form" class="panel">
-      <label>Código *<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
-      <button>Entrar</button>
-      <button type="button" class="button-secondary" id="resend-code">Reenviar código</button>
+      <label>Código de 6 dígitos<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label>
+      <button>Entrar com código</button>
+      <button type="button" class="button-secondary" id="resend-code">Reenviar link</button>
     </form>
     <p class="auth-links"><a href="#entrar">Voltar ao login</a></p>
   </div>`;
@@ -960,9 +960,30 @@ window.addEventListener("hashchange",()=>{
 window.addEventListener("beforeunload",event=>{if(dirtyForms.size){event.preventDefault();event.returnValue="";}});
 const updateClock=()=>{const clock=$("#system-clock");if(clock)clock.textContent=new Date().toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});};
 updateClock();setInterval(updateClock,30000);
+async function consumeMagicLink() {
+  const raw=location.hash.slice(1);
+  if(!raw) return false;
+  const values=new URLSearchParams(raw);
+  const accessToken=values.get("access_token");
+  if(!accessToken) {
+    if(values.get("error")) {
+      toast(values.get("error_description")||"Link de acesso inválido.");
+      history.replaceState(null,"","#entrar");activeHash="#entrar";
+    }
+    return false;
+  }
+  const refreshToken=values.get("refresh_token");
+  const expiresIn=Number(values.get("expires_in")||3600);
+  history.replaceState(null,"","#inicio");activeHash="#inicio";
+  try {
+    auth=await request("/api/v1/auth/magic",{method:"POST",body:JSON.stringify({accessToken,refreshToken,expiresIn})});
+    toast("Acesso confirmado.");
+    return true;
+  } catch(error) { reportError(error); return false; }
+}
 async function bootstrap() {
   try {
-    auth=await request("/api/v1/auth/me");
+    if(!(await consumeMagicLink())) auth=await request("/api/v1/auth/me");
     if(auth?.selectedUnit) currentUnit=Number(auth.selectedUnit)||currentUnit;
   } catch(error) { auth=null; }
   authLoading=false;
