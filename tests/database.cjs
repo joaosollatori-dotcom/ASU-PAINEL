@@ -41,17 +41,22 @@ test('migrações preservam registros; notas parciais não aprovam; quantidades 
  const profiles=await db.query("SELECT code FROM access_profiles WHERE active");
  for(const code of ['NETWORK_ADMIN','UNIT_DIRECTOR','SECRETARY','PEDAGOGICAL'])assert.ok(profiles.rows.some(row=>row.code===code),`perfil ${code}`);
  const permissions=await db.query("SELECT code FROM permissions");
- for(const code of ['users.manage','users.approve','network.manage','enrollment.create'])assert.ok(permissions.rows.some(row=>row.code===code),`permissão ${code}`);
+ for(const code of ['users.manage','users.approve','network.manage','enrollment.create','academic.read'])assert.ok(permissions.rows.some(row=>row.code===code),`permissão ${code}`);
  assert.ok((await db.query("SELECT count(*)::int n FROM profile_management")).rows[0].n>0);
  const columns=await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema='asu' AND table_name='user_access'");
  for(const column of ['app_user','status','valid_from','valid_until'])assert.ok(columns.rows.some(row=>row.column_name===column),`coluna ${column}`);
  assert.equal((await db.query("SELECT count(*)::int n FROM access_invitations")).rows[0].n,0);
  const applicationColumns=await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema='asu' AND table_name='enrollment_applications'");
  assert.ok(applicationColumns.rows.some(row=>row.column_name==='student'));
- await db.exec("INSERT INTO enrollment_applications(id,unit,year,student,kind,student_name,birth_date,guardian_name,guardian_phone) VALUES(2,1,1,1,'Rematrícula','Participante','2010-01-01','Responsável','000')");
- let duplicatePreEnrollment=false;
- try { await db.exec("INSERT INTO enrollment_applications(id,unit,year,student,kind,student_name,birth_date,guardian_name,guardian_phone) VALUES(3,1,1,1,'Rematrícula','Participante','2010-01-01','Responsável','000')"); }
- catch { duplicatePreEnrollment=true; }
- assert.equal(duplicatePreEnrollment,true);
+ // Pré-matrícula do aluno existente: uma por ano, liberada após cancelamento.
+ await db.exec("INSERT INTO people(id,unit,name,category,birth) VALUES(2,1,'Participante Pré','Aluno','2011-01-01');");
+ await db.query("INSERT INTO enrollment_applications(id,unit,year,kind,student,student_name,birth_date,guardian_name,guardian_phone) VALUES(2,1,1,'Rematrícula',2,'Participante Pré','2011-01-01','Responsável','000')");
+ await assert.rejects(db.query("INSERT INTO enrollment_applications(id,unit,year,kind,student,student_name,birth_date,guardian_name,guardian_phone) VALUES(3,1,1,'Rematrícula',2,'Participante Pré','2011-01-01','Responsável','000')"));
+ await db.query("UPDATE enrollment_applications SET status='Cancelada' WHERE student=2");
+ await db.query("INSERT INTO enrollment_applications(id,unit,year,kind,student,student_name,birth_date,guardian_name,guardian_phone) VALUES(3,1,1,'Rematrícula',2,'Participante Pré','2011-01-01','Responsável','000')");
+ assert.equal((await db.query('SELECT count(*)::int total FROM enrollment_applications WHERE student=2')).rows[0].total,2);
+ // Histórico encerrado continua gravado sem ocupar vaga ativa.
+ await db.exec("INSERT INTO enrollments(id,unit,student,class,year,origin,status) VALUES(2,1,2,1,1,'Histórico da unidade','Concluída');");
+ assert.equal((await db.query("SELECT count(*)::int total FROM enrollments WHERE student=2 AND status='Concluída'")).rows[0].total,1);
  } finally {await db.close();}
 });

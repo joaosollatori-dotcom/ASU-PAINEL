@@ -51,13 +51,6 @@ public class EnrollmentOperationsController {
         service.deletePhase(unitId, yearId, id);
     }
 
-    @PostMapping("/api/v1/units/{unitId}/students/{studentId}/pre-enrollment")
-    @ResponseStatus(HttpStatus.CREATED)
-    EnrollmentOperationsService.Application createPreEnrollment(@PathVariable int unitId, @PathVariable int studentId,
-            @Valid @RequestBody EnrollmentOperationsService.PreEnrollmentInput input) {
-        return service.createPreEnrollment(unitId, studentId, input);
-    }
-
     @GetMapping("/api/v1/units/{unitId}/enrollment-applications")
     List<EnrollmentOperationsService.Application> applications(@PathVariable int unitId,
             @RequestParam(defaultValue = "") String status) { return service.applications(unitId, status); }
@@ -76,6 +69,12 @@ public class EnrollmentOperationsController {
     EnrollmentService.Enrollment convertApplication(@PathVariable int unitId, @PathVariable long id,
             @Valid @RequestBody EnrollmentOperationsService.ConvertApplicationInput input) {
         return service.convertApplication(unitId, id, input);
+    }
+
+    @PostMapping("/api/v1/units/{unitId}/students/{studentId}/pre-enrollment")
+    @ResponseStatus(HttpStatus.CREATED)
+    EnrollmentOperationsService.Application preEnroll(@PathVariable int unitId, @PathVariable int studentId) {
+        return service.preEnroll(unitId, studentId);
     }
 
     @GetMapping("/api/v1/units/{unitId}/enrollment-applications/{id}/documents")

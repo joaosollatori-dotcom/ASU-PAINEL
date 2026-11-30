@@ -48,11 +48,15 @@ public class EnrollmentController {
             @PathVariable int id, @Valid @RequestBody EnrollmentService.TransferInput input) { return service.transferUnit(unitId, id, input); }
     @GetMapping("/{id}/events") List<EnrollmentService.Event> events(@PathVariable int unitId,
             @PathVariable int id) { return service.events(unitId, id); }
+    @PostMapping("/close-year") EnrollmentService.CloseYearResult closeYear(@PathVariable int unitId,
+            @Valid @RequestBody EnrollmentService.CloseYearInput input) { return service.closeYear(unitId, input); }
+    @PostMapping("/history") EnrollmentService.HistoryBulkResult recordHistory(@PathVariable int unitId,
+            @Valid @RequestBody EnrollmentService.HistoryBulkInput input) { return service.recordHistory(unitId, input); }
     @GetMapping(value = "/report.csv", produces = "text/csv") ResponseEntity<byte[]> report(@PathVariable int unitId,
-            @RequestParam(defaultValue = "") String status) {
+            @RequestParam(defaultValue = "") String status, @RequestParam(required = false) Integer year) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType("text/csv;charset=UTF-8"));
         headers.setContentDisposition(ContentDisposition.attachment().filename("matriculas.csv").build());
-        return ResponseEntity.ok().headers(headers).body(service.reportCsv(unitId, status));
+        return ResponseEntity.ok().headers(headers).body(service.reportCsv(unitId, status, year));
     }
 }

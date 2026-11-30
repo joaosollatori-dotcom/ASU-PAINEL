@@ -1,4 +1,4 @@
-SET LOCAL search_path TO asu, public;
+SET search_path TO asu, public;
 
 -- Secretaria e leitura precisam consultar anos/turmas para matrícula e pré-matrícula.
 INSERT INTO profile_permissions(profile, permission)

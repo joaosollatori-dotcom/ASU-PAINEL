@@ -71,9 +71,9 @@ Sem `AUTH_ENABLED=true`, o painel usa um contexto de desenvolvimento e não deve
 
 ## Pré-matrícula e histórico
 
-Na ficha do aluno, a seção **Pré-matrícula para o próximo ano** cria uma inscrição de rematrícula vinculada ao cadastro existente. A inscrição aparece em **Inscrições > Pré-matrículas** e pode ser deferida e convertida em matrícula. O histórico de matrículas fica preservado por ano na ficha e em **Matrículas e histórico da unidade**.
+Na ficha do aluno, o botão **Pré-matrícula [ano]** cria uma inscrição de rematrícula vinculada ao cadastro existente para o ano seguinte. A inscrição aparece em **Inscrições > Pré-matrículas** e pode ser deferida e convertida em matrícula. O histórico de matrículas fica preservado por ano na ficha e em **Inscrições > Histórico da unidade**, onde também é possível encerrar o ano letivo e lançar participantes que já frequentaram o ano.
 
-A migração `20261129140000_student_pre_enrollment.sql` adiciona o vínculo da inscrição com o aluno existente e impede pré-matrículas duplicadas para o mesmo ano. Aplique também `20261129150000_secretary_academic_read.sql` para a secretaria e o perfil de leitura consultarem anos e turmas.
+A migração `20261129120000_pre_enrollment_and_history.sql` adiciona o vínculo da inscrição com o aluno existente e impede pré-matrículas duplicadas para o mesmo ano. A `20261129140000_student_pre_enrollment.sql` é idempotente e mantém compatibilidade com bancos que já tinham o vínculo. O `20261129130000_access_control.sql` já concede `academic.read` à secretaria e à leitura; o `20261129150000_secretary_academic_read.sql` mantém a compatibilidade.
 
 ## Docker
 

@@ -314,6 +314,7 @@ td form.panel { display: inline-block; margin: 0; padding: 0; border: 0; box-sha
 .success { border-color: #a7f3d0; background: var(--emerald-50); color: #065f46; }
 .status { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 999px; background: var(--blue-50); color: var(--blue-700); font-size: .7rem; font-weight: 800; }
 .status-ativa { background: var(--emerald-50); color: #047857; }
+.status-concluída { background: var(--slate-100); color: var(--slate-700); }
 .status-cancelada, .status-transferida, .status-evadida { background: var(--rose-50); color: #be123c; }
 .filter-panel { grid-template-columns: repeat(3, minmax(190px, 1fr)) auto; }
 .filter-panel input[type="search"] { min-width: 260px; }

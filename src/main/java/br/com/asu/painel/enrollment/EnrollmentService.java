@@ -33,6 +33,11 @@ public class EnrollmentService {
             @NotBlank String documentStatus) {}
     public record TransferInput(@NotNull Integer destinationUnit, @NotNull Integer destinationClass) {}
     public record ReenrollmentInput(@NotNull Integer destinationClass) {}
+    public record CloseYearInput(@NotNull Integer year) {}
+    public record CloseYearResult(int closed) {}
+    public record HistoryBulkInput(@NotNull Integer year, @NotNull Integer schoolClass,
+            @NotNull List<Integer> students) {}
+    public record HistoryBulkResult(int created, int skipped) {}
     public record Event(long id, String eventType, String description, String details, OffsetDateTime occurredAt) {}
 
     public List<Enrollment> list(int unit, String status) {
@@ -58,6 +63,49 @@ public class EnrollmentService {
 
     public List<Enrollment> reenrollments(int unit) {
         return list(unit, "").stream().filter(item -> item.previous() != null).toList();
+    }
+
+    @Transactional
+    public CloseYearResult closeYear(int unit, CloseYearInput input) {
+        AcademicService.AcademicYear year = academic.year(unit, input.year());
+        List<Enrollment> active = list(unit, "Ativa").stream()
+                .filter(item -> item.year() == year.id()).toList();
+        for (Enrollment item : active) {
+            jdbc.sql("UPDATE enrollments SET status='Concluída',updated_at=now() WHERE id=:id AND unit=:unit")
+                    .param("id", item.id()).param("unit", unit).update();
+            event(unit, item.id(), item.student(), "ANO_ENCERRADO",
+                    "Matrícula concluída no encerramento do ano letivo " + year.name() + ".");
+        }
+        return new CloseYearResult(active.size());
+    }
+
+    @Transactional
+    public HistoryBulkResult recordHistory(int unit, HistoryBulkInput input) {
+        AcademicService.SchoolClass target = academic.schoolClass(unit, input.schoolClass());
+        if (target.year() != input.year())
+            throw new BusinessException("A turma deve pertencer ao ano selecionado.");
+        if (input.students().isEmpty())
+            throw new BusinessException("Selecione ao menos um participante.");
+        int created = 0, skipped = 0;
+        for (Integer student : input.students()) {
+            assertStudent(unit, student);
+            boolean exists = jdbc.sql("""
+                    SELECT EXISTS(SELECT 1 FROM enrollments
+                    WHERE unit=:unit AND student=:student AND year=:year)
+                    """).param("unit", unit).param("student", student).param("year", input.year())
+                    .query(Boolean.class).single();
+            if (exists) { skipped++; continue; }
+            int id = jdbc.sql("""
+                    INSERT INTO enrollments(unit,student,class,year,origin,status,enrolled_on)
+                    VALUES (:unit,:student,:class,:year,'Histórico da unidade','Concluída',current_date)
+                    RETURNING id
+                    """).param("unit", unit).param("student", student).param("class", target.id())
+                    .param("year", input.year()).query(Integer.class).single();
+            event(unit, id, student, "MATRÍCULA_HISTÓRICA",
+                    "Registro histórico do ano " + target.yearName() + ".");
+            created++;
+        }
+        return new HistoryBulkResult(created, skipped);
     }
 
     @Transactional
@@ -183,8 +231,13 @@ public class EnrollmentService {
     }
 
     public byte[] reportCsv(int unit, String status) {
+        return reportCsv(unit, status, null);
+    }
+
+    public byte[] reportCsv(int unit, String status, Integer year) {
         StringBuilder csv = new StringBuilder("ID;Aluno;Ano;Turma;Origem;Situação;Documentos;Data\n");
         for (Enrollment item : list(unit, status)) {
+            if (year != null && item.year() != year) continue;
             csv.append(item.id()).append(';').append(csv(item.studentName())).append(';')
                     .append(csv(item.yearName())).append(';').append(csv(item.className())).append(';')
                     .append(csv(item.origin())).append(';').append(csv(item.status())).append(';')
