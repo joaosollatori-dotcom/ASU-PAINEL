@@ -90,6 +90,22 @@ test('cancelar análise não escreve; editar matrícula omite campos não editad
   await page.locator('[data-edit-enrollment]').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('alterada'));
   const body=JSON.parse(writes.find(write=>write.path.endsWith('/enrollments/30')).body);assert.equal('notes' in body,false);assert.equal('financialStatus' in body,false);assert.equal(count,3);
 });
+test('matrículas filtram cadastros sem matrícula vinculada',async()=>{
+  await open('matriculas');
+  await page.locator('#enrollment-history-filter [name="link"]').selectOption('sem');
+  await page.locator('#enrollment-history-filter button').click();
+  await page.waitForFunction(()=>location.hash.includes('link=sem'));
+  await page.locator('#app h2').filter({hasText:'Cadastros sem matrícula'}).waitFor();
+  const unlinked=await page.locator('#app .table-wrap').innerText();
+  assert.match(unlinked,/cód\. 1/);
+  assert.doesNotMatch(unlinked,/cód\. 2/);
+  assert.equal(await page.locator('#app a[href="#matriculas?student=1&new=1"]').count(),1);
+  await page.locator('#enrollment-history-filter [name="link"]').selectOption('');
+  await page.locator('#enrollment-history-filter button').click();
+  await page.waitForFunction(()=>location.hash==='#matriculas');
+  assert.match(await page.locator('#app .table-wrap').innerText(),/cód\. 2/);
+  assert.deepEqual(errors,[]);
+});
 test('cancelar edição de documento não grava',async()=>{await open('documentos-aluno?student=2');page.once('dialog',dialog=>dialog.dismiss());await page.locator('[data-edit-document]').click();assert.equal(writes.length,0);});
 test('diário limita etapas; biblioteca vazia bloqueia empréstimo',async()=>{
   await open('diario?class=20');assert.equal(await page.locator('[name="period"] option').count(),4);assert.match(await page.locator('#app').innerText(),/não possui inscrições ativas/);
