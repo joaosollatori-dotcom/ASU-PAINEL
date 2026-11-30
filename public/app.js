@@ -134,7 +134,7 @@ function connectionState(text, ok) {
 const navGroups = {
   "Projeto": [["inicio","Visão geral"],["unidades","Unidades"]],
   "Atendimento": [["alunos","Participantes"],["pessoas","Pessoas e responsáveis"]],
-  "Inscrições": [["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["historico-unidade","Histórico da unidade"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
+  "Inscrições": [["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["historico-unidade","Histórico"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
   "Atividades": [["anos","Anos letivos"],["turmas","Turmas e vagas"],["disciplinas","Matérias e educadores"],["aulas","Planejamento de aulas"],["eventos","Eventos"],["galeria","Galeria"],["encontros","Encontros e presença"],["diario","Diário por etapas"],["resultados","Resultados"]],
   "Biblioteca": [["acervo","Obras"],["exemplares","Exemplares"],["emprestimos","Empréstimos"]],
   "Estoque e distribuição": [["materiais","Materiais"],["almoxarifado","Movimentos e entregas"]],
@@ -145,7 +145,7 @@ const navGroups = {
 const routeTitles = {
   inicio:"Visão geral", unidades:"Unidades",
   alunos:"Participantes", pessoas:"Pessoas e responsáveis",
-  prematriculas:"Pré-matrículas online", matriculas:"Matrículas", "historico-unidade":"Histórico da unidade",
+  prematriculas:"Pré-matrículas online", matriculas:"Matrículas", "historico-unidade":"Histórico",
   "documentos-aluno":"Documentos", uniformes:"Uniformes", "config-matriculas":"Configuração de matrículas", rematricula:"Rematrícula online",
   anos:"Anos letivos", turmas:"Turmas e vagas", disciplinas:"Matérias e educadores", aulas:"Planejamento de aulas",
   eventos:"Eventos", galeria:"Galeria", encontros:"Encontros e presença", diario:"Diário de classe", resultados:"Resultados",
@@ -447,19 +447,19 @@ function openEnrollmentCard(button, focusOperations=false) {
 function openEnrollmentCreateCard(studentId, classId) {
   closeEnrollmentCard();
   const ctx=window.enrollmentContext||{};
-  const anchor=$(".quick-action");
-  const card=document.createElement("div");
-  card.id="enrollment-create-card";
-  card.className="enrollment-action-card";
-  card.setAttribute("role","dialog");
-  card.setAttribute("aria-label","Nova matrícula");
+  const dialog=document.createElement("dialog");
+  dialog.id="enrollment-create-card";
+  dialog.className="enrollment-modal";
+  dialog.setAttribute("aria-label","Nova matrícula");
   const available=(ctx.classes||[]).filter(item=>item.available>0);
-  card.innerHTML=`<div class="enrollment-action-head"><div><strong>Nova matrícula</strong><small>Vincule um participante a uma turma</small></div><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="enrollment-action-form" id="enrollment-create-form"><label>Aluno<select name="student" required>${personOptions(ctx.students||[],Number(studentId))}</select></label><label>Turma<select name="schoolClass" required>${options(available.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(classId))}</select></label><label>Origem<input name="origin" value="Matrícula presencial" required></label><button type="submit" class="icon-action" data-save-enrollment aria-label="Registrar matrícula" title="Registrar matrícula">${icons.check}</button></form>`;
-  document.body.append(card);
-  placeFloatingCard(card,anchor);
-  wireEnrollmentCard(card,anchor||card);
-  card.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));await request(`/api/v1/units/${currentUnit}/enrollments`,{method:"POST",body:JSON.stringify({student:Number(raw.student),schoolClass:Number(raw.schoolClass),origin:raw.origin})});closeEnrollmentCard();toast("Matrícula registrada.");await render();}catch(error){reportError(error);}};
-  card.querySelector("select")?.focus({preventScroll:true});
+  dialog.innerHTML=`<div class="enrollment-action-head"><div><strong>Nova matrícula</strong><small>Vincule um participante a uma turma</small></div><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="enrollment-action-form" id="enrollment-create-form"><label>Aluno<select name="student" required>${personOptions(ctx.students||[],Number(studentId))}</select></label><label>Turma<select name="schoolClass" required>${options(available.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(classId))}</select></label><label>Origem<input name="origin" value="Matrícula presencial" required></label><div class="enrollment-modal-actions"><button type="button" class="button-secondary" data-close-enrollment>Cancelar</button><button type="submit">Registrar matrícula</button></div></form>`;
+  document.body.append(dialog);
+  dialog.querySelectorAll("[data-close-enrollment]").forEach(button=>button.onclick=()=>dialog.close());
+  dialog.onclick=event=>{if(event.target===dialog)dialog.close();};
+  dialog.onclose=()=>dialog.remove();
+  dialog.showModal();
+  dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));await request(`/api/v1/units/${currentUnit}/enrollments`,{method:"POST",body:JSON.stringify({student:Number(raw.student),schoolClass:Number(raw.schoolClass),origin:raw.origin})});dialog.close();toast("Matrícula registrada.");await render();}catch(error){reportError(error);}};
+  dialog.querySelector("select")?.focus({preventScroll:true});
   const [routeName,query=""]=location.hash.slice(1).split("?");
   if(query){const search=new URLSearchParams(query);if(search.has("new")){search.delete("new");const next=search.toString();history.replaceState(null,"",`#${routeName}${next?`?${next}`:""}`);}}
 }
@@ -856,7 +856,7 @@ async function unitHistoryPage() {
     request(`/api/v1/units/${currentUnit}/students`)]);
   const defaultYear=years.find(year=>enrollments.some(item=>item.year===year.id))||years[0];
   const yearId=Number(params().get("year")||defaultYear?.id||0);
-  if(!yearId)return pageTitle("Histórico da unidade")+'<p class="notice">Cadastre um ano letivo primeiro.</p>';
+  if(!yearId)return pageTitle("Histórico")+'<p class="notice">Cadastre um ano letivo primeiro.</p>';
   const selectedYear=years.find(item=>item.id===yearId);
   const yearEnrollments=enrollments.filter(item=>item.year===yearId);
   const active=yearEnrollments.filter(item=>item.status==="Ativa");
@@ -870,7 +870,7 @@ async function unitHistoryPage() {
   const bulk=yearClasses.length
     ? `<form class="panel" id="history-bulk-form" data-year="${yearId}"><label>Turma do ano *<select name="schoolClass" required>${options(yearClasses.map(item=>({...item,name:`${item.name} — ${item.course}`})))}</select></label><label>Participantes sem matrícula neste ano *<select name="students" multiple size="8" required>${availableStudents.map(item=>`<option value="${item.id}">${esc(personLabel(item))}</option>`).join("")}</select></label><button>Registrar no histórico</button></form>`
     : `<p class="notice">Não há turma cadastrada em ${esc(selectedYear?.name||"")}. <a href="#turmas?new=1">Cadastre uma turma</a> para lançar participantes no histórico.</p>`;
-  return pageTitle("Histórico da unidade")+`<p>O histórico guarda as matrículas por ano. Ao encerrar o ano, as matrículas ativas passam para <strong>Concluída</strong> e o participante precisa de nova matrícula no ano seguinte.</p>
+  return pageTitle("Histórico")+`<p>O histórico guarda as matrículas por ano. Ao encerrar o ano, as matrículas ativas passam para <strong>Concluída</strong> e o participante precisa de nova matrícula no ano seguinte.</p>
     <form class="panel filter-panel" id="history-year-filter"><label>Ano letivo<select name="year">${options(years,yearId)}</select></label><button>Abrir</button></form>
     <section class="overview">${cards}</section>
     <div class="actions">${previewMode?"":`<a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv?year=${yearId}">Baixar CSV do ano</a>`}<button type="button" class="link-button danger" data-close-year="${yearId}" ${active.length?"":"disabled"}>Encerrar ano letivo (${active.length} ativas)</button></div>
@@ -983,7 +983,7 @@ async function enrollmentsPage() {
   const unlinkedSection=showUnlinked
     ? `<h2>Cadastros sem matrícula ativa</h2><p class="notice"><strong>${unlinkedStudents.length}</strong> cadastro(s) de aluno sem matrícula ativa vinculada. Matrículas canceladas ou transferidas não contam como vínculo ativo. Use “Matricular” para iniciar uma inscrição.</p>${table(["Participante","Nascimento","Contato","E-mail","Ações"],unlinkedRows)}`
     : "";
-  return pageTitle("Matrículas e histórico da unidade", `<div class="actions page-heading-actions"><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv">Baixar relatório CSV</a><a class="button-secondary" href="#historico-unidade">Histórico da unidade</a></div>`)+`<p>O histórico é preservado por ano. Para o próximo ano, faça uma nova matrícula ou marque a pré-matrícula na ficha do aluno.</p><form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
+  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions"><button type="button" class="button-secondary" data-new-enrollment>Nova matrícula</button><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv">Baixar relatório CSV</a><a class="button-secondary" href="#historico-unidade">Histórico</a></div>`)+`<p>O histórico é preservado por ano. Para o próximo ano, faça uma nova matrícula ou marque a pré-matrícula na ficha do aluno.</p><form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
 }
 
 async function meetingsPage() {
@@ -1271,6 +1271,7 @@ async function bind(route) {
   document.querySelectorAll("[data-uniform-status]").forEach(button=>button.onclick=async()=>{try{const condition=button.dataset.status==="Devolvido"?prompt("Condição na devolução:",""):"";if(condition===null)return;await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,conditionOnReturn:condition})});toast("Movimentação de uniforme registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-edit-document]").forEach(button=>button.onclick=async()=>{try{const displayName=prompt("Nome do documento:",button.dataset.name);if(!displayName)return;const status=prompt("Situação (Pendente, Entregue, Validado, Devolvido, Rejeitado ou Arquivado):",button.dataset.status);if(status===null)return;const student=Number($("#document-form")?.dataset.student);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${button.dataset.editDocument}`,{method:"PUT",body:JSON.stringify({documentType:button.dataset.type,displayName,status,returnedOn:status==="Devolvido"?new Date().toISOString().slice(0,10):null,})});toast("Documento alterado.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-replace-document]").forEach(button=>button.onclick=()=>{const picker=document.createElement("input");picker.type="file";picker.accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx";picker.onchange=async()=>{if(!picker.files[0])return;try{const student=Number($("#document-form")?.dataset.student);const multipart=new FormData();multipart.append("file",picker.files[0]);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${button.dataset.replaceDocument}/file`,{method:"PUT",body:multipart});toast("Arquivo substituído; versão anterior preservada.");await render();}catch(error){reportError(error);}};picker.click();});
+  document.querySelectorAll("[data-new-enrollment]").forEach(button=>button.onclick=()=>openEnrollmentCreateCard());
   document.querySelectorAll("[data-edit-enrollment]").forEach(button=>button.onclick=()=>openEnrollmentCard(button));
   document.querySelectorAll("[data-enrollment-actions]").forEach(button=>button.onclick=()=>openEnrollmentCard(button,true));
   document.querySelectorAll("[data-enrollment-status]").forEach(button=>button.onclick=async()=>{if(!confirm("Confirmar alteração da situação da matrícula?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.enrollmentStatus}/status`,{method:"PATCH",body:JSON.stringify({status:button.dataset.status})});toast("Situação alterada.");await render();}catch(error){reportError(error);}});

@@ -45,5 +45,5 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - Static Assets usam `not_found_handling: "none"`; o `notFound` do Worker entrega `index.html` para rotas SPA e JSON 404 para `/api/*`.
 - A suíte atual tem 16 testes de serviço e 37 testes de navegador.
 - Em Matrículas, o filtro `#enrollment-history-filter` é movido para o widget `#advanced-search`; o botão de aplicar fica em `#advanced-filter-actions` e precisa ser reanexado a cada `syncShell`. Limpe `#advanced-filter-slot` no início de `render()` para o `bind` encontrar o formulário novo.
-- As ações de linha de matrícula são botões de ícone; `#enrollment-action-card` concentra edição e as operações da inscrição. O formulário inline de nova matrícula foi removido: `?new=1` abre `#enrollment-create-card`.
+- As ações de linha de matrícula são botões de ícone; `#enrollment-action-card` concentra edição e as operações da inscrição. O formulário inline de nova matrícula foi removido: o botão da página ou `?new=1` abre o modal `#enrollment-create-card`.
 - O popover da conta é movido para `document.body` ao abrir para não ser cortado pelo `overflow`/`backdrop-filter` da sidebar.

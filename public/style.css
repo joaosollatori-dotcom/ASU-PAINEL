@@ -310,6 +310,12 @@ td form.panel { display: inline-block; margin: 0; padding: 0; border: 0; backgro
 .enrollment-action-operations > strong { display: block; margin-bottom: 7px; color: var(--text-secondary); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .enrollment-action-operations .row-actions { flex-wrap: nowrap; gap: 5px; }
 .enrollment-action-operations .muted { margin: 0; font-size: 12px; }
+.enrollment-modal { width: min(440px, calc(100vw - 32px)); max-width: 440px; max-height: calc(100dvh - 32px); margin: auto; padding: 16px; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overflow: auto; }
+.enrollment-modal::backdrop { background: rgba(0, 0, 0, .45); backdrop-filter: blur(2px); }
+.enrollment-modal .enrollment-action-head { margin-bottom: 12px; }
+.enrollment-modal .enrollment-action-form { margin: 0; }
+.enrollment-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.enrollment-modal-actions > button { min-height: 40px; }
 .row-actions > a, .row-actions > button { margin: 0; }
 .row-actions > details { display: inline-block; margin: 0; border: 0; background: transparent; }
 .row-actions > details > summary { min-height: 32px; padding: 2px 0; border: 0; font-size: 13px; }

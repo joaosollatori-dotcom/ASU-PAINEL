@@ -206,12 +206,15 @@ test('gerar convite não registra envio por email ou WhatsApp',async()=>{
  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Link gerado'));
  assert.equal(writes.filter(write=>write.path.endsWith('/sent')).length,0);assert.equal(writes.filter(write=>write.path.endsWith('/reenrollment-invitations')).length,1);
 });
-test('matrículas remove formulários inline e abre nova inscrição em card',async()=>{
+test('matrículas remove formulários inline e abre nova inscrição em modal',async()=>{
  await open('matriculas');
  assert.equal(await page.locator('#enrollment-form').count(),0);
  assert.equal(await page.locator('#app').getByText('Operações de matrícula').count(),0);
- await go('matriculas?new=1');
+ const heading=page.locator('.page-heading-actions');
+ assert.equal(await heading.getByRole('button',{name:'Nova matrícula'}).count(),1);
+ await heading.getByRole('button',{name:'Nova matrícula'}).click();
  const card=page.locator('#enrollment-create-card');await card.waitFor();
+ assert.equal(await card.evaluate(element=>element.tagName),'DIALOG');
  await card.locator('[name="student"]').selectOption('1');
  await card.locator('[name="schoolClass"]').selectOption('20');
  await card.locator('[name="origin"]').fill('Matrícula presencial');
@@ -319,7 +322,7 @@ test('ficha oferece pré-matrícula para o ano seguinte',async()=>{
 });
 test('histórico da unidade encerra o ano e lança participantes',async()=>{
   await open('historico-unidade');
-  assert.match(await page.locator('#app h1').innerText(),/Histórico da unidade/);
+  assert.match(await page.locator('#app h1').innerText(),/Histórico/);
   assert.match(await page.locator('#app').innerText(),/2026/);
   page.once('dialog',dialog=>dialog.accept());
   await page.locator('[data-close-year]').click();
