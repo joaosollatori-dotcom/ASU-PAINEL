@@ -16,6 +16,8 @@ let renderVersion = 0;
 let activeHash = location.hash;
 let restoringHash = false;
 const dirtyForms = new Set();
+const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
+const mobileMedia = window.matchMedia("(max-width: 960px)");
 const params = () => new URLSearchParams(location.hash.split("?")[1] || "");
 const personLabel = person => `${person.name} — cód. ${person.id}${person.birth ? ` · ${formatDate(person.birth)}` : ""}`;
 const personOptions = (people, selected) => options(people.map(person => ({...person, name:personLabel(person)})), selected);
@@ -86,6 +88,7 @@ async function refreshSession() {
 }
 
 const pageTitle = text => `<div class="page-heading"><div><span class="eyebrow">${esc(units.find(unit => unit.id === currentUnit)?.name || "Rede ASU")}</span><h1>${esc(text)}</h1></div><span class="mode-badge">${previewMode ? "Visualização gratuita" : "Dados do servidor"}</span></div>`;
+const authBrand = `<div class="auth-brand"><span class="brand-emblem" aria-hidden="true">ASU</span><span class="auth-brand-name">Painel ASU</span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}>${esc(item.name)}</option>`).join("")}`;
 const table = (headers, rows) => `<div class="table-wrap"><table><thead><tr>${headers.map(header=>`<th>${esc(header)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${headers.length}" class="empty-state">Nenhum registro encontrado.</td></tr>`}</tbody></table></div>`;
 const input = (name,label,type="text",required=true,extra="") => `<label>${esc(label)}${required?" *":" (opcional)"}<input name="${name}" type="${type}" ${required?"required":""} ${extra}></label>`;
@@ -105,6 +108,174 @@ function reportError(error) {
     control.setAttribute("aria-invalid","true");control.after(hint);
     const section=control.closest("details");if(section)section.open=true;
   }
+}
+
+
+function themeLabel(preference) {
+  return preference === "light" ? "claro" : preference === "dark" ? "escuro" : "sistema";
+}
+
+function themeIcon(preference) {
+  if (preference === "light") return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+  if (preference === "dark") return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg>';
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16Z" fill="currentColor" stroke="none"/></svg>';
+}
+
+function resolvedTheme(preference) {
+  return preference === "system" ? (themeMedia.matches ? "dark" : "light") : preference;
+}
+
+function applyTheme(preference, options = {}) {
+  const safe = ["system", "light", "dark"].includes(preference) ? preference : "system";
+  try { localStorage.setItem("asu-theme", safe); } catch {}
+  document.documentElement.dataset.theme = resolvedTheme(safe);
+  document.documentElement.dataset.themePreference = safe;
+  const button = $("#theme-toggle");
+  if (button) {
+    button.innerHTML = themeIcon(safe);
+    button.title = `Aparência: ${themeLabel(safe)}`;
+    button.setAttribute("aria-label", `Aparência: ${themeLabel(safe)}. Clique para alternar.`);
+  }
+  if (options.announce) toast(`Aparência: ${themeLabel(safe)}.`);
+}
+
+function setNavOpen(open) {
+  const sidebar = $("#sidebar");
+  const backdrop = $("#sidebar-backdrop");
+  const button = $("#mobile-menu-button");
+  const active = Boolean(open && mobileMedia.matches);
+  document.body.classList.toggle("nav-open", active);
+  if (button) button.setAttribute("aria-expanded", String(active));
+  if (backdrop) backdrop.hidden = !active;
+  if (sidebar) {
+    if (active) sidebar.removeAttribute("inert");
+    else if (mobileMedia.matches) sidebar.setAttribute("inert", "");
+    else sidebar.removeAttribute("inert");
+  }
+  if (active && sidebar) {
+    const first = sidebar.querySelector(".nav-toggle, .nav-links a, button");
+    first?.focus({ preventScroll: true });
+  }
+}
+
+function closeAccountMenu() {
+  const menu = $("#account-menu");
+  const button = $("#account-button");
+  if (menu) menu.hidden = true;
+  if (button) button.setAttribute("aria-expanded", "false");
+}
+
+function toggleAccountMenu() {
+  const menu = $("#account-menu");
+  const button = $("#account-button");
+  if (!menu || !button) return;
+  const open = menu.hidden;
+  menu.hidden = !open;
+  button.setAttribute("aria-expanded", String(open));
+  if (open) menu.querySelector("button")?.focus({ preventScroll: true });
+}
+
+function syncShell() {
+  const name = auth?.name || "Administrador";
+  const email = auth?.email || "Acesso à rede";
+  const profiles = (auth?.profiles || []).map(profile => profile.name).filter(Boolean).join(", ") || "Acesso à rede";
+  const initials = authInitials(name);
+  const setText = (selector, text) => { const element = $(selector); if (element) element.textContent = text; };
+  setText("#sidebar-user-name", name);
+  setText("#sidebar-user-role", profiles);
+  setText("#account-menu-name", name);
+  setText("#account-menu-email", email);
+  setText("#account-menu-profiles", profiles);
+  for (const selector of ["#sidebar-avatar", "#account-avatar", "#account-menu-avatar"]) {
+    const element = $(selector);
+    if (element) element.textContent = initials;
+  }
+  const accountButton = $("#account-button");
+  if (accountButton) accountButton.setAttribute("aria-label", `Abrir conta de ${name}`);
+  const footer = $("#sidebar-footer");
+  if (footer) footer.hidden = !auth;
+  const unitName = units.find(unit => unit.id === currentUnit)?.name || "Rede ASU";
+  setText("#current-school", unitName);
+  const title = $("#app h1")?.textContent?.trim();
+  document.title = title ? `${title} · Painel ASU` : "Painel ASU";
+  if (!auth?.selectedUnit) closeAccountMenu();
+}
+
+function focusMain() {
+  const app = $("#app");
+  const heading = app?.querySelector("h1");
+  if (heading) {
+    heading.setAttribute("tabindex", "-1");
+    heading.focus({ preventScroll: true });
+  }
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+}
+
+function announce(message) {
+  const live = $("#live-region");
+  if (live) live.textContent = message;
+}
+
+function loadingPage() {
+  return `<div class="loading-state" role="status" aria-label="Carregando">
+    <span class="skeleton skeleton-eyebrow"></span>
+    <span class="skeleton skeleton-title"></span>
+    <div class="skeleton-grid">${'<span class="skeleton skeleton-card"></span>'.repeat(4)}</div>
+    <span class="skeleton skeleton-line"></span>
+    <span class="skeleton skeleton-line short"></span>
+  </div>`;
+}
+
+async function logout() {
+  try { await request("/api/v1/auth/logout", { method: "POST" }); } catch {}
+  auth = null;
+  loginChallenge = null;
+  closeAccountMenu();
+  setNavOpen(false);
+  location.hash = "entrar";
+  render();
+}
+
+function initShell() {
+  applyTheme(localStorage.getItem("asu-theme") || "system");
+  setNavOpen(false);
+
+  $("#theme-toggle")?.addEventListener("click", () => {
+    const current = localStorage.getItem("asu-theme") || "system";
+    const next = current === "system" ? "light" : current === "light" ? "dark" : "system";
+    applyTheme(next, { announce: true });
+  });
+  themeMedia.addEventListener("change", () => {
+    if ((localStorage.getItem("asu-theme") || "system") === "system") applyTheme("system");
+  });
+
+  $("#mobile-menu-button")?.addEventListener("click", () => setNavOpen(!document.body.classList.contains("nav-open")));
+  $("#sidebar-backdrop")?.addEventListener("click", () => setNavOpen(false));
+  $("#main-nav")?.addEventListener("click", event => { if (event.target.closest("a")) setNavOpen(false); });
+  $("#account-button")?.addEventListener("click", event => { event.stopPropagation(); toggleAccountMenu(); });
+  $("#account-logout")?.addEventListener("click", logout);
+  $("#logout-button")?.addEventListener("click", logout);
+
+  document.addEventListener("click", event => {
+    if (!event.target.closest(".account-menu")) closeAccountMenu();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    if (document.body.classList.contains("nav-open")) {
+      setNavOpen(false);
+      $("#mobile-menu-button")?.focus();
+    }
+    if (!$("#account-menu")?.hidden) {
+      closeAccountMenu();
+      $("#account-button")?.focus();
+    }
+  });
+  mobileMedia.addEventListener("change", () => setNavOpen(false));
+  document.addEventListener("click", event => {
+    const dialog = event.target.closest("dialog");
+    if (dialog && event.target === dialog) dialog.close();
+  });
 }
 
 const navIcons = [
@@ -158,6 +329,8 @@ async function loadUnits() {
   if (!units.some(unit => unit.id === currentUnit)) currentUnit = units[0]?.id;
   $("#unit-picker").innerHTML = units.map(unit=>`<option value="${unit.id}" ${unit.id===currentUnit?"selected":""}>${esc(unit.name)}</option>`).join("");
   $("#current-school").textContent = units.find(unit=>unit.id===currentUnit)?.name || "Rede ASU";
+  const unitPicker=$("#unit-picker");
+  if(unitPicker) unitPicker.disabled = units.length===0;
   if($("#status-school"))$("#status-school").textContent=units.find(unit=>unit.id===currentUnit)?.name||"Rede ASU";
 }
 
@@ -589,8 +762,8 @@ function formatDateTime(value) {
 }
 
 function loginPage() {
-  return `<div class="auth-card">
-    <span class="eyebrow">Painel ASU</span>
+  return `<div class="auth-card">${authBrand}
+    <span class="eyebrow">Acesso seguro</span>
     <h1>Entrar no painel</h1>
     <p class="auth-lead">Use o e-mail e a senha cadastrados pela direção da unidade. O sistema reconhece seu vínculo automaticamente.</p>
     <form id="login-form" class="panel">
@@ -604,7 +777,7 @@ function loginPage() {
 }
 
 function verifyPage() {
-  return `<div class="auth-card">
+  return `<div class="auth-card">${authBrand}
     <span class="eyebrow">Confirmação de acesso</span>
     <h1>Confirme seu e-mail</h1>
     <p class="auth-lead">Enviamos um link de acesso para <strong>${esc(loginChallenge?.email || "seu e-mail")}</strong>. Clique no link para entrar. Se o e-mail também mostrar um código de 6 dígitos, você pode digitá-lo abaixo.</p>
@@ -620,17 +793,17 @@ function verifyPage() {
 
 function unitSelectionPage() {
   const units=auth?.units||[];
-  return `<div class="auth-card unit-selection">
+  return `<div class="auth-card unit-selection">${authBrand}
     <span class="eyebrow">Olá, ${esc(auth?.name || "")}</span>
     <h1>Escolha a unidade</h1>
     <p class="auth-lead">Você verá apenas os dados da unidade selecionada.</p>
     <div class="unit-options">${units.map(unit=>`<button type="button" class="unit-option" data-unit="${unit.id}"><strong>${esc(unit.name)}</strong><span>Entrar nesta unidade</span></button>`).join("") || '<p class="notice">Nenhuma unidade liberada. Procure a direção da unidade.</p>'}</div>
-    <p class="auth-links"><button type="button" class="link-button" id="logout-button">Sair</button></p>
+    <p class="auth-links"><button type="button" class="link-button" id="unit-logout-button">Sair</button></p>
   </div>`;
 }
 
 function accessRequestPage() {
-  return `<div class="auth-card">
+  return `<div class="auth-card">${authBrand}
     <span class="eyebrow">Solicitação de acesso</span>
     <h1>Solicitar cadastro</h1>
     <p class="auth-lead">Preencha os dados. A direção da unidade vai analisar e gerar o convite.</p>
@@ -754,8 +927,8 @@ function bindAuth(route) {
   const requestForm=$("#access-request-form");
   if(requestForm)requestForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(requestForm));await request("/api/v1/auth/access-request",{method:"POST",body:JSON.stringify({...raw,unit:Number(raw.unit)})});toast("Solicitação enviada. Aguarde a análise da direção.");location.hash="entrar";render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-unit]").forEach(button=>button.onclick=async()=>{try{auth=await request("/api/v1/auth/select-unit",{method:"POST",body:JSON.stringify({unit:Number(button.dataset.unit)})});currentUnit=Number(button.dataset.unit);localStorage.setItem("asu-unit",currentUnit);location.hash="inicio";render();}catch(error){reportError(error);}});
-  const logout=$("#logout-button");
-  if(logout)logout.onclick=async()=>{try{await request("/api/v1/auth/logout",{method:"POST"});}catch{}auth=null;loginChallenge=null;location.hash="entrar";render();};
+  const unitLogout=$("#unit-logout-button");
+  if(unitLogout)unitLogout.onclick=logout;
 }
 
 function bindAccess(route) {
@@ -791,11 +964,7 @@ function bindAccess(route) {
 }
 
 function renderFooter() {
-  const footer=$(".sidebar-footer");
-  if(!footer||!auth)return;
-  footer.innerHTML=`<span class="user-avatar">${esc(authInitials(auth.name))}</span><span><strong>${esc(auth.name)}</strong><small>${esc((auth.profiles||[]).map(profile=>profile.name).join(", ")||"Acesso")}</small><button type="button" class="link-button sidebar-logout" id="logout-button">Sair</button></span><span class="online-indicator" title="Sistema conectado"></span>`;
-  const logout=$("#logout-button");
-  if(logout)logout.onclick=async()=>{try{await request("/api/v1/auth/logout",{method:"POST"});}catch{}auth=null;loginChallenge=null;location.hash="entrar";render();};
+  syncShell();
 }
 
 async function render() {
@@ -803,7 +972,7 @@ async function render() {
   const route=(location.hash.slice(1)||"inicio").split("?")[0];
   const app=$("#app");
   app.setAttribute("aria-busy","true");
-  app.innerHTML='<p class="notice" role="status">Carregando…</p>';
+  app.innerHTML=loadingPage();
   dirtyForms.clear();
   try {
     if(!auth) {
@@ -848,11 +1017,31 @@ async function render() {
     const unavailable=!error.status || error.status>=500;
     app.innerHTML=pageTitle(unavailable?"Não foi possível carregar":"Não foi possível concluir")+`<p class="notice" role="alert">${esc(error.message)}</p><p><a class="button-secondary" href="#${unavailable?"conexao":route}">${unavailable?"Verificar conexão":"Voltar à consulta"}</a></p>`;
     connectionState(unavailable?"Conexão indisponível":"Conexão disponível; verifique a solicitação",!unavailable);
-  } finally {if(version===renderVersion)app.removeAttribute("aria-busy");}
+  } finally {
+    if(version===renderVersion){
+      app.removeAttribute("aria-busy");
+      syncShell();
+      focusMain();
+      announce(app.querySelector("h1")?.textContent?.trim() || "Página atualizada");
+    }
+  }
 }
 
 function enhancePage(route) {
   const app=$("#app");
+  for(const table of app.querySelectorAll(".table-wrap table")) {
+    const headers=[...table.querySelectorAll("thead th")].map(header=>header.textContent.trim());
+    for(const row of table.querySelectorAll("tbody tr")) {
+      [...row.children].forEach((cell,index)=>{if(headers[index])cell.dataset.label=headers[index];});
+    }
+  }
+  for(const status of app.querySelectorAll(".status")) {
+    const text=status.textContent.toLocaleLowerCase("pt-BR");
+    const tone=/(ativa|ativo|aprovad|conclu|valid|entreg|presente|pago|sim|disponível|deferid|active|approved|sent|accepted|delivered|present|paid|available|completed|concluded)/.test(text)?"success"
+      :/(cancel|rejeit|indefer|evad|transfer|inativ|desativ|falta|atras|vencid|reject|denied|inactive|disabled|absent|late|expired)/.test(text)?"danger"
+      :/(pendente|aguard|análise|analise|parcial|aberto|andamento|reservad|pending|waiting|partial|open|in.progress|reserved|review)/.test(text)?"warning":"neutral";
+    status.classList.add(`status-${tone}`);
+  }
   for(const control of app.querySelectorAll("input,select,textarea")) {
     if(control.type==="hidden"||control.type==="checkbox")continue;
     const label=control.closest("label");
@@ -876,7 +1065,8 @@ function enhancePage(route) {
   for(const form of app.querySelectorAll("#student-form,#application-form")) {
     [...form.querySelectorAll(":scope > fieldset")].forEach((fieldset,index)=>{
       const section=document.createElement("details");section.open=index===0;
-      const summary=document.createElement("summary");summary.textContent=fieldset.querySelector("legend").textContent;
+      const legend=fieldset.querySelector("legend");
+      const summary=document.createElement("summary");summary.textContent=legend.textContent;legend.hidden=true;
       if(index===0 && form.id==="student-form") {
         const grid=fieldset.querySelector(".form-grid");const extra=[...grid.children].slice(2);
         const detail=document.createElement("details");const heading=document.createElement("summary");heading.textContent="Complementar identificação e contatos (opcional)";const content=document.createElement("div");content.className="form-grid";content.append(...extra);detail.append(heading,content);grid.after(detail);
@@ -890,8 +1080,9 @@ function enhancePage(route) {
   app.onchange = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
   /* Additional table filters use only already loaded records. */
   for(const wrap of app.querySelectorAll(".table-wrap")) {
-    const label=document.createElement("label");label.className="list-search";label.textContent="Buscar nesta lista ";
-    const search=document.createElement("input");search.type="search";search.placeholder="Nome, código ou informação exibida";label.append(search);wrap.before(label);
+    const label=document.createElement("label");label.className="list-search";
+    const caption=document.createElement("span");caption.className="sr-only";caption.textContent="Buscar nesta lista";label.append(caption);
+    const search=document.createElement("input");search.type="search";search.placeholder="Buscar nesta lista";search.setAttribute("aria-label","Buscar nesta lista");label.append(search);wrap.before(label);
     const status=document.createElement("p");status.className="list-result-message";status.setAttribute("role","status");wrap.after(status);
     search.oninput=()=>{let visible=0;for(const row of wrap.querySelectorAll("tbody tr")){row.hidden=!row.textContent.toLocaleLowerCase("pt-BR").includes(search.value.toLocaleLowerCase("pt-BR"));if(!row.hidden)visible++;}status.textContent=visible?"":"Nenhum resultado para esta busca.";};
   }
@@ -980,7 +1171,8 @@ function enhancePage(route) {
   const action=$(".quick-action");
   const actions={alunos:["alunos?new=1","Novo participante"],pessoas:["pessoas?new=1","Nova pessoa"],matriculas:["matriculas?new=1","Inscrever participante"],"historico-unidade":["matriculas?new=1","Registrar matrícula"],acervo:["acervo?new=1","Nova obra"],exemplares:["exemplares?new=1","Novo exemplar"],emprestimos:["emprestimos?new=1","Novo empréstimo"],materiais:["materiais?new=1","Novo material"],almoxarifado:["almoxarifado?new=1","Registrar movimento"]};
   const chosen=actions[route]||["alunos?new=1","Novo participante"];
-  action.href="#"+chosen[0];action.textContent="＋ "+chosen[1];
+  action.href="#"+chosen[0];
+  action.innerHTML=`<span class="quick-action-icon" aria-hidden="true">+</span><span class="quick-action-label">${esc(chosen[1])}</span>`;
 }
 
 $("#unit-picker").onchange=async event=>{
@@ -995,6 +1187,8 @@ $("#unit-picker").onchange=async event=>{
   } catch(error) { event.target.value=currentUnit; reportError(error); }
 };
 window.addEventListener("hashchange",()=>{
+  setNavOpen(false);
+  closeAccountMenu();
   if(restoringHash){restoringHash=false;return;}
   if(!canLeave()){restoringHash=true;location.hash=activeHash;return;}
   activeHash=location.hash;render();
@@ -1023,6 +1217,7 @@ async function consumeMagicLink() {
     return true;
   } catch(error) { reportError(error); return false; }
 }
+initShell();
 async function bootstrap() {
   try {
     if(!(await consumeMagicLink())) auth=await request("/api/v1/auth/me");

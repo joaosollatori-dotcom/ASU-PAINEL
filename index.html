@@ -2,49 +2,119 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Painel de gestão do projeto social ASU">
   <meta name="asu-api-url" content="https://asu-hub.onrender.com">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
   <title>Painel ASU</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=asu-auth-20261130b">
-  <script src="preview-api.js?v=asu-auth-20261130b" defer></script>
-  <script src="app.js?v=asu-auth-20261130b" defer></script>
+  <script>
+    (() => {
+      try {
+        const preference = localStorage.getItem("asu-theme") || "system";
+        const dark = preference === "dark" || (preference === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.documentElement.dataset.themePreference = preference;
+      } catch {}
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css?v=asu-hig-20261130">
+  <script src="preview-api.js?v=asu-hig-20261130" defer></script>
+  <script src="app.js?v=asu-hig-20261130" defer></script>
 </head>
 <body>
-  <div class="premium-shell">
-    <aside class="sidebar">
+  <a class="skip-link" href="#app">Pular para o conteúdo</a>
+
+  <div class="premium-shell app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
       <a class="brand-lockup" href="#inicio" aria-label="Painel ASU — Início">
-        <span class="brand-emblem">ASU</span>
+        <span class="brand-emblem" aria-hidden="true">ASU</span>
         <span class="brand-copy"><strong>Painel ASU</strong><small>Projeto social</small></span>
       </a>
-      <div class="sidebar-context"><span>Projeto social ASU</span><strong>Ambiente administrativo</strong></div>
+
+      <div class="sidebar-context">
+        <span>Projeto social ASU</span>
+        <strong>Ambiente administrativo</strong>
+      </div>
+
       <nav id="main-nav" aria-label="Menu principal"></nav>
-      <div class="sidebar-footer">
-        <span class="user-avatar">AD</span>
-        <span><strong>Administrador</strong><small>Acesso à rede</small></span>
-        <span class="online-indicator" title="Sistema conectado"></span>
+
+      <div class="sidebar-footer" id="sidebar-footer">
+        <span class="user-avatar" id="sidebar-avatar" aria-hidden="true">AS</span>
+        <span class="sidebar-user">
+          <strong id="sidebar-user-name">Administrador</strong>
+          <small id="sidebar-user-role">Acesso à rede</small>
+          <button type="button" class="link-button sidebar-logout" id="logout-button">Sair</button>
+        </span>
+        <span class="online-indicator" title="Sistema conectado" aria-label="Sistema conectado"></span>
       </div>
     </aside>
+
+    <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+
     <div class="workspace">
       <header class="topbar">
-        <div class="topbar-heading">
-          <span class="eyebrow">Rede ASU</span>
-          <strong class="current-school" id="current-school">ASU - Mutuns</strong>
+        <div class="topbar-leading">
+          <button type="button" class="icon-button mobile-menu-button" id="mobile-menu-button"
+                  aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16"/>
+            </svg>
+          </button>
+          <div class="topbar-heading">
+            <span class="eyebrow">Rede ASU</span>
+            <strong class="current-school" id="current-school">ASU - Mutuns</strong>
+          </div>
         </div>
+
         <div class="topbar-actions">
-          <a class="quick-action" href="#alunos?new=1"><span>＋</span>Novo participante</a>
-          <a class="icon-action" href="#inicio" aria-label="Abrir indicadores">▥</a>
-          <div class="school-switch"><label for="unit-picker">Unidade</label><select id="unit-picker" aria-label="Selecionar unidade"></select></div>
+          <a class="quick-action" href="#alunos?new=1">
+            <span class="quick-action-icon" aria-hidden="true">+</span>
+            <span class="quick-action-label">Novo participante</span>
+          </a>
+
+          <div class="school-switch">
+            <label for="unit-picker">Unidade</label>
+            <select id="unit-picker" aria-label="Selecionar unidade"></select>
+          </div>
+
+          <button type="button" class="icon-button theme-toggle" id="theme-toggle"
+                  aria-label="Mudar aparência" title="Aparência: sistema">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+          </button>
+
+          <div class="account-menu">
+            <button type="button" class="account-button" id="account-button"
+                    aria-label="Abrir conta" aria-haspopup="true" aria-expanded="false" aria-controls="account-menu">
+              <span class="user-avatar" id="account-avatar" aria-hidden="true">AS</span>
+            </button>
+            <div class="account-popover" id="account-menu" role="menu" aria-label="Conta" hidden>
+              <div class="account-popover-header">
+                <span class="user-avatar" id="account-menu-avatar" aria-hidden="true">AS</span>
+                <span>
+                  <strong id="account-menu-name">Administrador</strong>
+                  <small id="account-menu-email">Acesso à rede</small>
+                </span>
+              </div>
+              <p class="account-popover-meta" id="account-menu-profiles">Perfil de acesso</p>
+              <div class="account-popover-actions">
+                <button type="button" class="menu-item danger" id="account-logout" role="menuitem">Sair da conta</button>
+              </div>
+            </div>
+          </div>
         </div>
       </header>
-      <nav class="workspace-areas" aria-label="Áreas de trabalho"><a href="#alunos">Atendimento</a><a href="#turmas">Atividades</a><a href="#acervo">Biblioteca</a><a href="#almoxarifado">Estoque e entregas</a></nav>
+
       <main class="content-frame" id="app" tabindex="-1"></main>
     </div>
   </div>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 </body>
 </html>

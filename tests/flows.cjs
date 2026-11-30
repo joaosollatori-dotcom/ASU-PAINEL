@@ -233,3 +233,33 @@ test('sidebar abre sanfonas por teclado e acompanha a página ativa',async()=>{
  await page.reload();await page.locator('#app h1').filter({hasText:'Obras'}).waitFor();assert.equal(await page.getByRole('button',{name:'Biblioteca',exact:true}).getAttribute('aria-expanded'),'true');
  assert.equal(writes.length,0);
 });
+
+test('tema alterna e persiste a preferência',async()=>{
+  await open('inicio');
+  const before=await page.evaluate(()=>localStorage.getItem('asu-theme')||'system');
+  await page.locator('#theme-toggle').click();
+  const after=await page.evaluate(()=>({preference:localStorage.getItem('asu-theme'),theme:document.documentElement.dataset.theme}));
+  assert.notEqual(after.preference,before);
+  assert.ok(['light','dark'].includes(after.theme));
+});
+
+test('menu móvel abre, fecha pelo fundo e mantém a navegação inacessível quando fechado',async()=>{
+  await page.setViewportSize({width:390,height:844});
+  await open('inicio');
+  assert.equal(await page.locator('#sidebar').getAttribute('inert'),'');
+  await page.locator('#mobile-menu-button').click();
+  assert.equal(await page.locator('body').evaluate(element=>element.classList.contains('nav-open')),true);
+  assert.equal(await page.locator('#sidebar').getAttribute('inert'),null);
+  await page.locator('#sidebar-backdrop').click();
+  assert.equal(await page.locator('body').evaluate(element=>element.classList.contains('nav-open')),false);
+  assert.equal(await page.locator('#sidebar').getAttribute('inert'),'');
+  await page.setViewportSize({width:1280,height:720});
+});
+
+test('menu da conta abre e fecha com Escape',async()=>{
+  await open('inicio');
+  await page.locator('#account-button').click();
+  assert.equal(await page.locator('#account-menu').isVisible(),true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#account-menu').isVisible(),false);
+});
