@@ -15,7 +15,7 @@ export function createDb(connectionString: string): DbHandle {
     max: 1,
     fetch_types: false,
     prepare: false,
-    connection: { search_path: 'asu' },
+    connection: { options: '-c search_path=asu' },
   });
   return {
     db: drizzle(client, { schema }),
