@@ -3,7 +3,7 @@ import { BusinessError, NotFoundError } from '../lib/errors';
 import { clean, dateOnly, timestamp } from '../lib/values';
 import { requireClass, requireYear } from './academic';
 import { requireUnit } from './network';
-import { csv } from '../lib/http';
+import { tablePdf } from '../lib/pdf';
 
 export interface Enrollment {
   id: number;
@@ -245,13 +245,25 @@ export async function events(db: Database, unit: number, enrollmentId: number): 
   }));
 }
 
-export async function reportCsv(db: Database, unit: number, status: string, year: number | null): Promise<string> {
-  let csvText = 'ID;Aluno;Ano;Turma;Origem;Situação;Documentos;Data\n';
-  for (const item of await list(db, unit, status)) {
-    if (year != null && item.year !== year) continue;
-    csvText += `${item.id};${csv(item.studentName)};${csv(item.yearName)};${csv(item.className)};${csv(item.origin)};${csv(item.status)};${csv(item.documentStatus)};${item.enrolledOn ?? ''}\n`;
-  }
-  return csvText;
+export async function reportPdf(db: Database, unit: number, status: string, year: number | null): Promise<Uint8Array> {
+  const rows = (await list(db, unit, status))
+    .filter((item) => year == null || item.year === year)
+    .map((item) => [String(item.id), item.studentName, item.yearName, item.className, item.origin, item.status, item.documentStatus, item.enrolledOn ?? '']);
+  return tablePdf({
+    title: 'Relatório de matrículas',
+    subtitle: `Situação: ${status || 'Todas'} · Ano: ${year ?? 'Todos'}`,
+    columns: [
+      { label: 'ID', width: 36 },
+      { label: 'Aluno', width: 230 },
+      { label: 'Ano', width: 42 },
+      { label: 'Turma', width: 120 },
+      { label: 'Origem', width: 95 },
+      { label: 'Situação', width: 72 },
+      { label: 'Documentos', width: 80 },
+      { label: 'Data', width: 65 },
+    ],
+    rows,
+  });
 }
 
 async function copyStudentRecord(

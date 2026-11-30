@@ -238,7 +238,6 @@ function refreshSession() {
 const pageTitle = (text, actions="") => `<div class="page-heading"><div><h1>${esc(text)}</h1></div>${actions}</div>`;
 const actionIcon = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const icons = {
-  edit: actionIcon('<path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.5 6.5 4 4"/>'),
   actions: actionIcon('<path d="M4 7h8m4 0h4M4 17h4m4 0h8"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
   close: actionIcon('<path d="m6 6 12 12M18 6 6 18"/>'),
   check: actionIcon('<path d="m5 12 4 4L19 6"/>'),
@@ -248,13 +247,15 @@ const icons = {
   unit: actionIcon('<path d="M4 21V5l8-3v19M12 21h8V9l-8-3"/><path d="M8 8h.01M8 12h.01M8 16h.01M16 12h.01M16 16h.01"/>'),
   invite: actionIcon('<path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/>'),
   reset: actionIcon('<path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M5.5 15a7 7 0 0 0 11.5 2.5M18.5 9A7 7 0 0 0 7 6.5"/>'),
-  back: actionIcon('<path d="M19 12H5m6-6-6 6 6 6"/>')
+  back: actionIcon('<path d="M19 12H5m6-6-6 6 6 6"/>'),
+  download: actionIcon('<path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/>'),
+  history: actionIcon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>')
 };
 const authBrand = `<div class="auth-brand"><span class="brand-emblem" aria-hidden="true">ASU</span><span class="auth-brand-name">Painel ASU</span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}>${esc(item.name)}</option>`).join("")}`;
 const evaluationModes = ["Notas","Frequência","Descritivo","Sem classificação"];
 const evaluationOptions = (selected, placeholder="Selecione") => `<option value="">${placeholder}</option>${evaluationModes.map(mode=>`<option ${mode===selected?"selected":""}>${mode}</option>`).join("")}`;
-const table = (headers, rows) => `<div class="table-wrap"><table><thead><tr>${headers.map(header=>`<th>${esc(header)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${headers.length}" class="empty-state">Nenhum registro encontrado.</td></tr>`}</tbody></table></div>`;
+const table = (headers, rows) => `<div class="table-wrap"><table><thead><tr>${headers.map((header,index)=>`<th><button type="button" class="table-sort" data-table-sort="${index}" aria-label="Ordenar por ${esc(header)}">${esc(header)}</button></th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${headers.length}" class="empty-state">Nenhum registro encontrado.</td></tr>`}</tbody></table></div>`;
 const input = (name,label,type="text",required=true,extra="") => `<label>${esc(label)}${required?" *":" (opcional)"}<input name="${name}" type="${type}" ${required?"required":""} ${extra}></label>`;
 const textarea = (name,label,value="",required=false) => `<label>${esc(label)}${required?" *":" (opcional)"}<textarea name="${name}" ${required?"required":""}>${esc(value)}</textarea></label>`;
 const checked = value => value ? "checked" : "";
@@ -356,6 +357,51 @@ function toggleAccountMenu() {
     closeAccountMenu();
   }
 }
+
+function sortTable(table, columnIndex, direction) {
+  const tbody=table.tBodies[0];
+  if(!tbody)return;
+  const rows=[...tbody.rows].filter(row=>!row.querySelector(".empty-state")&&row.cells[columnIndex]);
+  const collator=new Intl.Collator("pt-BR",{numeric:true,sensitivity:"base"});
+  const entries=rows.map((row,index)=>{
+    const text=(row.cells[columnIndex].innerText||row.cells[columnIndex].textContent||"").replace(/\s+/g," ").trim();
+    const date=/^\d{4}-\d{2}-\d{2}/.test(text);
+    const parsedDate=date?Date.parse(text):NaN;
+    const cleaned=text.replace(/^R\$\s*/i,"").replace(/%$/,"").replace(/\s/g,"");
+    const numeric=/^-?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$|^-?\d+\.\d+$/.test(cleaned);
+    return {row,index,text,number:!Number.isNaN(parsedDate)?parsedDate:numeric?Number(cleaned.replace(/\./g,"").replace(",",".")):null};
+  });
+  const numeric=entries.some(entry=>entry.text)&&entries.every(entry=>!entry.text||entry.number!==null);
+  entries.sort((a,b)=>{
+    let result;
+    if(numeric){
+      if(a.number===null&&b.number===null)result=0;
+      else if(a.number===null)result=1;
+      else if(b.number===null)result=-1;
+      else result=a.number-b.number;
+    }else result=collator.compare(a.text,b.text);
+    if(!result)result=a.index-b.index;
+    return direction==="asc"?result:-result;
+  });
+  entries.forEach(entry=>tbody.append(entry.row));
+  table.querySelectorAll("th").forEach(header=>header.removeAttribute("aria-sort"));
+  table.querySelectorAll(".table-sort").forEach(button=>button.removeAttribute("data-direction"));
+  const button=table.querySelector(`[data-table-sort="${columnIndex}"]`);
+  button?.setAttribute("data-direction",direction);
+  button?.closest("th")?.setAttribute("aria-sort",direction==="asc"?"ascending":"descending");
+}
+
+document.addEventListener("click",event=>{
+  const button=event.target.closest("[data-table-sort]");
+  if(!button)return;
+  const table=button.closest("table");
+  if(!table)return;
+  const columnIndex=Number(button.dataset.tableSort);
+  const direction=table.dataset.sortIndex===String(columnIndex)&&table.dataset.sortDirection==="asc"?"desc":"asc";
+  table.dataset.sortIndex=String(columnIndex);
+  table.dataset.sortDirection=direction;
+  sortTable(table,columnIndex,direction);
+});
 
 function closeEnrollmentCard() {
   ["#enrollment-action-card","#enrollment-create-card"].forEach(selector=>$(selector)?.remove());
@@ -873,7 +919,7 @@ async function unitHistoryPage() {
   return pageTitle("Histórico")+`<p>O histórico guarda as matrículas por ano. Ao encerrar o ano, as matrículas ativas passam para <strong>Concluída</strong> e o participante precisa de nova matrícula no ano seguinte.</p>
     <form class="panel filter-panel" id="history-year-filter"><label>Ano letivo<select name="year">${options(years,yearId)}</select></label><button>Abrir</button></form>
     <section class="overview">${cards}</section>
-    <div class="actions">${previewMode?"":`<a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv?year=${yearId}">Baixar CSV do ano</a>`}<button type="button" class="link-button danger" data-close-year="${yearId}" ${active.length?"":"disabled"}>Encerrar ano letivo (${active.length} ativas)</button></div>
+    <div class="actions">${previewMode?"":`<a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.pdf?year=${yearId}" aria-label="Baixar relatório em PDF do ano" title="Baixar relatório em PDF do ano">${icons.download}</a>`}<button type="button" class="link-button danger" data-close-year="${yearId}" ${active.length?"":"disabled"}>Encerrar ano letivo (${active.length} ativas)</button></div>
     ${table(["Participante","Turma","Origem","Situação","Data"],rows)}
     <details><summary>Lançar participantes no histórico de ${esc(selectedYear?.name||"")}</summary><p class="notice">Use esta opção quando o participante já frequentou o ano, mas a matrícula ainda não foi registrada. O lançamento entra como <strong>Concluída</strong>, não ocupa vaga e preserva o histórico.</p>${bulk}</details>`;
 }
@@ -973,7 +1019,7 @@ async function enrollmentsPage() {
   const unlinkedStudents=students.filter(student=>!activeStudentIds.has(student.id));
   const visible=showUnlinked?[]:enrollments.filter(item=>!selectedStudent||item.student===selectedStudent).filter(item=>!yearFilter||item.yearName===yearFilter).filter(item=>!statusFilter||item.status===statusFilter);
   const enrollmentAttributes=item=>`data-enrollment="${item.id}" data-student="${item.student}" data-class="${item.schoolClass}" data-year="${esc(item.yearName)}" data-class-name="${esc(item.className)}" data-name="${esc(item.studentName)}" data-origin="${esc(item.origin)}" data-status="${esc(item.status)}" data-documents="${esc(item.documentStatus)}"`;
-  const enrollmentActions=item=>`<button type="button" class="icon-action" data-edit-enrollment="${item.id}" ${enrollmentAttributes(item)} aria-label="Alterar matrícula" title="Alterar matrícula">${icons.edit}</button><button type="button" class="icon-action" data-enrollment-actions="${item.id}" ${enrollmentAttributes(item)} ${item.status!=="Ativa"?"disabled":""} aria-label="Operações desta inscrição" title="Operações desta inscrição">${icons.actions}</button><button type="button" class="icon-action danger" data-enrollment-status="${item.id}" data-status="Cancelada" ${item.status!=="Ativa"?"disabled":""} aria-label="Cancelar matrícula" title="Cancelar matrícula">${icons.close}</button>${item.previous?`<button type="button" class="icon-action danger" data-undo-reenrollment="${item.id}" aria-label="Desfazer rematrícula" title="Desfazer rematrícula">${icons.undo}</button>`:""}`;
+  const enrollmentActions=item=>`<button type="button" class="icon-action" data-enrollment-actions="${item.id}" ${enrollmentAttributes(item)} ${item.status!=="Ativa"?"disabled":""} aria-label="Operações desta inscrição" title="Operações desta inscrição">${icons.actions}</button><button type="button" class="icon-action danger" data-enrollment-status="${item.id}" data-status="Cancelada" ${item.status!=="Ativa"?"disabled":""} aria-label="Cancelar matrícula" title="Cancelar matrícula">${icons.close}</button>${item.previous?`<button type="button" class="icon-action danger" data-undo-reenrollment="${item.id}" aria-label="Desfazer rematrícula" title="Desfazer rematrícula">${icons.undo}</button>`:""}`;
   const rows=visible.map(item=>`<tr><td>${esc(item.studentName)} · cód. ${item.student}</td><td>${esc(item.yearName)}</td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.documentStatus)}</td><td><span class="status status-${item.status.toLowerCase()}">${esc(item.status)}</span></td><td class="row-actions enrollment-actions">${enrollmentActions(item)}</td></tr>`).join("");
   const unlinkedRows=unlinkedStudents.map(student=>`<tr><td><a href="#alunos?student=${student.id}">${esc(student.name)} · cód. ${student.id}</a></td><td>${esc(formatDate(student.birth))}</td><td>${esc(student.phone||"—")}</td><td>${esc(student.email||"—")}</td><td class="row-actions"><a href="#matriculas?student=${student.id}&new=1">Matricular</a></td></tr>`).join("");
   const linkOptions=`<option value="" ${linkFilter!=="sem"?"selected":""}>Todas</option><option value="sem" ${showUnlinked?"selected":""}>Sem matrícula ativa</option>`;
@@ -983,7 +1029,7 @@ async function enrollmentsPage() {
   const unlinkedSection=showUnlinked
     ? `<h2>Cadastros sem matrícula ativa</h2><p class="notice"><strong>${unlinkedStudents.length}</strong> cadastro(s) de aluno sem matrícula ativa vinculada. Matrículas canceladas ou transferidas não contam como vínculo ativo. Use “Matricular” para iniciar uma inscrição.</p>${table(["Participante","Nascimento","Contato","E-mail","Ações"],unlinkedRows)}`
     : "";
-  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions"><button type="button" class="button-secondary" data-new-enrollment>Nova matrícula</button><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv">Baixar relatório CSV</a><a class="button-secondary" href="#historico-unidade">Histórico</a></div>`)+`<p>O histórico é preservado por ano. Para o próximo ano, faça uma nova matrícula ou marque a pré-matrícula na ficha do aluno.</p><form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
+  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions"><button type="button" class="button-secondary" data-new-enrollment>Nova matrícula</button><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.pdf" aria-label="Baixar relatório em PDF" title="Baixar relatório em PDF">${icons.download}</a><a class="icon-action" href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`)+`<p>O histórico é preservado por ano. Para o próximo ano, faça uma nova matrícula ou marque a pré-matrícula na ficha do aluno.</p><form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
 }
 
 async function meetingsPage() {
@@ -1272,7 +1318,6 @@ async function bind(route) {
   document.querySelectorAll("[data-edit-document]").forEach(button=>button.onclick=async()=>{try{const displayName=prompt("Nome do documento:",button.dataset.name);if(!displayName)return;const status=prompt("Situação (Pendente, Entregue, Validado, Devolvido, Rejeitado ou Arquivado):",button.dataset.status);if(status===null)return;const student=Number($("#document-form")?.dataset.student);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${button.dataset.editDocument}`,{method:"PUT",body:JSON.stringify({documentType:button.dataset.type,displayName,status,returnedOn:status==="Devolvido"?new Date().toISOString().slice(0,10):null,})});toast("Documento alterado.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-replace-document]").forEach(button=>button.onclick=()=>{const picker=document.createElement("input");picker.type="file";picker.accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx";picker.onchange=async()=>{if(!picker.files[0])return;try{const student=Number($("#document-form")?.dataset.student);const multipart=new FormData();multipart.append("file",picker.files[0]);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${button.dataset.replaceDocument}/file`,{method:"PUT",body:multipart});toast("Arquivo substituído; versão anterior preservada.");await render();}catch(error){reportError(error);}};picker.click();});
   document.querySelectorAll("[data-new-enrollment]").forEach(button=>button.onclick=()=>openEnrollmentCreateCard());
-  document.querySelectorAll("[data-edit-enrollment]").forEach(button=>button.onclick=()=>openEnrollmentCard(button));
   document.querySelectorAll("[data-enrollment-actions]").forEach(button=>button.onclick=()=>openEnrollmentCard(button,true));
   document.querySelectorAll("[data-enrollment-status]").forEach(button=>button.onclick=async()=>{if(!confirm("Confirmar alteração da situação da matrícula?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.enrollmentStatus}/status`,{method:"PATCH",body:JSON.stringify({status:button.dataset.status})});toast("Situação alterada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-undo-reenrollment]").forEach(button=>button.onclick=async()=>{if(!confirm("Desfazer esta rematrícula preservando o histórico?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.undoReenrollment}/undo-reenrollment`,{method:"POST",body:"{}"});toast("Rematrícula desfeita.");await render();}catch(error){reportError(error);}});

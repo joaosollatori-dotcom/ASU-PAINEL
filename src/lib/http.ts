@@ -24,13 +24,6 @@ export function fileResponse(
   return c.body(new Uint8Array(data), 200, headers);
 }
 
-export function csvResponse(c: Context<AppEnv>, csv: string, fileName: string): Response {
-  return c.body(csv, 200, {
-    'Content-Type': 'text/csv;charset=UTF-8',
-    'Content-Disposition': `attachment; filename="${fileName}"`,
-  });
-}
-
 export function safeFileName(value: unknown): string {
   const result = clean(value) || 'documento.bin';
   const replaced = result.replace(/[\\/]/g, '_');
@@ -46,10 +39,6 @@ export function validateFile(file: File | null, max = MAX_FILE_SIZE): File {
 export async function fileBytes(file: File | null, max = MAX_FILE_SIZE): Promise<Uint8Array> {
   const valid = validateFile(file, max);
   return new Uint8Array(await valid.arrayBuffer());
-}
-
-export function csv(value: unknown): string {
-  return '"' + clean(value).replace(/"/g, '""') + '"';
 }
 
 export function parseId(value: string | undefined, label = 'Registro'): number {

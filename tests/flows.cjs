@@ -103,10 +103,11 @@ test('cancelar navegação preserva cadastro sem autorização pré-marcada',asy
 test('cancelar análise não escreve; editar matrícula omite campos não editados',async()=>{
   await open('matriculas');
   const actions=page.locator('#app .enrollment-actions');
-  assert.equal(await actions.locator('.icon-action').count(),3);
+  assert.equal(await actions.locator('.icon-action').count(),2);
   assert.equal(await actions.locator('.icon-action.danger').count(),1);
+  assert.equal(await actions.locator('[data-edit-enrollment]').count(),0);
   assert.equal((await actions.innerText()).trim(),'');
-  await page.locator('[data-edit-enrollment]').click();
+  await page.locator('[data-enrollment-actions]').click();
   const card=page.locator('#enrollment-action-card');await card.waitFor();
   assert.equal(await card.locator('.enrollment-action-operations [data-enrollment-operation]').count(),4);
   await card.locator('[name="origin"]').fill('Origem nova');
@@ -115,6 +116,29 @@ test('cancelar análise não escreve; editar matrícula omite campos não editad
   await card.locator('[data-save-enrollment]').click({noWaitAfter:true});
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('alterada'));
   const body=JSON.parse(writes.find(write=>write.path.endsWith('/enrollments/30')).body);assert.equal('notes' in body,false);assert.equal('financialStatus' in body,false);assert.equal(body.origin,'Origem nova');
+});
+test('ordena tabelas por texto, número e situação com clique alternado',async()=>{
+  await page.route('**/api/v1/units/1/enrollments',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {...enrollment,id:31,student:1,studentName:'Zélia',year:10,yearName:'2026',className:'Grupo B',status:'Transferida'},
+    {...enrollment,id:32,student:2,studentName:'Ana',year:11,yearName:'2025',className:'Grupo A',status:'Ativa'},
+    {...enrollment,id:33,student:3,studentName:'Bruno',year:9,yearName:'2027',className:'Grupo C',status:'Cancelada'}
+  ])}));
+  await open('matriculas');
+  const table=page.locator('#app table').first();
+  const column=async index=>(await table.locator(`tbody tr td:nth-child(${index})`).allTextContents()).map(value=>value.trim());
+  await table.locator('[data-table-sort="0"]').click();
+  assert.deepEqual((await column(1)).map(value=>value.split(' · ')[0]),['Ana','Bruno','Zélia']);
+  await table.locator('[data-table-sort="0"]').click();
+  assert.deepEqual((await column(1)).map(value=>value.split(' · ')[0]),['Zélia','Bruno','Ana']);
+  await table.locator('[data-table-sort="1"]').click();
+  assert.deepEqual(await column(2),['2025','2026','2027']);
+  await table.locator('[data-table-sort="1"]').click();
+  assert.deepEqual(await column(2),['2027','2026','2025']);
+  await table.locator('[data-table-sort="5"]').click();
+  assert.deepEqual(await column(6),['Ativa','Cancelada','Transferida']);
+  await table.locator('[data-table-sort="5"]').click();
+  assert.deepEqual(await column(6),['Transferida','Cancelada','Ativa']);
+  assert.equal(await table.locator('th[aria-sort="descending"]').count(),1);
 });
 test('matrículas filtram cadastros sem matrícula ativa',async()=>{
   await page.route('**/api/v1/units/1/enrollments',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
@@ -212,6 +236,9 @@ test('matrículas remove formulários inline e abre nova inscrição em modal',a
  assert.equal(await page.locator('#app').getByText('Operações de matrícula').count(),0);
  const heading=page.locator('.page-heading-actions');
  assert.equal(await heading.getByRole('button',{name:'Nova matrícula'}).count(),1);
+ assert.equal(await heading.locator('a.icon-action').count(),2);
+ assert.equal((await heading.innerText()).trim(),'Nova matrícula');
+ assert.match(await heading.locator('a[aria-label="Baixar relatório em PDF"]').getAttribute('href'),/\/enrollments\/report\.pdf$/);
  await heading.getByRole('button',{name:'Nova matrícula'}).click();
  const card=page.locator('#enrollment-create-card');await card.waitFor();
  assert.equal(await card.evaluate(element=>element.tagName),'DIALOG');
