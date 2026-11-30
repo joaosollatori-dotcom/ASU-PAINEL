@@ -142,6 +142,21 @@ const navGroups = {
   "Acessos": [["usuarios","Usuários"],["convites","Convites"],["solicitacoes","Solicitações"],["perfis","Perfis e permissões"],["auditoria","Auditoria"]]
 };
 
+const routeTitles = {
+  inicio:"Visão geral", unidades:"Unidades",
+  alunos:"Participantes", pessoas:"Pessoas e responsáveis",
+  prematriculas:"Pré-matrículas online", matriculas:"Matrículas e histórico da unidade", "historico-unidade":"Histórico da unidade",
+  "documentos-aluno":"Documentos", uniformes:"Uniformes", "config-matriculas":"Configuração de matrículas", rematricula:"Rematrícula online",
+  anos:"Anos letivos", turmas:"Turmas e vagas", disciplinas:"Matérias e educadores", aulas:"Planejamento de aulas",
+  eventos:"Eventos", galeria:"Galeria", encontros:"Encontros e presença", diario:"Diário de classe", resultados:"Resultados",
+  acervo:"Obras", exemplares:"Exemplares", emprestimos:"Empréstimos",
+  materiais:"Materiais", almoxarifado:"Estoque e entregas",
+  conexao:"Conexão com a API", manutencao:"Manutenção", perfil:"Meu perfil",
+  usuarios:"Usuários e acessos", convites:"Convites de acesso", solicitacoes:"Solicitações de acesso", perfis:"Perfis e permissões", auditoria:"Auditoria de acessos",
+  verificar:"Verificação de acesso", "solicitar-acesso":"Solicitação de acesso"
+};
+const currentRouteKey = () => (location.hash.slice(1)||"inicio").split("?")[0];
+
 const routePermission = {
   inicio:null, conexao:null,
   unidades:"network.read",
@@ -220,7 +235,7 @@ function refreshSession() {
   return refreshPromise;
 }
 
-const pageTitle = text => `<div class="page-heading"><div><span class="eyebrow">${esc(units.find(unit => unit.id === currentUnit)?.name || "Rede ASU")}</span><h1>${esc(text)}</h1></div><span class="mode-badge">${previewMode ? "Visualização gratuita" : "Dados da API"}</span></div>`;
+const pageTitle = text => `<div class="page-heading"><div><h1>${esc(text)}</h1></div></div>`;
 const authBrand = `<div class="auth-brand"><span class="brand-emblem" aria-hidden="true">ASU</span><span class="auth-brand-name">Painel ASU</span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}>${esc(item.name)}</option>`).join("")}`;
 const evaluationModes = ["Notas","Frequência","Descritivo","Sem classificação"];
@@ -334,8 +349,8 @@ function syncShell() {
   if (accountButton) accountButton.setAttribute("aria-label", `Abrir conta de ${name}`);
   const footer = $("#sidebar-footer");
   if (footer) footer.hidden = !auth;
-  const unitName = units.find(unit => unit.id === currentUnit)?.name || "Rede ASU";
-  setText("#current-school", unitName);
+  const route=currentRouteKey();
+  setText("#module-title", routeTitles[route] || $("#app h1")?.textContent?.trim() || "Painel ASU");
   const title = $("#app h1")?.textContent?.trim();
   document.title = title ? `${title} · Painel ASU` : "Painel ASU";
   if (!auth?.selectedUnit) closeAccountMenu();
@@ -494,10 +509,8 @@ async function loadUnits(force = false) {
   unitsLoadedAt = Date.now();
   if (!units.some(unit => unit.id === currentUnit)) currentUnit = units[0]?.id;
   $("#unit-picker").innerHTML = units.map(unit=>`<option value="${unit.id}" ${unit.id===currentUnit?"selected":""}>${esc(unit.name)}</option>`).join("");
-  $("#current-school").textContent = units.find(unit=>unit.id===currentUnit)?.name || "Rede ASU";
   const unitPicker=$("#unit-picker");
   if(unitPicker) unitPicker.disabled = units.length===0;
-  if($("#status-school"))$("#status-school").textContent=units.find(unit=>unit.id===currentUnit)?.name||"Rede ASU";
 }
 
 async function dashboard() {

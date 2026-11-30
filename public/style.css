@@ -239,8 +239,7 @@ h1 { margin: 0; color: var(--text); font-size: clamp(28px, 3.4vw, 36px); font-we
 h2 { margin: 32px 0 14px; color: var(--text); font-size: 22px; font-weight: 650; line-height: 1.25; letter-spacing: -.022em; }
 h3 { margin: 20px 0 10px; color: var(--text); font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
 p { margin: 0 0 16px; color: var(--text-secondary); }
-.mode-badge { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; padding: 6px 10px; border: 1px solid var(--separator); border-radius: 999px; background: var(--surface); color: var(--text-secondary); font-size: 11px; font-weight: 600; white-space: nowrap; }
-.mode-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
+
 .content-frame > h2:first-child { margin-top: 0; }
 
 /* Visão geral */
@@ -466,12 +465,10 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   :root { --page-gutter: 16px; --topbar-height: 62px; }
   .topbar { gap: 8px; }
   .topbar-actions { gap: 4px; }
-  .topbar-heading .eyebrow { display: none; }
   .current-school { font-size: 14px; }
   .school-switch select { min-width: 130px; max-width: 150px; }
   .content-frame { padding-top: 20px; padding-bottom: 56px; }
   .page-heading { flex-direction: column; gap: 10px; margin-bottom: 22px; }
-  .mode-badge { align-self: flex-start; }
   h1 { font-size: 28px; }
   h2 { font-size: 20px; }
   .overview { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

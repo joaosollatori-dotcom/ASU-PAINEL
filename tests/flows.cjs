@@ -74,6 +74,15 @@ test('link mágico confirma a sessão e abre o painel',async()=>{
   const write=writes.find(item=>item.path.endsWith('/auth/magic'));assert.ok(write);
   assert.equal(JSON.parse(write.body).accessToken,'test-access');assert.deepEqual(errors,[]);
 });
+test('topbar exibe o módulo atual e remove o selo de API',async()=>{
+  await open('matriculas');
+  assert.equal(await page.locator('#module-title').innerText(),'Matrículas e histórico da unidade');
+  assert.equal(await page.locator('.mode-badge').count(),0);
+  assert.doesNotMatch(await page.locator('.topbar-heading').innerText(),/Unidade A/);
+  await go('alunos');
+  assert.equal(await page.locator('#module-title').innerText(),'Participantes');
+  assert.equal(await page.locator('.mode-badge').count(),0);
+});
 test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),0);assert.equal(await page.locator('#student-document-filter select').inputValue(),'');});
 test('troca de unidade limpa participante e indicadores usam unidade',async()=>{
   await open('alunos?student=2');await page.locator('#unit-picker').selectOption('2');await page.waitForFunction(()=>!location.hash.includes('student='));await page.locator('#app h1').filter({hasText:'Participantes'}).waitFor();
