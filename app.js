@@ -18,6 +18,9 @@ let currentUnit = Number(localStorage.getItem("asu-unit") || 1);
 let auth = null;
 let authLoading = true;
 let loginChallenge = null;
+const LOGIN_CHALLENGE_KEY = "asu-login-challenge";
+const DEFAULT_OTP_MS = 60 * 60 * 1000;
+let verifyCountdownTimer = null;
 let renderVersion = 0;
 let activeHash = location.hash;
 let restoringHash = false;
@@ -52,6 +55,56 @@ function starsView(stars) {
 }
 function canLeave() { return !dirtyForms.size || confirm("Há alterações não salvas. Deseja descartá-las e sair?"); }
 function saved(form) { dirtyForms.delete(form); }
+function normalizeLoginChallenge(value) {
+  if (!value?.challengeId) return null;
+  const now = Date.now();
+  const issuedAtMs = Number(value.issuedAtMs) || now;
+  let expiresAtMs = Number(value.expiresAtMs);
+  if (!Number.isFinite(expiresAtMs)) {
+    const parsed = value.expiresAt ? Date.parse(value.expiresAt) : NaN;
+    expiresAtMs = Number.isFinite(parsed) ? parsed : issuedAtMs + DEFAULT_OTP_MS;
+  }
+  return expiresAtMs > now ? {...value, issuedAtMs, expiresAtMs} : null;
+}
+function saveLoginChallenge(value) {
+  const normalized = normalizeLoginChallenge(value);
+  if (!normalized) { clearLoginChallenge(); return null; }
+  loginChallenge = normalized;
+  try { localStorage.setItem(LOGIN_CHALLENGE_KEY, JSON.stringify(normalized)); } catch {}
+  return normalized;
+}
+function restoreLoginChallenge() {
+  if (loginChallenge) {
+    const current = normalizeLoginChallenge(loginChallenge);
+    if (current) { loginChallenge = current; return current; }
+  }
+  try {
+    const raw = localStorage.getItem(LOGIN_CHALLENGE_KEY);
+    if (!raw) return null;
+    const stored = normalizeLoginChallenge(JSON.parse(raw));
+    if (!stored) { localStorage.removeItem(LOGIN_CHALLENGE_KEY); loginChallenge = null; return null; }
+    loginChallenge = stored;
+    return stored;
+  } catch {
+    try { localStorage.removeItem(LOGIN_CHALLENGE_KEY); } catch {}
+    loginChallenge = null;
+    return null;
+  }
+}
+function clearLoginChallenge() {
+  loginChallenge = null;
+  if (verifyCountdownTimer) { clearInterval(verifyCountdownTimer); verifyCountdownTimer = null; }
+  try { localStorage.removeItem(LOGIN_CHALLENGE_KEY); } catch {}
+}
+function countdownText(remainingMs) {
+  const total = Math.max(0, Math.ceil(remainingMs / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2,"0")}:${String(seconds).padStart(2,"0")}`
+    : `${String(minutes).padStart(2,"0")}:${String(seconds).padStart(2,"0")}`;
+}
 function connectionState(text, ok) {
   const indicator=$(".online-indicator");
   if(indicator) { indicator.title=text; indicator.style.background=ok?"#15803d":"#b45309"; indicator.setAttribute("aria-label",text); }
@@ -291,7 +344,7 @@ function loadingPage() {
 async function logout() {
   try { await request("/api/v1/auth/logout", { method: "POST" }); } catch {}
   auth = null;
-  loginChallenge = null;
+  clearLoginChallenge();
   closeAccountMenu();
   setNavOpen(false);
   location.hash = "entrar";
@@ -1018,6 +1071,12 @@ function verifyPage() {
     <span class="eyebrow">Confirmação de acesso</span>
     <h1>Confirme seu e-mail</h1>
     <p class="auth-lead">Enviamos um link de acesso para <strong>${esc(loginChallenge?.email || "seu e-mail")}</strong>. Clique no link para entrar. Se o e-mail também mostrar um código de verificação, você pode digitá-lo abaixo.</p>
+    <div class="verify-timer" id="verify-timer" role="timer" aria-label="Tempo restante do código">
+      <div class="verify-timer-ring" aria-hidden="true">
+        <svg viewBox="0 0 44 44"><circle class="verify-timer-track" cx="22" cy="22" r="18"></circle><circle class="verify-timer-progress" id="verify-ring-progress" cx="22" cy="22" r="18"></circle></svg>
+      </div>
+      <div class="verify-timer-copy"><span>Código válido por</span><strong id="verify-countdown">--:--</strong><small>Você pode sair para abrir o e-mail; esta tela continua ativa.</small></div>
+    </div>
     <form id="verify-form" class="panel">
       <label>Código de verificação<input name="code" inputmode="numeric" pattern="[0-9]{6,10}" minlength="6" maxlength="10" autocomplete="one-time-code"></label>
       <button>Entrar com código</button>
@@ -1026,6 +1085,38 @@ function verifyPage() {
     </form>
     <p class="auth-links"><a href="#entrar">Voltar ao login</a></p>
   </div>`;
+}
+
+function startVerifyCountdown() {
+  if (verifyCountdownTimer) { clearInterval(verifyCountdownTimer); verifyCountdownTimer = null; }
+  const display = $("#verify-countdown");
+  const ring = $("#verify-ring-progress");
+  const timer = $("#verify-timer");
+  if (!display || !loginChallenge) return;
+  const expiresAt = Number(loginChallenge.expiresAtMs);
+  const issuedAt = Number(loginChallenge.issuedAtMs) || Date.now();
+  const total = Math.max(expiresAt - issuedAt, 1);
+  const circumference = 2 * Math.PI * 18;
+  if (ring) { ring.style.strokeDasharray = String(circumference); ring.style.strokeDashoffset = "0"; }
+  const tick = () => {
+    const remaining = expiresAt - Date.now();
+    if (remaining <= 0) {
+      clearInterval(verifyCountdownTimer); verifyCountdownTimer = null;
+      clearLoginChallenge();
+      toast("Código expirado. Solicite um novo código.");
+      if (location.hash === "#entrar") render(); else location.hash = "entrar";
+      return;
+    }
+    display.textContent = countdownText(remaining);
+    if (timer) timer.setAttribute("aria-label", `Código válido por ${countdownText(remaining)}`);
+    if (ring) {
+      const ratio = Math.max(0, Math.min(1, remaining / total));
+      ring.style.strokeDashoffset = String(circumference * (1 - ratio));
+    }
+    if (timer) timer.classList.toggle("is-warning", remaining <= 60_000);
+  };
+  tick();
+  verifyCountdownTimer = setInterval(tick, 1000);
 }
 
 function unitSelectionPage() {
@@ -1160,11 +1251,64 @@ async function auditPage() {
 
 function bindAuth(route) {
   const loginForm=$("#login-form");
-  if(loginForm)loginForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(loginForm));const result=await request("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email:raw.email,password:raw.password})});if(result?.userId){auth=result;loginChallenge=null;if(auth.selectedUnit){currentUnit=Number(auth.selectedUnit)||currentUnit;localStorage.setItem("asu-unit",currentUnit);}location.hash="inicio";render();return;}loginChallenge=result;location.hash="verificar";render();}catch(error){const box=$("#login-error");if(box){box.hidden=false;box.textContent=error.message||"Falha no login.";}console.error("ASU login:",error.status,error.message);reportError(error);}};
+  if(loginForm)loginForm.onsubmit=async event=>{
+    event.preventDefault();
+    if(loginForm.dataset.busy)return;
+    loginForm.dataset.busy="true";
+    const button=loginForm.querySelector("button");
+    if(button)button.disabled=true;
+    try{
+      const raw=Object.fromEntries(new FormData(loginForm));
+      const result=await request("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email:raw.email,password:raw.password})});
+      dirtyForms.clear();
+      if(result?.userId){auth=result;clearLoginChallenge();if(auth.selectedUnit){currentUnit=Number(auth.selectedUnit)||currentUnit;localStorage.setItem("asu-unit",currentUnit);}location.hash="inicio";render();return;}
+      saveLoginChallenge(result);location.hash="verificar";render();
+    }catch(error){
+      const box=$("#login-error");if(box){box.hidden=false;box.textContent=error.message||"Falha no login.";}
+      console.error("ASU login:",error.status,error.message);reportError(error);
+    }finally{
+      delete loginForm.dataset.busy;
+      if(button)button.disabled=false;
+    }
+  };
   const verifyForm=$("#verify-form");
-  if(verifyForm)verifyForm.onsubmit=async event=>{event.preventDefault();try{const code=new FormData(verifyForm).get("code");auth=await request("/api/v1/auth/verify",{method:"POST",body:JSON.stringify({challengeId:loginChallenge.challengeId,code})});loginChallenge=null;if(auth.selectedUnit){currentUnit=auth.selectedUnit;localStorage.setItem("asu-unit",currentUnit);}location.hash="inicio";render();}catch(error){const box=$("#verify-error");if(box){box.hidden=false;box.textContent=error.message||"Falha na verificação.";}console.error("ASU verify:",error.status,error.message);reportError(error);}};
+  if(verifyForm) startVerifyCountdown();
+  if(verifyForm)verifyForm.onsubmit=async event=>{
+    event.preventDefault();
+    if(verifyForm.dataset.busy)return;
+    verifyForm.dataset.busy="true";
+    const button=verifyForm.querySelector("button");
+    if(button)button.disabled=true;
+    try{
+      const code=new FormData(verifyForm).get("code");
+      auth=await request("/api/v1/auth/verify",{method:"POST",body:JSON.stringify({challengeId:loginChallenge.challengeId,code})});
+      dirtyForms.clear();
+      clearLoginChallenge();
+      if(auth.selectedUnit){currentUnit=auth.selectedUnit;localStorage.setItem("asu-unit",currentUnit);}
+      location.hash="inicio";render();
+    }catch(error){
+      const box=$("#verify-error");if(box){box.hidden=false;box.textContent=error.message||"Falha na verificação.";}
+      console.error("ASU verify:",error.status,error.message);reportError(error);
+    }finally{
+      delete verifyForm.dataset.busy;
+      if(button)button.disabled=false;
+    }
+  };
   const resend=$("#resend-code");
-  if(resend)resend.onclick=async()=>{try{await request("/api/v1/auth/resend",{method:"POST",body:JSON.stringify({challengeId:loginChallenge.challengeId})});toast("Novo código enviado.");}catch(error){reportError(error);}};
+  if(resend)resend.onclick=async()=>{
+    if(resend.disabled)return;
+    resend.disabled=true;
+    try{
+      const updated=await request("/api/v1/auth/resend",{method:"POST",body:JSON.stringify({challengeId:loginChallenge.challengeId})});
+      if(updated?.challengeId) saveLoginChallenge(updated);
+      startVerifyCountdown();
+      toast("Novo código enviado.");
+    }
+    catch(error){reportError(error);}
+    finally{setTimeout(()=>{resend.disabled=false;},60000);}
+  };
+  const backToLogin=verifyForm?.closest(".auth-card")?.querySelector('a[href="#entrar"]');
+  if(backToLogin) backToLogin.onclick=()=>clearLoginChallenge();
   const requestForm=$("#access-request-form");
   if(requestForm)requestForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(requestForm));await request("/api/v1/auth/access-request",{method:"POST",body:JSON.stringify({...raw,unit:Number(raw.unit)})});toast("Solicitação enviada. Aguarde a análise da direção.");location.hash="entrar";render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-unit]").forEach(button=>button.onclick=async()=>{try{auth=await request("/api/v1/auth/select-unit",{method:"POST",body:JSON.stringify({unit:Number(button.dataset.unit)})});currentUnit=Number(button.dataset.unit);localStorage.setItem("asu-unit",currentUnit);location.hash="inicio";render();}catch(error){reportError(error);}});
@@ -1250,6 +1394,10 @@ async function render() {
   clearTimeout(pendingFormTimer);
   if (pending && location.hash !== pending.hash) history.replaceState(null, "", pending.hash);
   const route=(location.hash.slice(1)||"inicio").split("?")[0];
+  if(!auth && !loginChallenge) restoreLoginChallenge();
+  if(!auth && loginChallenge && route!=="verificar" && route!=="solicitar-acesso"){
+    history.replaceState(null,"","#verificar");activeHash="#verificar";return render();
+  }
   const app=$("#app");
   app.setAttribute("aria-busy","true");
   app.innerHTML=loadingPage();
@@ -1288,7 +1436,7 @@ async function render() {
   } catch(error) {
     if(version!==renderVersion)return;
     if(error.status===401){
-      auth=null;loginChallenge=null;
+      auth=null;clearLoginChallenge();
       document.body.classList.add("auth-mode");
       $("#main-nav").innerHTML="";
       app.innerHTML=loginPage();bindAuth("entrar");
@@ -1508,9 +1656,10 @@ async function consumeMagicLink() {
 }
 initShell();
 async function bootstrap() {
+  restoreLoginChallenge();
   try {
     if(!(await consumeMagicLink())) auth=await request("/api/v1/auth/me");
-    if(auth?.selectedUnit) currentUnit=Number(auth.selectedUnit)||currentUnit;
+    if(auth){ clearLoginChallenge(); if(auth.selectedUnit) currentUnit=Number(auth.selectedUnit)||currentUnit; }
   } catch(error) { auth=null; }
   authLoading=false;
   render();

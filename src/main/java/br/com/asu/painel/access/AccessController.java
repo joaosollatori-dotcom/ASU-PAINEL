@@ -49,7 +49,7 @@ public class AccessController {
     }
 
     @PostMapping("/resend")
-    MessageView resend(@RequestBody ResendInput input, HttpServletRequest request) {
+    ChallengeView resend(@RequestBody ResendInput input, HttpServletRequest request) {
         return service.resend(input, request);
     }
 

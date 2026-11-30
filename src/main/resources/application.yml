@@ -44,4 +44,5 @@ asu:
     session-minutes: ${AUTH_SESSION_MINUTES:60}
     refresh-days: ${AUTH_REFRESH_DAYS:30}
     email-verification-enabled: ${AUTH_EMAIL_VERIFICATION_ENABLED:true}
+    otp-expiry-minutes: ${AUTH_OTP_EXPIRY_MINUTES:60}
     invite-expiry-days: ${AUTH_INVITE_EXPIRY_DAYS:7}

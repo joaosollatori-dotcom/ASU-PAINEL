@@ -152,6 +152,10 @@ test('login com código e escolha de unidade',async()=>{
   await page.locator('#login-form [name="password"]').fill('senha');
   await page.locator('#login-form button').click();
   await page.locator('#verify-form').waitFor();
+  assert.match(await page.locator('#verify-countdown').innerText(), /^\d{1,2}:\d{2}(?::\d{2})?$/);
+  await page.reload();
+  await page.locator('#verify-form').waitFor();
+  assert.match(await page.locator('#verify-countdown').innerText(), /^\d{1,2}:\d{2}(?::\d{2})?$/);
   await page.locator('#verify-form [name="code"]').fill('12345678');
   await page.locator('#verify-form button').first().click();
   await page.locator('.unit-option').first().waitFor();

@@ -30,7 +30,7 @@ public final class AccessDtos {
     }
     public record MeView(UUID userId, String name, String email, boolean hasPhoto, List<UnitView> units,
             Integer selectedUnit, List<String> permissions, List<ProfileView> profiles) {}
-    public record ChallengeView(String challengeId, String email, String message) {}
+    public record ChallengeView(String challengeId, String email, String message, String expiresAt) {}
     public record UserAccessView(long appUserId, UUID userId, String name, String email, String status,
             Integer unitId, String unitName, Integer profileId, String profileName, boolean active,
             String validFrom, String validUntil, String lastLoginAt, Long accessId, boolean hasPhoto) {}

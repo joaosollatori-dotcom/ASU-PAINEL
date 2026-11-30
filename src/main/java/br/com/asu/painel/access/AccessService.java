@@ -68,6 +68,7 @@ public class AccessService {
     @Value("${asu.auth.session-minutes:60}") private long sessionMinutes;
     @Value("${asu.auth.refresh-days:30}") private long refreshDays;
     @Value("${asu.auth.email-verification-enabled:true}") private boolean emailVerificationEnabled;
+    @Value("${asu.auth.otp-expiry-minutes:60}") private long otpExpiryMinutes;
     @Value("${asu.auth.invite-expiry-days:7}") private long inviteExpiryDays;
 
     public AccessService(JdbcClient jdbc, SupabaseAuthClient auth, ObjectMapper json, AccessCache cache) {
@@ -269,15 +270,16 @@ public class AccessService {
         }
         auth.sendOtp(email);
         UUID challengeId = UUID.randomUUID();
+        OffsetDateTime expiresAt = OffsetDateTime.now().plusMinutes(otpExpiryMinutes);
         jdbc.sql("""
                 INSERT INTO login_challenges(id,email,app_user,expires_at)
                 VALUES (:id,:email,:appUser,:expiresAt)
                 """).param("id", challengeId).param("email", email).param("appUser", context.appUserId())
-                .param("expiresAt", OffsetDateTime.now().plusMinutes(10)).update();
+                .param("expiresAt", expiresAt).update();
         audit(context.userId(), context.personIdentityId(), context.unitId(), "LOGIN_CHALLENGE", "auth",
                 maskEmail(email), null, null, request);
         return new ChallengeView(challengeId.toString(), maskEmail(email),
-                "Código de verificação enviado para o e-mail cadastrado.");
+                "Código de verificação enviado para o e-mail cadastrado.", expiresAt.toString());
     }
 
     public MeView verify(VerifyInput input, HttpServletRequest request, HttpServletResponse response) {
@@ -332,7 +334,7 @@ public class AccessService {
         return me(context, null);
     }
 
-    public MessageView resend(ResendInput input, HttpServletRequest request) {
+    public ChallengeView resend(ResendInput input, HttpServletRequest request) {
         if (input == null || blank(input.challengeId())) throw new BusinessException("Desafio de login inválido.");
         UUID challengeId;
         try { challengeId = UUID.fromString(input.challengeId()); }
@@ -346,10 +348,11 @@ public class AccessService {
         }
         String email = string(challenge.get("email"));
         auth.sendOtp(email);
+        OffsetDateTime expiresAt = OffsetDateTime.now().plusMinutes(otpExpiryMinutes);
         jdbc.sql("UPDATE login_challenges SET expires_at=:expires,attempts=0 WHERE id=:id")
-                .param("expires", OffsetDateTime.now().plusMinutes(10)).param("id", challengeId).update();
+                .param("expires", expiresAt).param("id", challengeId).update();
         audit(null, null, null, "LOGIN_CODE_RESENT", "auth", maskEmail(email), null, null, request);
-        return new MessageView("Novo código enviado.");
+        return new ChallengeView(challengeId.toString(), maskEmail(email), "Novo código enviado.", expiresAt.toString());
     }
 
     public MeView refresh(HttpServletRequest request, HttpServletResponse response) {

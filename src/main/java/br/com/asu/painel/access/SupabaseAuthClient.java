@@ -61,6 +61,9 @@ public class SupabaseAuthClient {
                     .body(Map.of("email", email, "create_user", false))
                     .retrieve().toBodilessEntity();
         } catch (RestClientResponseException error) {
+            if (error.getStatusCode().value() == 429) {
+                throw new BusinessException("Muitos códigos solicitados. Aguarde alguns minutos e tente novamente.");
+            }
             throw new BusinessException("Não foi possível enviar o código de verificação.");
         } catch (RestClientException error) {
             throw new BusinessException("Serviço de e-mail indisponível. Tente novamente.");
