@@ -29,10 +29,11 @@ public class GradesService {
     public List<Mark> diary(int unit, int classId, int subjectId, int period) {
         AcademicService.SchoolClass schoolClass = academic.schoolClass(unit, classId);
         AcademicService.AcademicYear year = academic.year(unit, schoolClass.year());
-        if (!"Notas".equals(schoolClass.evaluationMode())) throw new BusinessException("Esta turma não utiliza notas. Use Encontros e presença.");
+        AcademicService.Subject selectedSubject = academic.subjects(unit, classId).stream()
+                .filter(item -> item.id() == subjectId).findFirst()
+                .orElseThrow(() -> new BusinessException("Disciplina não pertence à turma selecionada."));
+        if (!"Notas".equals(selectedSubject.evaluationMode())) throw new BusinessException("Esta matéria não utiliza notas. Use Encontros e presença.");
         if (period < 1 || period > year.periods()) throw new BusinessException("Etapa fora do período configurado.");
-        boolean validSubject = academic.subjects(unit, classId).stream().anyMatch(item -> item.id() == subjectId);
-        if (!validSubject) throw new BusinessException("Disciplina não pertence à turma selecionada.");
         return jdbc.sql("""
                 SELECT e.id enrollment,p.name studentName,:subject subject,s.name subjectName,:period period,
                        m.grade,m.lessons,m.absences,EXISTS(SELECT 1 FROM closures z WHERE z.class=e.class AND z.period=:period) closed
@@ -69,11 +70,11 @@ public class GradesService {
         if (period < 1 || period > year.periods()) throw new BusinessException("Etapa avaliativa inválida.");
         long expected = jdbc.sql("""
                 SELECT count(*) FROM enrollments e CROSS JOIN subjects s
-                WHERE e.class=:class AND e.status='Ativa' AND s.class=:class
+                WHERE e.class=:class AND e.status='Ativa' AND s.class=:class AND s.evaluation_mode='Notas'
                 """).param("class", classId).query(Long.class).single();
         long registered = jdbc.sql("""
                 SELECT count(*) FROM marks m JOIN enrollments e ON e.id=m.enrollment JOIN subjects s ON s.id=m.subject
-                WHERE e.class=:class AND s.class=:class AND m.period=:period AND e.status='Ativa'
+                WHERE e.class=:class AND s.class=:class AND s.evaluation_mode='Notas' AND m.period=:period AND e.status='Ativa'
                 """).param("class", classId).param("period", period).query(Long.class).single();
         if (expected == 0 || registered != expected)
             throw new BusinessException("Existem lançamentos pendentes. Esperados: " + expected + ", registrados: " + registered + ".");
@@ -83,7 +84,10 @@ public class GradesService {
 
     public List<Map<String, Object>> results(int unit, int classId) {
         AcademicService.SchoolClass schoolClass = academic.schoolClass(unit, classId);
-        if (!"Notas".equals(schoolClass.evaluationMode())) return List.of();
+        if (!"Notas".equals(schoolClass.evaluationMode())
+                && academic.subjects(unit, classId).stream().noneMatch(item -> "Notas".equals(item.evaluationMode()))) {
+            return List.of();
+        }
         AcademicService.AcademicYear year = academic.year(unit, schoolClass.year());
         return jdbc.sql("""
                 SELECT e.id enrollment,p.id student,p.name student_name,s.id subject,s.name subject_name,
@@ -98,7 +102,7 @@ public class GradesService {
                               THEN 'Aprovado' ELSE 'Em recuperação' END status
                 FROM enrollments e JOIN people p ON p.id=e.student JOIN subjects s ON s.class=e.class
                 LEFT JOIN marks m ON m.enrollment=e.id AND m.subject=s.id AND m.period BETWEEN 1 AND :periods
-                WHERE e.unit=:unit AND e.class=:class AND e.status='Ativa'
+                WHERE e.unit=:unit AND e.class=:class AND e.status='Ativa' AND s.evaluation_mode='Notas'
                 GROUP BY e.id,p.id,p.name,s.id,s.name ORDER BY p.name,s.name
                 """).param("unit", unit).param("class", classId).param("grade", year.minGrade())
                 .param("periods", year.periods()).param("attendance", year.minAttendance()).query().listOfRows();

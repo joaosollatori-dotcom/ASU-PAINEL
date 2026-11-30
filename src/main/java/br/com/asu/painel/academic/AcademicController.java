@@ -1,8 +1,10 @@
 package br.com.asu.painel.academic;
 
+import br.com.asu.painel.access.RequirePermission;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,5 +40,9 @@ public class AcademicController {
     @PutMapping("/years/{id}") AcademicService.AcademicYear updateYear(@PathVariable int unitId, @PathVariable int id, @Valid @RequestBody AcademicService.AcademicYearInput input) { return service.updateYear(unitId, id, input); }
     @PutMapping("/classes/{id}") AcademicService.SchoolClass updateClass(@PathVariable int unitId, @PathVariable int id, @Valid @RequestBody AcademicService.ClassInput input) { return service.updateClass(unitId, id, input); }
     @PutMapping("/subjects/{id}") AcademicService.Subject updateSubject(@PathVariable int unitId, @PathVariable int id, @Valid @RequestBody AcademicService.SubjectInput input) { return service.updateSubject(unitId, id, input); }
+    @DeleteMapping("/classes/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) @RequirePermission("academic.manage")
+    void deleteClass(@PathVariable int unitId, @PathVariable int id) { service.deleteClass(unitId, id); }
+    @DeleteMapping("/years/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) @RequirePermission("academic.manage")
+    void deleteYear(@PathVariable int unitId, @PathVariable int id) { service.deleteYear(unitId, id); }
 
 }

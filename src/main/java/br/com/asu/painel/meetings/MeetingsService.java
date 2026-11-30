@@ -17,21 +17,26 @@ public class MeetingsService {
     private final JdbcClient jdbc;
     private final AcademicService academic;
     public MeetingsService(JdbcClient jdbc, AcademicService academic) { this.jdbc=jdbc; this.academic=academic; }
-    public record Meeting(int id, LocalDate date, String topic) {}
-    public record MeetingInput(@NotNull LocalDate date, @NotBlank String topic) {}
+    public record Meeting(int id, LocalDate date, String topic, Integer subject, String subjectName) {}
+    public record MeetingInput(@NotNull LocalDate date, @NotBlank String topic, Integer subject) {}
     public record Attendance(int enrollment, String studentName, String status, String notes) {}
     public record AttendanceInput(int enrollment, @NotBlank String status, String notes) {}
     public record AttendanceBatch(@NotNull List<@Valid AttendanceInput> entries) {}
     public List<Meeting> list(int unit, int schoolClass) {
         academic.schoolClass(unit, schoolClass);
-        return jdbc.sql("SELECT id,held_on date,topic FROM meetings WHERE unit=:unit AND class=:class ORDER BY held_on DESC,id DESC")
-            .param("unit",unit).param("class",schoolClass).query(Meeting.class).list();
+        return jdbc.sql("""
+                SELECT m.id,m.held_on date,m.topic,m.subject,coalesce(s.name,'') subjectName
+                FROM meetings m LEFT JOIN subjects s ON s.id=m.subject
+                WHERE m.unit=:unit AND m.class=:class ORDER BY m.held_on DESC,m.id DESC
+                """).param("unit",unit).param("class",schoolClass).query(Meeting.class).list();
     }
     @Transactional
     public Meeting create(int unit, int schoolClass, MeetingInput input) {
         academic.schoolClass(unit, schoolClass);
-        int id=jdbc.sql("INSERT INTO meetings(unit,class,held_on,topic) VALUES (:unit,:class,:date,:topic) RETURNING id")
-            .param("unit",unit).param("class",schoolClass).param("date",input.date()).param("topic",input.topic().trim()).query(Integer.class).single();
+        validateSubject(unit, schoolClass, input.subject());
+        int id=jdbc.sql("INSERT INTO meetings(unit,class,held_on,topic,subject) VALUES (:unit,:class,:date,:topic,:subject) RETURNING id")
+            .param("unit",unit).param("class",schoolClass).param("date",input.date()).param("topic",input.topic().trim())
+            .param("subject",input.subject()).query(Integer.class).single();
         // Snapshot the eligible participants; future class changes do not rewrite this roster.
         jdbc.sql("INSERT INTO meeting_attendance(meeting,enrollment) SELECT :meeting,id FROM enrollments WHERE unit=:unit AND class=:class AND status='Ativa'")
             .param("meeting",id).param("unit",unit).param("class",schoolClass).update();
@@ -43,8 +48,9 @@ public class MeetingsService {
         if (list(unit, schoolClass).stream().noneMatch(item -> item.id() == meeting)) {
             throw new NotFoundException("Encontro não encontrado nesta turma.");
         }
-        jdbc.sql("UPDATE meetings SET held_on=:date,topic=:topic WHERE id=:id AND unit=:unit AND class=:class")
-                .param("date", input.date()).param("topic", input.topic().trim())
+        validateSubject(unit, schoolClass, input.subject());
+        jdbc.sql("UPDATE meetings SET held_on=:date,topic=:topic,subject=:subject WHERE id=:id AND unit=:unit AND class=:class")
+                .param("date", input.date()).param("topic", input.topic().trim()).param("subject", input.subject())
                 .param("id", meeting).param("unit", unit).param("class", schoolClass).update();
         return list(unit, schoolClass).stream().filter(item -> item.id() == meeting).findFirst().orElseThrow();
     }
@@ -68,5 +74,10 @@ public class MeetingsService {
                 .param("meeting",meeting).param("enrollment",entry.enrollment()).param("status",entry.status()).param("notes",notes).update();
         }
         return attendance(unit,schoolClass,meeting);
+    }
+    private void validateSubject(int unit, int schoolClass, Integer subject) {
+        if (subject == null) return;
+        boolean valid = academic.subjects(unit, schoolClass).stream().anyMatch(item -> item.id() == subject);
+        if (!valid) throw new BusinessException("Matéria não pertence à turma selecionada.");
     }
 }

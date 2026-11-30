@@ -66,6 +66,7 @@ public class RoutePermissionPolicy {
             rule("GET", "/api/v1/units/*/academic/**", "academic.read"),
             rule("POST", "/api/v1/units/*/academic/**", "academic.manage"),
             rule("PUT", "/api/v1/units/*/academic/**", "academic.manage"),
+            rule("DELETE", "/api/v1/units/*/academic/**", "academic.manage"),
 
             rule("GET", "/api/v1/units/*/classes/*/diary", "grades.read"),
             rule("PUT", "/api/v1/units/*/classes/*/diary", "grades.write"),

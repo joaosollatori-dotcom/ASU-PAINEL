@@ -106,8 +106,9 @@ test('presença começa não registrada e salva por encontro com observação',a
     if(route.request().method()==='PUT'){writes.push({path:route.request().url(),body:route.request().postData()});}
     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{enrollment:30,studentName:'Participante',status:'Não registrada',notes:''}])});
   });
-  await open('encontros?class=20&meeting=70');assert.equal(await page.locator('[name="status_30"]').inputValue(),'Não registrada');
-  await page.locator('[name="status_30"]').selectOption('Presente');await page.locator('[name="notes_30"]').fill('Acompanhamento');await page.locator('#attendance-form button').click();
+  await open('encontros?class=20&meeting=70');const attendanceRow=page.locator('.attendance-row[data-enrollment="30"]');
+  assert.equal(await attendanceRow.locator('[data-attendance-p]').isChecked(),false);assert.equal(await attendanceRow.locator('[data-attendance-f]').isChecked(),false);
+  await attendanceRow.locator('[data-attendance-p]').check();await attendanceRow.locator('.attendance-notes').fill('Acompanhamento');await page.locator('#attendance-form button').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Chamada salva.');assert.deepEqual(JSON.parse(writes[0].body).entries,[{enrollment:30,status:'Presente',notes:'Acompanhamento'}]);
 });
 test('atividade sem notas conduz a encontros e não apresenta boletim',async()=>{
@@ -281,4 +282,23 @@ test('após salvar formulário permanece na mesma página e restaura a rolagem',
   assert.equal(await page.evaluate(()=>location.hash),'#alunos?new=1');
   const after=await page.evaluate(()=>window.scrollY);
   assert.ok(Math.abs(after-before)<=4,`scroll esperado ${before}, obtido ${after}`);
+});
+
+test('turma reúne várias matérias e permite excluir turma e ano',async()=>{
+  await open('turmas?class=20');
+  assert.match(await page.locator('#app').innerText(),/Matérias e educadores/);
+  await page.locator('#class-subject-form [name="name"]').fill('Língua Portuguesa');
+  await page.locator('#class-subject-form button').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Matéria adicionada.'));
+  const subjectWrite=writes.find(item=>item.path.endsWith('/academic/subjects'));
+  assert.equal(JSON.parse(subjectWrite.body).schoolClass,20);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('[data-delete-class="20"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Turma excluída.');
+  assert.ok(writes.some(item=>item.path.endsWith('/academic/classes/20')));
+  await go('anos');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('[data-delete-year="10"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Ano letivo excluído.');
+  assert.ok(writes.some(item=>item.path.endsWith('/academic/years/10')));
 });

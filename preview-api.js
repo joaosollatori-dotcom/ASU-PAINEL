@@ -18,8 +18,8 @@ window.createPreviewApi = function createPreviewApi() {
         {id:104,unit:1,category:"Professor",name:"João Mendes",email:"joao@asu.edu.br",phone:"(68) 99999-0104",birth:"",education:"Licenciatura em Matemática",contract:"CLT"}
       ],
       years:[{id:111,unit:1,name:"2026",periods:4,minGrade:6,minAttendance:75}],
-      classes:[{id:121,unit:1,year:111,name:"6º A",course:"Ensino Fundamental",stage:"Anos finais",grade:"6º ano",shift:"Manhã",capacity:30}],
-      subjects:[{id:131,unit:1,schoolClass:121,name:"Matemática",teacher:104}],
+      classes:[{id:121,unit:1,year:111,name:"6º A",course:"Ensino Fundamental",stage:"Anos finais",grade:"6º ano",shift:"Manhã",capacity:30,evaluationMode:"Notas"}],
+      subjects:[{id:131,unit:1,schoolClass:121,name:"Matemática",teacher:104,evaluationMode:"Notas"}],
       enrollments:[{id:141,unit:1,student:101,schoolClass:121,year:111,origin:"Matrícula presencial",status:"Ativa",previous:null}],
       applications:[],
       marks:[{enrollment:141,subject:131,period:1,grade:8.5,lessons:20,absences:1}],
@@ -34,8 +34,8 @@ window.createPreviewApi = function createPreviewApi() {
         {id:202,unit:2,category:"Professor",name:"Raquel Alves",email:"raquel@asu.edu.br",phone:"(68) 99999-0202",birth:"",education:"Licenciatura em Letras",contract:"CLT"}
       ],
       years:[{id:211,unit:2,name:"2026",periods:4,minGrade:6,minAttendance:75}],
-      classes:[{id:221,unit:2,year:211,name:"5º A",course:"Ensino Fundamental",stage:"Anos iniciais",grade:"5º ano",shift:"Tarde",capacity:25}],
-      subjects:[{id:231,unit:2,schoolClass:221,name:"Língua Portuguesa",teacher:202}],
+      classes:[{id:221,unit:2,year:211,name:"5º A",course:"Ensino Fundamental",stage:"Anos iniciais",grade:"5º ano",shift:"Tarde",capacity:25,evaluationMode:"Notas"}],
+      subjects:[{id:231,unit:2,schoolClass:221,name:"Língua Portuguesa",teacher:202,evaluationMode:"Notas"}],
       enrollments:[{id:241,unit:2,student:201,schoolClass:221,year:211,origin:"Matrícula online",status:"Ativa",previous:null}],
       applications:[],marks:[],books:[],copies:[],loans:[],items:[],movements:[]
     }
@@ -54,7 +54,7 @@ window.createPreviewApi = function createPreviewApi() {
   };
   const subjectsView = (id,classId) => {
     const d=unitData(id);
-    return d.subjects.filter(item=>!classId||item.schoolClass===Number(classId)).map(item=>({...item,className:byId(d.classes,item.schoolClass)?.name||"",teacherName:byId(d.people,item.teacher)?.name||""}));
+    return d.subjects.filter(item=>!classId||item.schoolClass===Number(classId)).map(item=>({...item,evaluationMode:item.evaluationMode||"Notas",className:byId(d.classes,item.schoolClass)?.name||"",teacherName:byId(d.people,item.teacher)?.name||""}));
   };
   const enrollmentsView = id => {
     const d=unitData(id);
@@ -108,10 +108,18 @@ window.createPreviewApi = function createPreviewApi() {
       const category=url.searchParams.get("category"); return clone(d.people.filter(person=>!category||person.category===category));
     }
     if(area==="academic") {
-      const resource=parts[5];
+      const resource=parts[5];const id=Number(parts[6]);
+      if(method==="DELETE"&&resource==="classes"){
+        if(d.enrollments.some(item=>item.schoolClass===id))throw new Error("Não é possível excluir uma turma com matrículas.");
+        d.subjects=d.subjects.filter(item=>item.schoolClass!==id);d.classes=d.classes.filter(item=>item.id!==id);return clone({});
+      }
+      if(method==="DELETE"&&resource==="years"){
+        if(d.classes.some(item=>item.year===id))throw new Error("Não é possível excluir um ano letivo com turmas.");
+        d.years=d.years.filter(item=>item.id!==id);return clone({});
+      }
       if(resource==="years") {if(method==="POST"){const item={id:nextId(),unit,...payload};d.years.push(item);return clone(item);}return clone(d.years);}
-      if(resource==="classes") {if(method==="POST"){const item={id:nextId(),unit,...payload};d.classes.push(item);return clone(classesView(unit).find(value=>value.id===item.id));}return clone(classesView(unit));}
-      if(resource==="subjects") {if(method==="POST"){const item={id:nextId(),unit,...payload};d.subjects.push(item);return clone(subjectsView(unit).find(value=>value.id===item.id));}return clone(subjectsView(unit,url.searchParams.get("classId")));}
+      if(resource==="classes") {if(method==="POST"){const item={id:nextId(),unit,evaluationMode:payload.evaluationMode||"Notas",...payload};d.classes.push(item);return clone(classesView(unit).find(value=>value.id===item.id));}return clone(classesView(unit));}
+      if(resource==="subjects") {if(method==="POST"){const item={id:nextId(),unit,evaluationMode:payload.evaluationMode||"Notas",...payload};d.subjects.push(item);return clone(subjectsView(unit).find(value=>value.id===item.id));}return clone(subjectsView(unit,url.searchParams.get("classId")));}
     }
     if(area==="students") {
       const studentId=Number(parts[5]);const resource=parts[6];const person=byId(d.people,studentId);
