@@ -20,7 +20,7 @@ beforeEach(async()=>{
   if(page)await page.close();page=await browser.newPage();writes=[];errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),url=new URL(req.url()),endpoint=url.pathname,unit=Number(endpoint.split('/')[4]);
-    let result=[];if(req.method()!=='GET'){writes.push({path:endpoint,body:req.postData()});result={id:99,token:'test-token'};}
+    let result=[];if(req.method()!=='GET'){writes.push({path:endpoint,body:req.postData()});result=endpoint.endsWith('/close-year')?{closed:1}:endpoint.endsWith('/enrollments/history')?{created:1,skipped:0}:{id:99,token:'test-token'};}
     else if(endpoint==='/api/v1/units')result=[{id:1,name:'Unidade A'},{id:2,name:'Unidade B'}];
     else if(endpoint==='/api/v1/dashboard')result={totals:{students:200,classes:30,activeEnrollments:400,subjectsWithoutTeacher:20},units:[{id:1,name:'Unidade A',students:2,classes:1,active_enrollments:1,subjects_without_teacher:0},{id:2,name:'Unidade B',students:0,classes:0,active_enrollments:0,subjects_without_teacher:0}]};
     else if(unit===2)result=[];
@@ -98,7 +98,7 @@ test('saúde distingue desconhecimento e ausência declarada',async()=>{
 });
 test('todas as áreas abrem sem erro de execução',async()=>{
  await open('inicio');
- for(const route of ['unidades','pessoas','alunos','prematriculas','matriculas','documentos-aluno','uniformes','config-matriculas','anos','turmas','disciplinas','encontros','diario','resultados','acervo','exemplares','emprestimos','materiais','almoxarifado','conexao']){
+ for(const route of ['unidades','pessoas','alunos','prematriculas','matriculas','historico-unidade','documentos-aluno','uniformes','config-matriculas','anos','turmas','disciplinas','encontros','diario','resultados','acervo','exemplares','emprestimos','materiais','almoxarifado','conexao']){
   await go(route);assert.equal(await page.locator('#app .operation-error').count(),0,route);assert.doesNotMatch(await page.locator('#app h1').innerText(),/Não foi possível/);assert.deepEqual(errors,[],route);
  }
  if(process.env.ASU_SCREENSHOT){await go('alunos?student=2');await page.screenshot({path:process.env.ASU_SCREENSHOT,fullPage:true});}
@@ -116,6 +116,34 @@ test('pré-inscrição admite responsável com vínculo diferente de mãe e pai'
  await open('prematriculas');await page.locator('details').evaluateAll(nodes=>nodes.forEach(node=>node.open=true));
  await page.locator('#application-form [name="year"]').selectOption('10');await page.locator('#application-form [name="name"]').fill('Participante');await page.locator('#application-form [name="birth"]').fill('2010-01-02');await page.locator('[name="otherRelationship"]').fill('Avó');await page.locator('[name="otherName"]').fill('Responsável indicado');await page.locator('#application-form button').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Inscrição recebida.');
  const write=writes.find(item=>item.path.endsWith('/enrollment-applications'));const guardian=JSON.parse(write.body).student.additionalGuardians[0];assert.equal(guardian.relationship,'Avó');assert.equal(guardian.person.authorizedPickup,false);
+});
+test('ficha oferece pré-matrícula para o ano seguinte',async()=>{
+ await open('alunos?student=2');
+ const button=page.locator('[data-pre-enrollment]');
+ assert.equal(await button.count(),1);
+ assert.equal(await button.getAttribute('data-year'),String(new Date().getFullYear()+1));
+ page.once('dialog',dialog=>dialog.accept());
+ await button.click();
+ await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Pré-matrícula registrada.');
+ const write=writes.find(item=>item.path.endsWith('/students/2/pre-enrollment'));
+ assert.ok(write);assert.equal(write.body,'{}');
+});
+test('histórico da unidade encerra o ano e lança participantes',async()=>{
+ await open('historico-unidade');
+ assert.match(await page.locator('#app h1').innerText(),/Histórico da unidade/);
+ assert.match(await page.locator('#app').innerText(),/2026/);
+ page.once('dialog',dialog=>dialog.accept());
+ await page.locator('[data-close-year]').click();
+ await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('concluída'));
+ const close=writes.find(item=>item.path.endsWith('/enrollments/close-year'));
+ assert.ok(close);assert.deepEqual(JSON.parse(close.body),{year:10});
+ await page.locator('details').filter({has:page.locator('#history-bulk-form')}).locator('summary').click();
+ await page.locator('#history-bulk-form [name="schoolClass"]').selectOption('20');
+ await page.locator('#history-bulk-form [name="students"]').selectOption(['1']);
+ await page.locator('#history-bulk-form button').click();
+ await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('lançada'));
+ const bulk=writes.find(item=>item.path.endsWith('/enrollments/history'));
+ assert.ok(bulk);assert.deepEqual(JSON.parse(bulk.body),{year:10,schoolClass:20,students:[1]});
 });
 test('sidebar abre sanfonas por teclado e acompanha a página ativa',async()=>{
  await open('inicio');

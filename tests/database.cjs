@@ -38,5 +38,15 @@ test('migrações preservam registros; notas parciais não aprovam; quantidades 
  const before=(await queryNamed(db,rule,{unit:1,application:1})).rows;assert.ok(before.length>0);
  await db.exec("INSERT INTO application_documents(unit,application,document_type,status,notes) SELECT 1,1,name,'Dispensado','Motivo registrado' FROM required_documents WHERE unit=1 AND active AND required;");
  assert.equal((await queryNamed(db,rule,{unit:1,application:1})).rows.length,0);
+ // Pré-matrícula do aluno existente: uma por ano, liberada após cancelamento.
+ await db.exec("INSERT INTO people(id,unit,name,category,birth) VALUES(2,1,'Participante Pré','Aluno','2011-01-01');");
+ await db.query("INSERT INTO enrollment_applications(id,unit,year,kind,student,student_name,birth_date,guardian_name,guardian_phone) VALUES(2,1,1,'Rematrícula',2,'Participante Pré','2011-01-01','Responsável','000')");
+ await assert.rejects(db.query("INSERT INTO enrollment_applications(id,unit,year,kind,student,student_name,birth_date,guardian_name,guardian_phone) VALUES(3,1,1,'Rematrícula',2,'Participante Pré','2011-01-01','Responsável','000')"));
+ await db.query("UPDATE enrollment_applications SET status='Cancelada' WHERE student=2");
+ await db.query("INSERT INTO enrollment_applications(id,unit,year,kind,student,student_name,birth_date,guardian_name,guardian_phone) VALUES(3,1,1,'Rematrícula',2,'Participante Pré','2011-01-01','Responsável','000')");
+ assert.equal((await db.query('SELECT count(*)::int total FROM enrollment_applications WHERE student=2')).rows[0].total,2);
+ // Histórico encerrado continua gravado sem ocupar vaga ativa.
+ await db.exec("INSERT INTO enrollments(id,unit,student,class,year,origin,status) VALUES(2,1,2,1,1,'Histórico da unidade','Concluída');");
+ assert.equal((await db.query("SELECT count(*)::int total FROM enrollments WHERE student=2 AND status='Concluída'")).rows[0].total,1);
  } finally {await db.close();}
 });
