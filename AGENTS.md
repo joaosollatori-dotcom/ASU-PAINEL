@@ -1,0 +1,46 @@
+# AGENTS.md
+
+## Projeto
+
+Painel ASU: backend TypeScript em Cloudflare Workers (Hono + Drizzle + postgres.js + Hyperdrive) e frontend estático em `public/`. O antigo backend Java/Spring foi removido.
+
+## Comandos
+
+```sh
+npm run typecheck
+npm test                 # migrações em PGlite + serviços reais
+npm run test:browser     # Playwright
+npx wrangler deploy --dry-run --outdir=dist
+```
+
+## Convenções
+
+- Serviços recebem `Database` de `src/db/client.ts` e usam `sql` do Drizzle.
+- Rotas Hono ficam em `src/routes/*` e aplicam `requirePermission('...')`.
+- Validação de entrada com Zod em `src/lib/validation.ts`.
+- Erros de negócio usam `BusinessError`, `NotFoundError`, `AccessDeniedError`.
+- Mensagens e comentários voltados ao usuário são em português do Brasil.
+- Aliases SQL em camelCase precisam de aspas (`AS "nome"`), pois o Postgres dobra identificadores sem aspas para minúsculas.
+- Colunas `bigint`/`numeric` chegam como string pelo `postgres.js`; converta com `Number()`.
+- `src/db/schema.ts` serve ao `drizzle-kit`; o runtime usa SQL tipado.
+- Mutações que gravam em mais de uma tabela usam `withTransaction`/`transaction` de `src/db/client.ts`.
+- Cada requisição usa um cliente `postgres.js` com `max: 1`; não abra outra conexão dentro de uma transação.
+- Testes de serviço usam PGlite com um adaptador que devolve `result.rows` (o `postgres.js` devolve array direto).
+
+## Ambiente local
+
+`wrangler dev` exige:
+
+```sh
+export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
+```
+
+`AUTH_ENABLED=false` em `.dev.vars` usa contexto de desenvolvimento; em produção deve ser `true`.
+
+## Armadilhas
+
+- A ferramenta `file_editor create` não sobrescreve arquivos existentes; use um arquivo em `/tmp` e `cp`.
+- `wrangler.jsonc` precisa do `id` real do Hyperdrive.
+- O bundle usa `nodejs_compat` por causa do `postgres.js`.
+- Static Assets usam `not_found_handling: "none"`; o `notFound` do Worker entrega `index.html` para rotas SPA e JSON 404 para `/api/*`.
+- A suíte atual tem 16 testes de serviço e 31 testes de navegador.

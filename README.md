@@ -1,60 +1,116 @@
 # Painel ASU
 
-O desenvolvimento segue [DDD e engenharia de requisitos orientada a valor](docs/DDD_E_REQUISITOS.md), com contextos delimitados, vocabulário de domínio e validação por múltiplos stakeholders.
+Plataforma web de atendimento do projeto social para **ASU - Mutuns** e **ASU - R. de Palha**. O backend roda 100% no **Cloudflare Workers** (V8 Isolates), sem cold start de servidor e sem hospedagem paga, preservando o frontend estático que já existia.
 
-Plataforma web de atendimento do projeto social para **ASU - Mutuns** e **ASU - R. de Palha**. O projeto é uma aplicação Java real conectada ao PostgreSQL do Supabase; o navegador não usa dados fictícios nem localStorage como banco.
+O desenvolvimento segue [DDD e engenharia de requisitos orientada a valor](docs/DDD_E_REQUISITOS.md).
 
-## Arquitetura
+## Stack
 
-- Java 21 e Spring Boot 4.1.3.
-- API REST Spring MVC com validação e transações.
-- PostgreSQL no Supabase, no esquema `asu`.
-- Frontend desktop em HTML, CSS e JavaScript, consumindo exclusivamente a API Java.
-- Docker multi-stage, usuário não privilegiado e health check.
-- Testes de contrato HTTP com JUnit, Spring MockMvc e Mockito.
+| Camada | Ferramenta |
+| --- | --- |
+| Framework HTTP | [Hono](https://hono.dev) |
+| ORM / SQL | [Drizzle ORM](https://orm.drizzle.team) + `postgres` |
+| Pool de conexões | Cloudflare Hyperdrive |
+| Validação | Zod |
+| Autenticação | Supabase Auth + `jose` (JWT local/JWKS) |
+| Frontend | Cloudflare Workers Static Assets (`public/`) |
+| Testes | `node:test`, PGlite e Playwright |
 
-O código está organizado por domínio em `src/main/java/br/com/asu/painel`: rede, pessoas, estrutura acadêmica, matrículas e notas/resultados. Os próximos domínios seguem o catálogo ASU informado pelo cliente.
+## Estrutura
 
-## Executar
-
-Use a conexão **Session pooler** do projeto Supabase. Não coloque credenciais no repositório.
-
-```sh
-export DATABASE_URL='jdbc:postgresql://HOST:PORT/postgres?sslmode=require'
-export DATABASE_USER='USUARIO'
-export DATABASE_PASSWORD='SENHA'
-mvn clean test
-mvn spring-boot:run
+```
+src/
+  index.ts              montagem do Worker, CORS, erros e assets
+  env.ts                leitura das variáveis de ambiente
+  types.ts              bindings e variáveis do Hono
+  auth/                 sessão, contexto, permissões e Supabase
+  db/                   cliente Drizzle/postgres.js e schema
+  lib/                  erros, validação Zod e utilidades HTTP
+  routes/               rotas Hono por domínio
+  services/             regras de negócio e SQL
+public/                 frontend estático preservado
+supabase/migrations/    fonte de verdade do banco (esquema asu)
+tests/                  banco (PGlite), serviços e fluxos de navegador
 ```
 
-Abra `http://localhost:8080`. A aplicação configura o `search_path` como `asu` em cada conexão.
+## Pré-requisitos
 
-## Controle de acesso
+- Node.js 22+
+- Conta Cloudflare com Workers e Hyperdrive
+- Projeto Supabase com PostgreSQL
 
-A autenticação usa o Supabase Auth (e-mail, senha e confirmação por link mágico ou código de verificação enviado por e-mail). O backend valida a sessão e aplica perfis e permissões por unidade. Aplique a migração `supabase/migrations/20261129130000_access_control.sql` antes de ativar.
+## Banco de dados
 
-Variáveis de ambiente do backend:
+Aplique as migrações versionadas no Supabase antes do primeiro deploy. A API usa o esquema `asu`.
 
 ```sh
-export SUPABASE_URL='https://SEU-PROJETO.supabase.co'
-export SUPABASE_ANON_KEY='...'
-export SUPABASE_SERVICE_ROLE_KEY='...' # apenas no backend; usado para convites
-export AUTH_ENABLED='true'
-export AUTH_COOKIE_SECURE='true'        # obrigatório no Render/HTTPS
-export AUTH_COOKIE_SAME_SITE='None'     # use None se o frontend estiver em outro domínio
-export AUTH_EMAIL_VERIFICATION_ENABLED='true' # false = login temporário só com senha
-export AUTH_OTP_EXPIRY_MINUTES='60'      # mantenha igual ao Email OTP Expiration do Supabase
-export AUTH_SESSION_HOURS='24'           # mantém o login por 24h após a confirmação
+# com a CLI do Supabase linkada ao projeto
+supabase db push
 ```
 
-O padrão é `AUTH_ENABLED=false` para não bloquear o painel durante a implantação. Ative com `AUTH_ENABLED=true` somente depois de aplicar a migração, criar o primeiro administrador e configurar as chaves.
+Crie o Hyperdrive apontando para o **Session pooler** do Supabase:
 
-Por padrão, o login exige o link/código por e-mail. Se o SMTP ainda não estiver configurado, defina `AUTH_EMAIL_VERIFICATION_ENABLED=false` para liberar temporariamente o login só com senha. Reative assim que o SMTP estiver funcionando.
+```sh
+npx wrangler hyperdrive create asu-painel \
+  --connection-string="postgres://postgres.PROJETO:SENHA@aws-0-REGIAO.pooler.supabase.com:5432/postgres"
+```
 
-Para criar o primeiro administrador da rede:
+Copie o `id` retornado para `hyperdrive[0].id` em `wrangler.jsonc`.
 
-1. Crie o usuário em **Authentication > Users** no Supabase (e-mail e senha).
-2. Copie o UUID do usuário e execute no SQL Editor:
+## Desenvolvimento local
+
+```sh
+npm install
+cp .dev.vars.example .dev.vars
+npm run dev
+```
+
+O `wrangler dev` exige uma conexão PostgreSQL local para emular o Hyperdrive:
+
+```sh
+export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://usuario:senha@127.0.0.1:5432/postgres'
+npm run dev
+```
+
+Abra `http://localhost:8787`.
+
+## Variáveis e secrets
+
+Em produção, configure os valores sensíveis como secrets:
+
+```sh
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+npx wrangler secret put SUPABASE_JWT_SECRET   # opcional, validação local HS256
+```
+
+As demais variáveis ficam em `wrangler.jsonc`:
+
+| Variável | Uso |
+| --- | --- |
+| `AUTH_ENABLED` | `true` em produção |
+| `AUTH_COOKIE_SECURE` / `AUTH_COOKIE_SAME_SITE` | cookies de sessão |
+| `AUTH_EMAIL_VERIFICATION_ENABLED` | exige link/código por e-mail |
+| `AUTH_OTP_EXPIRY_MINUTES` | validade do código |
+| `AUTH_SESSION_HOURS` | duração da sessão |
+| `AUTH_INVITE_EXPIRY_DAYS` | validade de convites |
+| `CORS_ALLOWED_ORIGINS` | origens permitidas, separadas por vírgula |
+| `SUPABASE_URL` / `SUPABASE_ANON_KEY` | Supabase Auth |
+
+## Deploy
+
+```sh
+npm run typecheck
+npm test
+npx wrangler deploy
+```
+
+O Worker publica a API e os arquivos de `public/` no mesmo domínio. O frontend continua consumindo `/api/v1/*`.
+
+## Autenticação e acesso
+
+A autenticação usa o Supabase Auth (e-mail, senha e confirmação por link mágico ou código). O Worker valida a sessão, mantém a sessão em `user_sessions` e aplica perfis/permissões por unidade. Para validar JWTs na borda sem chamada HTTP, configure `SUPABASE_JWT_SECRET` (HS256) ou deixe o Worker usar o JWKS público do Supabase; em último caso há fallback para `/auth/v1/user`.
+
+Primeiro administrador da rede:
 
 ```sql
 SET search_path TO asu;
@@ -68,67 +124,39 @@ SELECT 'UUID_DO_USUARIO_AUTH', <ID_RETORNADO_ACIMA>, id, 1, true, 'ACTIVE'
 FROM access_profiles WHERE code = 'NETWORK_ADMIN';
 ```
 
-O template padrão **Magic Link** do Supabase já funciona: o usuário clica no link e entra. Se quiser oferecer também o código numérico, edite o template **Magic Link** e inclua `{{ .Token }}` como texto. O campo do painel aceita códigos de 6 a 10 dígitos, conforme a configuração de tamanho do OTP no Supabase. O desafio de login fica salvo no navegador pelo mesmo prazo de `AUTH_OTP_EXPIRY_MINUTES`, permitindo sair para abrir o e-mail e voltar sem perder a tela de confirmação.
+Com `AUTH_ENABLED=false` o painel usa um contexto de desenvolvimento e não deve ser publicado.
 
-Depois da confirmação, o login é renovado automaticamente por `AUTH_SESSION_HOURS` (padrão: 24 horas). Para isso funcionar por 24h, o **Refresh Token Expiration** do Supabase também precisa ser de pelo menos 24h.
-
-Depois do login, o administrador pode convidar diretores, secretaria, educadores e responsáveis em **Acessos > Usuários**. O convite gera o vínculo e o e-mail de primeiro acesso. Se `SUPABASE_SERVICE_ROLE_KEY` não estiver configurada, o convite fica registrado e o código pode ser entregue manualmente; nesse caso, crie a conta em **Authentication > Users** com o mesmo e-mail.
-
-Sem `AUTH_ENABLED=true`, o painel usa um contexto de desenvolvimento e não deve ser usado em produção.
-
-## Pré-matrícula e histórico
-
-Na ficha do aluno, o botão **Pré-matrícula [ano]** cria uma inscrição de rematrícula vinculada ao cadastro existente para o ano seguinte. A inscrição aparece em **Inscrições > Pré-matrículas** e pode ser deferida e convertida em matrícula. O histórico de matrículas fica preservado por ano na ficha e em **Inscrições > Histórico da unidade**, onde também é possível encerrar o ano letivo e lançar participantes que já frequentaram o ano.
-
-A migração `20261129120000_pre_enrollment_and_history.sql` adiciona o vínculo da inscrição com o aluno existente e impede pré-matrículas duplicadas para o mesmo ano. A `20261129140000_student_pre_enrollment.sql` é idempotente e mantém compatibilidade com bancos que já tinham o vínculo. O `20261129130000_access_control.sql` já concede `academic.read` à secretaria e à leitura; o `20261129150000_secretary_academic_read.sql` mantém a compatibilidade.
-
-## Docker
+## Testes
 
 ```sh
-docker build -t painel-asu .
-docker run --rm -p 8080:8080 \
-  -e DATABASE_URL \
-  -e DATABASE_USER \
-  -e DATABASE_PASSWORD \
-  painel-asu
+npm test            # tipagem + migrações + serviços com PGlite
+npm run test:browser
 ```
 
-O endpoint de saúde é `GET /actuator/health`.
+- `tests/database.cjs`: aplica todas as migrações em PGlite e valida invariantes do banco.
+- `tests/services.test.ts`: executa as regras de negócio reais contra PGlite (Drizzle).
+- `tests/flows.cjs`: fluxos do frontend com Playwright.
 
-## API implementada
+## API
 
-- `GET /api/v1/dashboard`: indicadores consolidados das unidades.
-- `/api/v1/units`: cadastro, consulta e edição das unidades.
-- `/api/v1/units/{unit}/people`: alunos, responsáveis, professores, funcionários e fornecedores; pesquisa, filtros e duplicidades.
-- `/api/v1/units/{unit}/academic/*`: anos, turmas, vagas e disciplinas.
-- `/api/v1/units/{unit}/enrollments`: matrícula, situação, rematrícula, transferência de turma e transferência entre unidades.
-- `POST /api/v1/units/{unit}/students/{student}/pre-enrollment`: registra a pré-matrícula do aluno para o ano seguinte.
-- `/api/v1/units/{unit}/classes/{class}/diary`: notas, aulas, faltas e bloqueio por fechamento.
-- `/api/v1/units/{unit}/classes/{class}/results`: médias, frequência e resultado.
-- `/api/v1/auth/*`: login, verificação por código, reenvio, atualização de sessão, seleção de unidade, saída e solicitação pública de acesso.
-- `/api/v1/access/*`: usuários, vínculos por unidade, convites, solicitações de acesso, perfis, permissões e auditoria.
+- `GET /api/v1/dashboard`
+- `/api/v1/units` e `/api/v1/units/{unit}/...`
+- `/api/v1/units/{unit}/people` e `/students`
+- `/api/v1/units/{unit}/academic/*`
+- `/api/v1/units/{unit}/enrollments`
+- `/api/v1/units/{unit}/enrollment-applications`
+- `/api/v1/units/{unit}/classes/{class}/diary`
+- `/api/v1/units/{unit}/classes/{class}/results`
+- `/api/v1/units/{unit}/classes/{class}/meetings`
+- `/api/v1/units/{unit}/library/*`, `/stock/*`, `/events`, `/gallery`, `/lesson-plans`
+- `/api/v1/auth/*`
+- `/api/v1/access/*`
 
-## Supabase
+O endpoint de saúde é `GET /health`.
 
-As migrações versionadas ficam em `supabase/migrations` e devem ser aplicadas no projeto Supabase antes do deploy. A migração de controle de acesso cria as tabelas de usuários, vínculos, convites, solicitações e perfis, e revoga o acesso direto de `anon` e `authenticated` a elas.
+## Observações
 
-O esquema atual ainda contém tabelas de negócio antigas sem RLS e o Supabase Advisor classificou isso como crítico. Como habilitar RLS sem políticas bloquearia a aplicação, a API Java valida a sessão e as permissões no backend; a habilitação de RLS nas tabelas de negócio continua como pendência planejada.
-
-## GitHub Pages
-
-GitHub Pages publica o frontend estático da raiz. Ele precisa da URL pública da API Java na tela **Conexão do servidor**. O backend Java não pode executar dentro do GitHub Pages e deve ser hospedado a partir do `Dockerfile`.
-
-## Correções para o projeto social
-
-Consulte [cobertura, migrações e decisões pendentes](docs/CORRECOES_RELATORIO_SOCIAL.md). O frontend passa a reunir atendimento por participante, responsáveis, inscrições, documentos, biblioteca, encontros e distribuição. Finanças e gestão trabalhista não fazem parte dos percursos.
-
-Para verificar as alterações localmente:
-
-```sh
-mvn verify
-npm ci
-npx playwright install chromium
-npm test
-```
-
-Os testes usam dados sintéticos. As novas migrações devem ser aplicadas antes da implantação; a aplicação não executa migrações automaticamente.
+- As migrações SQL continuam sendo a única fonte de verdade do esquema.
+- `src/db/schema.ts` existe para o `drizzle-kit generate`; o runtime usa SQL tipado.
+- O Supabase Advisor ainda aponta tabelas de negócio sem RLS; a API valida sessão e permissões no Worker, e a habilitação de RLS segue como pendência planejada.
+- Consulte [correções e decisões pendentes](docs/CORRECOES_RELATORIO_SOCIAL.md).

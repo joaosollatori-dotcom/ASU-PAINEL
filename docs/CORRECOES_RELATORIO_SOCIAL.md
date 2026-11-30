@@ -47,12 +47,12 @@ Base examinada: `4c89feb`. Alterações em branch própria; não foram usados ca
 
 1. Fazer backup e aplicar, na ordem, as cinco migrações novas `20261128190000` até `20261128194000` no esquema `asu`, antes de implantar este código. As migrações não são aplicadas automaticamente no início da aplicação.
 2. Executar `mvn verify`, `npm ci`, `npx playwright install chromium` e `npm test`.
-3. Implantar backend e frontend juntos. Java novo e banco antigo são incompatíveis devido às novas colunas/tabelas.
+3. Implantar backend e frontend juntos. Backend novo e banco antigo são incompatíveis devido às novas colunas/tabelas.
 4. Validar com o projeto os atendimentos reais destacados no relatório antes de considerar encerradas as decisões de requisitos.
 
 ## Verificação
 
-- 10 testes Java: contratos existentes, preservação de campos omitidos e rejeição de etapa/modalidade incompatível.
+- 10 testes de contrato: contratos existentes, preservação de campos omitidos e rejeição de etapa/modalidade incompatível.
 - 16 testes em Chromium: contextos, navegação, homônimos, cancelamento, convites, documentos, saúde, encontros e abertura das áreas, com API isolada e dados sintéticos.
 - 1 teste de PostgreSQL via PGlite: aplica todas as migrações, conserva dados anteriores e exercita a consulta real de resultado parcial/final, precisão de estoque, arquivos anteriores, chamada sem presença presumida e exigências documentais.
 - `mvn verify`: empacotamento concluído. CI ampliado com os testes de navegador e banco.

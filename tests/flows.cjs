@@ -12,7 +12,7 @@ const classes=[{id:20,unit:1,year:10,yearName:'2026',name:'Grupo A',course:'Mate
 const enrollment={id:30,unit:1,student:2,studentName:'Nome igual',schoolClass:20,className:'Grupo A',year:10,yearName:'2026',origin:'Presencial',status:'Ativa',documentStatus:'Pendente',notes:'Preservar',financialStatus:'Não informado'};
 const doc={id:40,student:2,documentType:'Identificação',displayName:'Documento',fileName:'arquivo.pdf',sizeBytes:100,version:1,status:'Entregue',notes:'Preservar',enrollment:30};
 before(async()=>{
-  server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html':req.url.split('?')[0].slice(1);const file=path.join(__dirname,'..',name);if(!fs.existsSync(file)){res.writeHead(404).end();return;}res.setHeader('Content-Type',name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(file));});
+  server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html':req.url.split('?')[0].slice(1);const file=path.join(__dirname,'..','public',name);if(!fs.existsSync(file)){res.writeHead(404).end();return;}res.setHeader('Content-Type',name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(file));});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base=`http://127.0.0.1:${server.address().port}`;
   browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
 });
@@ -271,7 +271,7 @@ test('menu móvel abre, fecha pelo fundo e mantém a navegação inacessível qu
   await page.locator('#mobile-menu-button').click();
   assert.equal(await page.locator('body').evaluate(element=>element.classList.contains('nav-open')),true);
   assert.equal(await page.locator('#sidebar').getAttribute('inert'),null);
-  await page.locator('#sidebar-backdrop').click();
+  await page.locator('#sidebar-backdrop').click({ position: { x: 370, y: 400 } });
   assert.equal(await page.locator('body').evaluate(element=>element.classList.contains('nav-open')),false);
   assert.equal(await page.locator('#sidebar').getAttribute('inert'),'');
   await page.setViewportSize({width:1280,height:720});

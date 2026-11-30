@@ -1,0 +1,300 @@
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import type { Database } from '../src/db/client';
+import { createYear, createClass, createSubject, classes, subjects } from '../src/services/academic';
+import { createStudent, requireStudent, search as searchStudents, stars } from '../src/services/students';
+import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportCsv, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
+import { closePeriod, diary, results, saveDiary } from '../src/services/grades';
+import { attendance, create as createMeeting, saveAttendance } from '../src/services/meetings';
+import { createItem, items, move } from '../src/services/stock';
+import { createBook, createCopy, giveBack, loan } from '../src/services/library';
+import { documents, replaceFile, upload, versions } from '../src/services/student-operations';
+import { addApplicationDocument, createApplication, convertApplication, preEnroll, saveSettings, updateApplicationStatus, createInvitation, acceptInvitation } from '../src/services/enrollment-operations';
+import { create as createEvent, list as listEvents } from '../src/services/events';
+import { create as createGallery, list as listGallery } from '../src/services/gallery';
+import { create as createLessonPlan } from '../src/services/lesson-plans';
+import { insights } from '../src/services/intelligence';
+import { createUnit, dashboard } from '../src/services/network';
+import { contextFor, users, profiles, permissionCatalog, auditLog, invitations, profilePermissions, userPermissions, me, requestAccess, createInvitation as createAccessInvitation } from '../src/auth/access-service';
+import type { AppConfig } from '../src/env';
+import { createPerson, search as searchPeople, updatePerson } from '../src/services/people';
+import { developmentContext } from '../src/auth/context';
+import { createRequiredDocument, expectations, requiredDocuments, saveExpectation } from '../src/services/student-operations';
+
+const root = path.join(import.meta.dirname, '..');
+let db: Database;
+let pglite: PGlite;
+
+function wrap(base: any): Database {
+  return {
+    execute: async (statement: any) => {
+      const result: any = await base.execute(statement);
+      return result?.rows ?? result;
+    },
+    transaction: async (fn: any) => base.transaction((tx: any) => fn(wrap(tx))),
+  } as unknown as Database;
+}
+
+before(async () => {
+  pglite = new PGlite();
+  await pglite.exec('CREATE ROLE anon;CREATE ROLE authenticated;CREATE SCHEMA auth;CREATE TABLE auth.users(id uuid PRIMARY KEY);');
+  for (const file of fs.readdirSync(path.join(root, 'supabase/migrations')).sort()) {
+    await pglite.exec(`BEGIN;${fs.readFileSync(path.join(root, 'supabase/migrations', file), 'utf8')};COMMIT;`);
+  }
+  await pglite.exec('SET search_path TO asu');
+  db = wrap(drizzle(pglite));
+});
+
+test('ano, turma, disciplina e aluno', async () => {
+  const year = await createYear(db, 1, { name: '2031', periods: 4, minGrade: 6, minAttendance: 75 });
+  const schoolClass = await createClass(db, 1, { year: year.id, name: 'Grupo A', course: 'Matemática', shift: 'Tarde', capacity: 10, evaluationMode: 'Notas' });
+  const subject = await createSubject(db, 1, { schoolClass: schoolClass.id, name: 'Matemática' });
+  assert.equal(subject.evaluationMode, 'Notas');
+  assert.equal((await classes(db, 1)).length >= 1, true);
+  assert.equal((await subjects(db, 1, schoolClass.id)).length, 1);
+  const detail = await createStudent(db, 1, {
+    name: 'Ana Teste',
+    birth: '2014-05-10',
+    cpf: '52998224725',
+    mother: { name: 'Maria Teste', phone: '11999999999' },
+  });
+  assert.equal(detail.student.name, 'Ana Teste');
+  assert.equal(detail.guardians.length, 1);
+  assert.equal((await searchStudents(db, 1, 'Ana')).length, 1);
+  const rating = await stars(db, 1, detail.student.id);
+  assert.equal(rating.stars, 0);
+});
+
+test('matrícula, diário, fechamento e resultado', async () => {
+  const year = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
+  const schoolClass = year;
+  const subject = (await subjects(db, 1, schoolClass.id))[0];
+  const student = (await searchStudents(db, 1, 'Ana'))[0];
+  const enrollment = await createEnrollment(db, 1, student.id, schoolClass.id, 'Presencial');
+  assert.equal(enrollment.status, 'Ativa');
+  assert.equal((await listEnrollments(db, 1, '')).length, 1);
+  await saveDiary(db, 1, schoolClass.id, subject.id, 1, [{ enrollment: enrollment.id, grade: 9, lessons: 10, absences: 0 }]);
+  assert.equal((await diary(db, 1, schoolClass.id, subject.id, 1))[0].grade, 9);
+  await closePeriod(db, 1, schoolClass.id, 1);
+  const partial = await results(db, 1, schoolClass.id);
+  assert.equal(partial[0].status, 'Parcial');
+  for (const period of [2, 3, 4]) {
+    await saveDiary(db, 1, schoolClass.id, subject.id, period, [{ enrollment: enrollment.id, grade: 9, lessons: 10, absences: 0 }]);
+    await closePeriod(db, 1, schoolClass.id, period);
+  }
+  const approved = await results(db, 1, schoolClass.id);
+  assert.equal(approved[0].status, 'Aprovado');
+});
+
+test('encontros e presença', async () => {
+  const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
+  const meeting = await createMeeting(db, 1, schoolClass.id, '2031-03-01', 'Roda de conversa', null);
+  const roster = await attendance(db, 1, schoolClass.id, meeting.id);
+  assert.equal(roster.length, 1);
+  const saved = await saveAttendance(db, 1, schoolClass.id, meeting.id, [{ enrollment: roster[0].enrollment, status: 'Presente', notes: '' }]);
+  assert.equal(saved[0].status, 'Presente');
+});
+
+test('estoque com saldo e distribuição', async () => {
+  const item = await createItem(db, 1, 'Arroz', 'AR', 'kg');
+  await move(db, 1, { item: item.id, direction: 'Entrada', quantity: 10 });
+  await move(db, 1, { item: item.id, direction: 'Saída', quantity: 2.5 });
+  assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 7.5);
+  await assert.rejects(move(db, 1, { item: item.id, direction: 'Saída', quantity: 100 }));
+});
+
+test('biblioteca: empréstimo e devolução', async () => {
+  const book = await createBook(db, 1, { name: 'Livro Teste', author: 'Autor' });
+  const copy = await createCopy(db, 1, book.id, 'Exemplar 1');
+  const student = (await searchStudents(db, 1, 'Ana'))[0];
+  const active = await loan(db, 1, copy.id, student.id, '2031-12-01');
+  assert.equal(active.overdue, false);
+  const returned = await giveBack(db, 1, active.id);
+  assert.ok(returned.returnedAt);
+});
+
+test('documentos com versionamento', async () => {
+  const student = (await searchStudents(db, 1, 'Ana'))[0];
+  const file = new File([new Uint8Array([1, 2, 3])], 'rg.pdf', { type: 'application/pdf' });
+  const document = await upload(db, 1, student.id, { documentType: 'RG', displayName: 'RG', status: 'Entregue' }, file);
+  assert.equal(document.version, 1);
+  await replaceFile(db, 1, student.id, document.id, new File([new Uint8Array([4, 5])], 'rg2.pdf', { type: 'application/pdf' }));
+  assert.equal((await documents(db, 1, student.id))[0].version, 2);
+  assert.equal((await versions(db, 1, student.id, document.id)).length, 1);
+});
+
+test('inscrição convertida em matrícula e rematrícula por link', async () => {
+  const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
+  await saveSettings(db, 1, schoolClass.year, { portalEnabled: true, reenrollmentEnabled: true });
+  const application = await createApplication(db, 1, {
+    year: schoolClass.year,
+    kind: 'Nova matrícula',
+    student: { name: 'Bruno Teste', birth: '2015-02-02', mother: { name: 'Carla Teste', phone: '11888887777' } },
+  });
+  assert.equal(application.status, 'Recebida');
+  await updateApplicationStatus(db, 1, application.id, 'Deferida', 'ok');
+  const enrollment = await convertApplication(db, 1, application.id, schoolClass.id, 'Portal');
+  assert.equal(enrollment.studentName, 'Bruno Teste');
+  const next = await createYear(db, 1, { name: '2032', periods: 4, minGrade: 6, minAttendance: 75 });
+  const target = await createClass(db, 1, { year: next.id, name: 'Grupo B', shift: 'Manhã', capacity: 10, evaluationMode: 'Notas' });
+  await saveSettings(db, 1, next.id, { portalEnabled: true, reenrollmentEnabled: true });
+  const invitation = await createInvitation(db, 1, enrollment.id, { channel: 'Link', destinationClass: target.id, validDays: 10 });
+  const reenrolled = await acceptInvitation(db, invitation.token, target.id);
+  assert.equal(reenrolled.year, next.id);
+  assert.equal(reenrolled.previous, enrollment.id);
+});
+
+test('transferência, rematrícula, encerramento e histórico', async () => {
+  const year = await createYear(db, 1, { name: '2033', periods: 4, minGrade: 6, minAttendance: 75 });
+  const first = await createClass(db, 1, { year: year.id, name: 'Grupo C', shift: 'Tarde', capacity: 10, evaluationMode: 'Notas' });
+  const second = await createClass(db, 1, { year: year.id, name: 'Grupo D', shift: 'Tarde', capacity: 10, evaluationMode: 'Notas' });
+  const student = await createStudent(db, 1, { name: 'Davi Teste', birth: '2013-04-04', mother: { name: 'Elisa Teste', phone: '11666665555' } });
+  const enrollment = await createEnrollment(db, 1, student.student.id, first.id, 'Presencial');
+  const moved = await transferClass(db, 1, enrollment.id, second.id);
+  assert.equal(moved.schoolClass, second.id);
+  assert.match(await reportCsv(db, 1, '', year.id), /Davi Teste/);
+  const next = await createYear(db, 1, { name: '2034', periods: 4, minGrade: 6, minAttendance: 75 });
+  const target = await createClass(db, 1, { year: next.id, name: 'Grupo E', shift: 'Manhã', capacity: 10, evaluationMode: 'Notas' });
+  const reenrolled = await reenroll(db, 1, enrollment.id, target.id);
+  assert.equal(reenrolled.year, next.id);
+  const undone = await undoReenrollment(db, 1, reenrolled.id);
+  assert.equal(undone.status, 'Cancelada');
+  const newcomer = await createStudent(db, 1, { name: 'Eva Teste', birth: '2013-05-05' });
+  const history = await recordHistory(db, 1, year.id, second.id, [newcomer.student.id]);
+  assert.equal(history.created, 1);
+  const closed = await closeYear(db, 1, year.id);
+  assert.ok(closed.closed >= 1);
+
+  const unit2 = await createUnit(db, 'ASU Teste', '', '');
+  const year2 = await createYear(db, unit2.id, { name: '2033', periods: 4, minGrade: 6, minAttendance: 75 });
+  const class2 = await createClass(db, unit2.id, { year: year2.id, name: 'Grupo F', shift: 'Manhã', capacity: 10, evaluationMode: 'Notas' });
+  const transferable = await createEnrollment(db, 1, newcomer.student.id, second.id, 'Presencial');
+  const transferred = await transferUnit(db, 1, transferable.id, unit2.id, class2.id);
+  assert.equal(transferred.unit, unit2.id);
+  assert.equal(transferred.studentName, 'Eva Teste');
+});
+
+test('pré-matrícula de aluno existente', async () => {
+  const student = (await searchStudents(db, 1, 'Ana'))[0];
+  const application = await preEnroll(db, 1, student.id);
+  assert.equal(application.kind, 'Rematrícula');
+  assert.equal(application.student, student.id);
+});
+
+test('eventos, galeria e planejamento', async () => {
+  const event = await createEvent(db, 1, { title: 'Festa', startsAt: '2031-06-01T10:00', status: 'PLANEJADO' });
+  assert.ok(event.startsAt);
+  assert.equal((await listEvents(db, 1)).length, 1);
+  const gallery = await createGallery(db, 1, { title: 'Foto', mediaType: 'IMAGE', eventId: event.id }, new File([new Uint8Array([1])], 'foto.png', { type: 'image/png' }));
+  assert.equal(gallery.hasFile, true);
+  assert.equal((await listGallery(db, 1, event.id)).length, 1);
+  const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
+  const plan = await createLessonPlan(db, 1, { classId: schoolClass.id, title: 'Plano', status: 'RASCUNHO' });
+  assert.equal(plan.title, 'Plano');
+});
+
+test('painel e insights', async () => {
+  const panel = await dashboard(db, null);
+  assert.equal(typeof panel.totals, 'object');
+  const list = await insights(db, 1);
+  assert.ok(Array.isArray(list));
+});
+
+test('contexto de acesso por usuário', async () => {
+  const userId = '00000000-0000-0000-0000-000000000099';
+  await pglite.query('INSERT INTO auth.users(id) VALUES($1)', [userId]);
+  const appUser = await pglite.query<{ id: number }>("INSERT INTO app_users(user_id, display_name) VALUES($1,'Teste') RETURNING id", [userId]);
+  const profile = await pglite.query<{ id: number }>("SELECT id FROM access_profiles WHERE code='NETWORK_ADMIN'");
+  await pglite.query("INSERT INTO user_access(user_id, app_user, profile, unit, active, status) VALUES($1,$2,$3,1,true,'ACTIVE')", [userId, appUser.rows[0].id, profile.rows[0].id]);
+  const context = await contextFor(db, userId, 'teste@asu.local');
+  assert.ok(context);
+  assert.equal(context!.networkAdmin, true);
+  assert.ok(context!.allowedUnits.includes(1));
+  const view = await userPermissions(db, developmentContext(), appUser.rows[0].id, 1);
+  assert.equal(view.profileName, 'Administrador da rede');
+  assert.equal(view.editable, false);
+  const session = await me(db, context!, null);
+  assert.equal(session.selectedUnit, 1);
+  assert.ok(session.permissions.length > 0);
+  assert.ok(session.profiles.some((profile) => profile.code === 'NETWORK_ADMIN'));
+  const request = await requestAccess(
+    { get: (key: string) => (key === 'ip' ? '127.0.0.1' : 'teste') } as any,
+    db,
+    'Solicitante Teste',
+    '52998224725',
+    'solicitante@asu.local',
+    '11955554444',
+    '1990-01-01',
+    1,
+    'Quero participar.',
+  );
+  assert.match(request.message, /Solicitação enviada/);
+});
+
+test('administração de acessos e auditoria', async () => {
+  const context = developmentContext();
+  const list = await users(db, context);
+  assert.ok(list.length >= 1);
+  const profileList = await profiles(db, context);
+  assert.ok(profileList.some((entry) => entry.code === 'NETWORK_ADMIN'));
+  assert.ok((await permissionCatalog(db)).some((entry) => entry.code === 'users.manage'));
+  const networkAdmin = profileList.find((entry) => entry.code === 'NETWORK_ADMIN')!;
+  assert.ok((await profilePermissions(db, networkAdmin.id)).length > 0);
+  assert.ok(Array.isArray(await invitations(db, context)));
+  assert.ok(Array.isArray(await auditLog(db, context, 10)));
+});
+
+test('pessoas: cadastro, busca e edição', async () => {
+  const person = await createPerson(db, 1, { category: 'Funcionário', name: 'Zé Servidor', email: 'ze@asu.local' });
+  assert.equal((await searchPeople(db, 1, 'Zé', '', '')).length, 1);
+  const updated = await updatePerson(db, 1, person.id, { category: 'Funcionário', name: 'Zé Servidor', email: 'ze@asu.local', phone: '1133334444' });
+  assert.equal(updated.phone, '1133334444');
+});
+
+test('convite de acesso registra vínculo e auditoria', async () => {
+  const context = developmentContext();
+  const student = (await searchStudents(db, 1, 'Ana'))[0];
+  const profile = (await profiles(db, context)).find((entry) => entry.code === 'SECRETARY')!;
+  const config = {
+    inviteExpiryDays: 7,
+    serviceRoleKey: '',
+    supabaseUrl: '',
+    anonKey: '',
+  } as AppConfig;
+  const invitation = await createAccessInvitation({ get: () => '' } as any, db, config, context, {
+    personId: student.id,
+    unit: 1,
+    profileId: profile.id,
+    email: 'ana@asu.local',
+  });
+  assert.equal(invitation.unitId, 1);
+  assert.ok(invitation.code);
+  assert.ok((await invitations(db, context)).length >= 1);
+});
+
+test('exigências documentais', async () => {
+  const requirement = await createRequiredDocument(db, 1, { name: 'Certidão', appliesTo: 'Aluno', required: true, active: true });
+  const student = (await searchStudents(db, 1, 'Ana'))[0];
+  await saveExpectation(db, 1, student.id, { requirement: requirement.id, status: 'Dispensado', notes: 'Justificado' });
+  const saved = await expectations(db, 1, student.id);
+  assert.equal(saved[0].status, 'Dispensado');
+  const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
+  await saveSettings(db, 1, schoolClass.year, { portalEnabled: true, documentsRequiredBeforeApproval: true });
+  const application = await createApplication(db, 1, {
+    year: schoolClass.year,
+    kind: 'Nova matrícula',
+    student: { name: 'Caio Teste', birth: '2016-03-03', mother: { name: 'Dora Teste', phone: '11777776666' } },
+  });
+  await assert.rejects(updateApplicationStatus(db, 1, application.id, 'Deferida', ''));
+  for (const required of await requiredDocuments(db, 1)) {
+    if (required.required && required.active) {
+      await addApplicationDocument(db, 1, application.id, required.name, 'Dispensado', 'Justificado', null);
+    }
+  }
+  const approved = await updateApplicationStatus(db, 1, application.id, 'Deferida', 'Documentos dispensados');
+  assert.equal(approved.status, 'Deferida');
+});

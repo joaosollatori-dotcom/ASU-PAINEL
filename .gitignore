@@ -1,6 +1,9 @@
 .env
 .env.*
+.dev.vars
 .venv/
+.wrangler/
+dist/
 target/
 supabase/.temp/
 node_modules/

@@ -1,0 +1,17 @@
+# Copie para .dev.vars (ignorado pelo git) e preencha.
+# O Hyperdrive local é configurado em wrangler.jsonc; use `wrangler dev --remote`
+# ou aponte o Hyperdrive para o Session pooler do Supabase.
+
+AUTH_ENABLED=false
+AUTH_COOKIE_SECURE=false
+AUTH_COOKIE_SAME_SITE=Lax
+AUTH_EMAIL_VERIFICATION_ENABLED=true
+AUTH_OTP_EXPIRY_MINUTES=60
+AUTH_SESSION_HOURS=24
+AUTH_INVITE_EXPIRY_DAYS=7
+
+SUPABASE_URL=https://SEU-PROJETO.supabase.co
+SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+# Opcional: validação local de JWT HS256 (chave legada do Supabase).
+SUPABASE_JWT_SECRET=

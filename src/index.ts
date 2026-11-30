@@ -1,0 +1,103 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import type { AppEnv } from './types';
+import { config } from './env';
+import { HttpError } from './lib/errors';
+import {
+  accessUnitMiddleware,
+  authMiddleware,
+  databaseMiddleware,
+  teacherClassMiddleware,
+  unitMiddleware,
+} from './auth/middleware';
+import { core } from './routes/core';
+import { enrollment } from './routes/enrollment';
+import { academics } from './routes/academics';
+import { resources } from './routes/resources';
+import { auth } from './routes/auth';
+import { access } from './routes/access';
+
+const app = new Hono<AppEnv>();
+
+app.use(
+  '/api/*',
+  cors({
+    origin: (origin, c) => {
+      const allowed = config(c.env).allowedOrigins;
+      return origin && allowed.includes(origin) ? origin : null;
+    },
+    credentials: true,
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-ASU-Unit', 'X-CSRF-Token'],
+    maxAge: 3600,
+  }),
+);
+
+app.use('/api/v1/*', databaseMiddleware);
+app.use('/api/v1/*', authMiddleware);
+app.use('/api/v1/units/:unitId/*', unitMiddleware);
+app.use('/api/v1/units/:unitId', unitMiddleware);
+app.use('/api/v1/access/*', accessUnitMiddleware);
+app.use('/api/v1/units/:unitId/classes/:classId/*', teacherClassMiddleware);
+app.use('/api/v1/units/:unitId/classes/:classId', teacherClassMiddleware);
+app.use('/api/v1/units/:unitId/classes/:schoolClass/*', teacherClassMiddleware);
+
+app.get('/health', (c) => c.json({ status: 'ok' }));
+app.get('/actuator/health', (c) => c.json({ status: 'UP' }));
+
+app.route('/', auth);
+app.route('/', access);
+app.route('/', core);
+app.route('/', enrollment);
+app.route('/', academics);
+app.route('/', resources);
+
+app.notFound((c) => {
+  const path = new URL(c.req.url).pathname;
+  if (path.startsWith('/api/')) {
+    return c.json({ timestamp: new Date().toISOString(), status: 404, message: 'Rota não encontrada.', details: {} }, 404);
+  }
+  const index = new URL(c.req.url);
+  index.pathname = '/index.html';
+  index.search = '';
+  return c.env.ASSETS.fetch(new Request(index, { method: 'GET', headers: c.req.raw.headers }));
+});
+
+app.onError((error, c) => {
+  if (error instanceof HttpError) {
+    return c.json(
+      {
+        timestamp: new Date().toISOString(),
+        status: error.status,
+        message: error.message,
+        details: error.details,
+      },
+      error.status as 400,
+    );
+  }
+  const code = (error as { code?: string }).code;
+  if (code === '23505' || code === '23503' || code === '23514') {
+    console.warn('Violação de integridade:', error.message);
+    return c.json(
+      {
+        timestamp: new Date().toISOString(),
+        status: 409,
+        message: 'Já existe um registro com estes dados ou alguma informação relacionada é inválida.',
+        details: {},
+      },
+      409,
+    );
+  }
+  console.error(error);
+  return c.json(
+    {
+      timestamp: new Date().toISOString(),
+      status: 500,
+      message: 'Erro interno ao processar a solicitação.',
+      details: {},
+    },
+    500,
+  );
+});
+
+export default app;

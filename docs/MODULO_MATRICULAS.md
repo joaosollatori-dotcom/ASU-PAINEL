@@ -1,6 +1,6 @@
 # Módulo de matrículas e ficha do aluno
 
-Este documento registra a cobertura funcional implementada para as duas unidades da rede ASU. O módulo usa o servidor Java/Spring Boot, PostgreSQL no Supabase e a interface web do painel.
+Este documento registra a cobertura funcional implementada para as duas unidades da rede ASU. O módulo usa o backend Cloudflare Workers (Hono + Drizzle), PostgreSQL no Supabase e a interface web do painel.
 
 ## Cobertura do catálogo ASU
 
@@ -48,4 +48,4 @@ Este documento registra a cobertura funcional implementada para as duas unidades
 
 ## Integridade operacional
 
-As operações críticas são transacionais. Transferências e conversão de pré-matrícula não deixam registros pela metade em caso de erro. Matrículas, rematrículas, inscrições e transferências gravam eventos para auditoria. Arquivos são limitados a 10 MB e permanecem privados no esquema `asu`, acessados somente pela API Java.
+As operações críticas são transacionais. Transferências e conversão de pré-matrícula não deixam registros pela metade em caso de erro. Matrículas, rematrículas, inscrições e transferências gravam eventos para auditoria. Arquivos são limitados a 10 MB e permanecem privados no esquema `asu`, acessados somente pela API.
