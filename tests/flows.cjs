@@ -400,6 +400,10 @@ test('sidebar flutuante recolhe, persiste e expande ao abrir um grupo',async()=>
   const emblem=await page.locator('.brand-emblem').boundingBox();
   const control=await toggle.boundingBox();
   assert.ok(emblem.width>150,'o card da logo deve ocupar a largura disponível');
+  assert.match(await page.title(),/Now/);
+  assert.equal(await page.locator('#sidebar .brand-logo').getAttribute('src'),'now-logo.png');
+  assert.equal((await page.locator('#sidebar .brand-product strong').innerText()).trim(),'Now');
+  assert.equal(await page.locator('#sidebar .brand-product').isVisible(),true);
   assert.equal(await page.locator('#sidebar-footer #theme-toggle').count(),1);
   assert.equal(await page.locator('#sidebar-footer #account-button').count(),1);
   const themeBox=await page.locator('#theme-toggle').boundingBox();
@@ -414,6 +418,8 @@ test('sidebar flutuante recolhe, persiste e expande ao abrir um grupo',async()=>
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.sidebar),'collapsed');
   assert.equal(await page.evaluate(()=>localStorage.getItem('asu-sidebar')),'collapsed');
   assert.equal(await page.locator('#sidebar .brand-copy').count(),0);
+  assert.equal(await page.locator('#sidebar .brand-product').isVisible(),false);
+  assert.equal(await page.locator('#sidebar .brand-initial').isVisible(),true);
   assert.equal(await page.locator('#sidebar').getAttribute('inert'),null);
   await page.reload();
   await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();

@@ -2,7 +2,7 @@
 
 ## Projeto
 
-Painel ASU: backend TypeScript em Cloudflare Workers (Hono + Drizzle + postgres.js + Hyperdrive) e frontend estático em `public/`. O antigo backend Java/Spring foi removido.
+Now — Gestão de projetos sociais: backend TypeScript em Cloudflare Workers (Hono + Drizzle + postgres.js + Hyperdrive) e frontend estático em `public/`. O antigo backend Java/Spring foi removido.
 
 ## Comandos
 

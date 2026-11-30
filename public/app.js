@@ -199,7 +199,7 @@ async function request(path, options = {}) {
       auth = null;
     }
     const body = response.status === 204 ? null : await response.json().catch(() => null);
-    if (!response.ok) { console.error("ASU API", path, response.status, body); const error = new Error(body?.message || `Falha HTTP ${response.status}.`); error.status=response.status;error.fields=body?.fields||{};throw error; }
+    if (!response.ok) { console.error("Now API", path, response.status, body); const error = new Error(body?.message || `Falha HTTP ${response.status}.`); error.status=response.status;error.fields=body?.fields||{};throw error; }
     if (method !== "GET") responseCache.clear();
     else if (cacheable) responseCache.set(cacheKey, {body, expiresAt: Date.now() + 15_000});
     return body;
@@ -251,7 +251,7 @@ const icons = {
   download: actionIcon('<path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/>'),
   history: actionIcon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>')
 };
-const authBrand = `<div class="auth-brand"><span class="brand-emblem" aria-hidden="true">ASU</span><span class="auth-brand-name">Painel ASU</span></div>`;
+const authBrand = `<div class="auth-brand"><span class="brand-emblem"><img class="brand-logo" src="now-logo.png" alt=""><span class="brand-initial" aria-hidden="true">N</span></span><span class="auth-brand-copy"><strong class="auth-brand-name">Now</strong><small>Gestão de projetos sociais</small></span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}>${esc(item.name)}</option>`).join("")}`;
 const evaluationModes = ["Notas","Frequência","Descritivo","Sem classificação"];
 const personRoleOptions = ["Aluno","Responsável","Professor","Voluntário","Funcionário","Fornecedor","Outro"];
@@ -590,10 +590,10 @@ function syncShell() {
   const footer = $("#sidebar-footer");
   if (footer) footer.hidden = !auth;
   const route=currentRouteKey();
-  setText("#module-title", routeTitles[route] || $("#app h1")?.textContent?.trim() || "Painel ASU");
+  setText("#module-title", routeTitles[route] || $("#app h1")?.textContent?.trim() || "Now");
   setupAdvancedSearch(route);
   const title = $("#app h1")?.textContent?.trim();
-  document.title = title ? `${title} · Painel ASU` : "Painel ASU";
+  document.title = title ? `${title} · Now` : "Now — Gestão de projetos sociais";
   if (!auth?.selectedUnit) closeAccountMenu();
 }
 
@@ -1571,7 +1571,7 @@ function bindAuth(route) {
       saveLoginChallenge(result);location.hash="verificar";render();
     }catch(error){
       const box=$("#login-error");if(box){box.hidden=false;box.textContent=error.message||"Falha no login.";}
-      console.error("ASU login:",error.status,error.message);reportError(error);
+      console.error("Now login:",error.status,error.message);reportError(error);
     }finally{
       delete loginForm.dataset.busy;
       if(button)button.disabled=false;
@@ -1594,7 +1594,7 @@ function bindAuth(route) {
       location.hash="inicio";render();
     }catch(error){
       const box=$("#verify-error");if(box){box.hidden=false;box.textContent=error.message||"Falha na verificação.";}
-      console.error("ASU verify:",error.status,error.message);reportError(error);
+      console.error("Now verify:",error.status,error.message);reportError(error);
     }finally{
       delete verifyForm.dataset.busy;
       if(button)button.disabled=false;
