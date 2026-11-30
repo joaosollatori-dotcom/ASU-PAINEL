@@ -89,6 +89,11 @@ app.onError((error, c) => {
     );
   }
   console.error(error);
+  const cause = (error as { cause?: { code?: string; message?: string } | string }).cause;
+  if (cause) {
+    if (typeof cause === 'string') console.error('Causa:', cause);
+    else console.error(`Causa (${cause.code ?? 'sem código'}):`, cause.message ?? cause);
+  }
   return c.json(
     {
       timestamp: new Date().toISOString(),
