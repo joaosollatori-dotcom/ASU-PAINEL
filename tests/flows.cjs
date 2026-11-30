@@ -90,15 +90,19 @@ test('cancelar análise não escreve; editar matrícula omite campos não editad
   await page.locator('[data-edit-enrollment]').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('alterada'));
   const body=JSON.parse(writes.find(write=>write.path.endsWith('/enrollments/30')).body);assert.equal('notes' in body,false);assert.equal('financialStatus' in body,false);assert.equal(count,3);
 });
-test('matrículas filtram cadastros sem matrícula vinculada',async()=>{
+test('matrículas filtram cadastros sem matrícula ativa',async()=>{
+  await page.route('**/api/v1/units/1/enrollments',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {...enrollment,id:31,student:1,status:'Cancelada'},
+    {...enrollment,id:32,student:2,status:'Transferida'}
+  ])}));
   await open('matriculas');
   await page.locator('#enrollment-history-filter [name="link"]').selectOption('sem');
   await page.locator('#enrollment-history-filter button').click();
   await page.waitForFunction(()=>location.hash.includes('link=sem'));
-  await page.locator('#app h2').filter({hasText:'Cadastros sem matrícula'}).waitFor();
+  await page.locator('#app h2').filter({hasText:'Cadastros sem matrícula ativa'}).waitFor();
   const unlinked=await page.locator('#app .table-wrap').innerText();
   assert.match(unlinked,/cód\. 1/);
-  assert.doesNotMatch(unlinked,/cód\. 2/);
+  assert.match(unlinked,/cód\. 2/);
   assert.equal(await page.locator('#app a[href="#matriculas?student=1&new=1"]').count(),1);
   await page.locator('#enrollment-history-filter [name="link"]').selectOption('');
   await page.locator('#enrollment-history-filter button').click();
