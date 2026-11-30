@@ -298,7 +298,9 @@ function applyTheme(preference, options = {}) {
   document.documentElement.dataset.themePreference = safe;
   const button = $("#theme-toggle");
   if (button) {
-    button.innerHTML = themeIcon(safe);
+    const icon = $("#theme-icon");
+    if (icon) icon.innerHTML = themeIcon(safe);
+    else button.innerHTML = themeIcon(safe);
     button.title = `Aparência: ${themeLabel(safe)}`;
     button.setAttribute("aria-label", `Aparência: ${themeLabel(safe)}. Clique para alternar.`);
   }

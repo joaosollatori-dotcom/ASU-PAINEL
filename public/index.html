@@ -29,9 +29,9 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=asu-20261130-14">
+  <link rel="stylesheet" href="style.css?v=asu-20261130-15">
   <script src="preview-api.js?v=asu-hig-20261130-1" defer></script>
-  <script src="app.js?v=asu-20261130-18" defer></script>
+  <script src="app.js?v=asu-20261130-19" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#app">Pular para o conteúdo</a>
@@ -53,17 +53,21 @@
       <nav id="main-nav" aria-label="Menu principal"></nav>
 
       <div class="sidebar-footer" id="sidebar-footer">
-        <button type="button" class="icon-button theme-toggle" id="theme-toggle"
+        <button type="button" class="sidebar-tool theme-toggle" id="theme-toggle"
                 aria-label="Mudar aparência" title="Aparência: sistema">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4"/>
-            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-          </svg>
+          <span class="sidebar-tool-icon" id="theme-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+          </span>
+          <span class="sidebar-tool-label">Tema</span>
         </button>
         <div class="account-menu">
-          <button type="button" class="account-button" id="account-button"
+          <button type="button" class="sidebar-tool account-button" id="account-button"
                   aria-label="Abrir conta" aria-haspopup="true" aria-expanded="false" aria-controls="account-menu">
             <span class="user-avatar" id="account-avatar" aria-hidden="true">AS</span>
+            <span class="sidebar-tool-label">Perfil</span>
           </button>
           <div class="account-popover" id="account-menu" role="menu" aria-label="Conta" hidden>
             <div class="account-popover-header">

@@ -164,7 +164,16 @@ html[data-sidebar="collapsed"] .sidebar-collapse svg { transform: rotate(180deg)
 .nav-links > a:hover { background: var(--fill); color: var(--text); }
 .nav-links > a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .nav-current-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.sidebar-footer { display: flex; flex-direction: column; align-items: center; gap: 8px; flex-shrink: 0; margin-top: auto; padding: 10px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--fill); }
+.sidebar-footer { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; margin-top: auto; padding: 10px 0 0; border-top: 1px solid var(--separator); background: transparent; }
+.sidebar-tool { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; text-align: left; box-shadow: none; cursor: pointer; }
+.sidebar-tool:hover, .sidebar-tool:focus-visible { background: var(--fill); color: var(--text); }
+.sidebar-tool-icon { display: grid; place-items: center; width: 24px; height: 24px; flex: 0 0 24px; }
+.sidebar-tool-icon svg { width: 18px; height: 18px; }
+.sidebar-tool-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-footer .account-menu { width: 100%; }
+.sidebar-footer .account-button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; height: auto; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 10px; background: transparent; box-shadow: none; }
+.sidebar-footer .account-button:hover { background: var(--fill); border-color: transparent; }
+.sidebar-footer .account-button .user-avatar { width: 24px; height: 24px; flex: 0 0 24px; font-size: 9px; }
 .user-avatar { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
 .sidebar-backdrop { display: none; }
 
@@ -179,7 +188,9 @@ html[data-sidebar="collapsed"] .sidebar-collapse svg { transform: rotate(180deg)
   html[data-sidebar="collapsed"] .nav-icon { width: 36px; height: 36px; flex-basis: 36px; border-radius: 11px; }
   html[data-sidebar="collapsed"] .nav-icon svg { width: 20px; height: 20px; }
   html[data-sidebar="collapsed"] .nav-panel { display: none; }
-  html[data-sidebar="collapsed"] .sidebar-footer { justify-content: center; padding: 8px; }
+  html[data-sidebar="collapsed"] .sidebar-footer { padding: 8px 0 0; }
+  html[data-sidebar="collapsed"] .sidebar-tool { justify-content: center; padding: 6px; }
+  html[data-sidebar="collapsed"] .sidebar-tool-label { display: none; }
 }
 
 /* Workspace e topbar */
