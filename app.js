@@ -67,7 +67,7 @@ async function request(path, options = {}) {
     auth = null;
   }
   const body = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) { const error = new Error(body?.message || `Falha HTTP ${response.status}.`); error.status=response.status;error.fields=body?.fields||{};throw error; }
+  if (!response.ok) { console.error("ASU API", path, response.status, body); const error = new Error(body?.message || `Falha HTTP ${response.status}.`); error.status=response.status;error.fields=body?.fields||{};throw error; }
   return body;
 }
 
@@ -597,6 +597,7 @@ function loginPage() {
       <label>E-mail *<input name="email" type="email" autocomplete="username" required></label>
       <label>Senha *<input name="password" type="password" autocomplete="current-password" required></label>
       <button>Continuar</button>
+      <p id="login-error" class="notice" role="alert" hidden></p>
     </form>
     <p class="auth-links"><a href="#solicitar-acesso">Não tem acesso? Solicitar cadastro</a></p>
   </div>`;
@@ -611,6 +612,7 @@ function verifyPage() {
       <label>Código de 6 dígitos<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label>
       <button>Entrar com código</button>
       <button type="button" class="button-secondary" id="resend-code">Reenviar link</button>
+      <p id="verify-error" class="notice" role="alert" hidden></p>
     </form>
     <p class="auth-links"><a href="#entrar">Voltar ao login</a></p>
   </div>`;
@@ -744,9 +746,9 @@ async function auditPage() {
 
 function bindAuth(route) {
   const loginForm=$("#login-form");
-  if(loginForm)loginForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(loginForm));loginChallenge=await request("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email:raw.email,password:raw.password})});location.hash="verificar";render();}catch(error){reportError(error);}};
+  if(loginForm)loginForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(loginForm));loginChallenge=await request("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email:raw.email,password:raw.password})});location.hash="verificar";render();}catch(error){const box=$("#login-error");if(box){box.hidden=false;box.textContent=error.message||"Falha no login.";}console.error("ASU login:",error.status,error.message);reportError(error);}};
   const verifyForm=$("#verify-form");
-  if(verifyForm)verifyForm.onsubmit=async event=>{event.preventDefault();try{const code=new FormData(verifyForm).get("code");auth=await request("/api/v1/auth/verify",{method:"POST",body:JSON.stringify({challengeId:loginChallenge.challengeId,code})});loginChallenge=null;if(auth.selectedUnit){currentUnit=auth.selectedUnit;localStorage.setItem("asu-unit",currentUnit);}location.hash="inicio";render();}catch(error){reportError(error);}};
+  if(verifyForm)verifyForm.onsubmit=async event=>{event.preventDefault();try{const code=new FormData(verifyForm).get("code");auth=await request("/api/v1/auth/verify",{method:"POST",body:JSON.stringify({challengeId:loginChallenge.challengeId,code})});loginChallenge=null;if(auth.selectedUnit){currentUnit=auth.selectedUnit;localStorage.setItem("asu-unit",currentUnit);}location.hash="inicio";render();}catch(error){const box=$("#verify-error");if(box){box.hidden=false;box.textContent=error.message||"Falha na verificação.";}console.error("ASU verify:",error.status,error.message);reportError(error);}};
   const resend=$("#resend-code");
   if(resend)resend.onclick=async()=>{try{await request("/api/v1/auth/resend",{method:"POST",body:JSON.stringify({challengeId:loginChallenge.challengeId})});toast("Novo código enviado.");}catch(error){reportError(error);}};
   const requestForm=$("#access-request-form");
