@@ -69,7 +69,25 @@ CREATE TABLE IF NOT EXISTS lesson_plans (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS scheduled_on DATE;
 CREATE INDEX IF NOT EXISTS lesson_plans_unit_date_idx ON lesson_plans(unit, scheduled_on DESC, created_at DESC);
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS "class" INTEGER REFERENCES classes(id) ON DELETE SET NULL;
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS subject INTEGER REFERENCES subjects(id) ON DELETE SET NULL;
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS teacher INTEGER REFERENCES people(id) ON DELETE SET NULL;
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT '';
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'RASCUNHO';
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS objective TEXT NOT NULL DEFAULT '';
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS provocation TEXT NOT NULL DEFAULT '';
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS references_text TEXT NOT NULL DEFAULT '';
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS warmup TEXT NOT NULL DEFAULT '';
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS creation TEXT NOT NULL DEFAULT '';
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS sharing TEXT NOT NULL DEFAULT '';
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS resources TEXT NOT NULL DEFAULT '';
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS evaluation TEXT NOT NULL DEFAULT '';
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS created_by UUID;
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 CREATE INDEX IF NOT EXISTS lesson_plans_class_idx ON lesson_plans(class) WHERE class IS NOT NULL;
 
 -- Novas permissões dos módulos adicionados.
@@ -140,6 +158,8 @@ CREATE INDEX IF NOT EXISTS user_access_effective_idx
     ON user_access(app_user, unit, active, status, valid_from, valid_until);
 CREATE INDEX IF NOT EXISTS profile_permissions_profile_permission_idx
     ON profile_permissions(profile, permission);
+ALTER TABLE user_permission_overrides ADD COLUMN IF NOT EXISTS user_access INTEGER;
+ALTER TABLE user_permission_overrides ADD COLUMN IF NOT EXISTS effect TEXT NOT NULL DEFAULT 'ALLOW';
 CREATE INDEX IF NOT EXISTS user_permission_overrides_access_effect_idx
     ON user_permission_overrides(user_access, effect);
 CREATE INDEX IF NOT EXISTS enrollments_unit_student_status_idx
