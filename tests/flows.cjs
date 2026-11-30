@@ -322,3 +322,12 @@ test('turma reúne várias matérias e permite excluir turma e ano',async()=>{
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Ano letivo excluído.');
   assert.ok(writes.some(item=>item.path.endsWith('/academic/years/10')));
 });
+
+test('worker usa a própria origem e ignora URL de API antiga salva',async()=>{
+  await page.addInitScript(()=>localStorage.setItem('asu-api-url','https://asu-hub.onrender.com'));
+  const requested=[];
+  page.on('request',request=>{if(request.url().includes('/api/v1/'))requested.push(request.url());});
+  await open('inicio');
+  assert.ok(requested.length>0);
+  assert.ok(requested.every(url=>new URL(url).origin===base),requested.join('\n'));
+});
