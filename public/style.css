@@ -133,7 +133,7 @@ hr { height: 1px; margin: 16px 0; border: 0; background: var(--separator); }
 html[data-sidebar="collapsed"] { --sidebar-current-width: var(--sidebar-collapsed-width); }
 .app-shell { display: grid; grid-template-columns: calc(var(--sidebar-current-width) + var(--sidebar-gap) * 2) minmax(0, 1fr); min-height: 100dvh; transition: grid-template-columns 260ms cubic-bezier(.2, .8, .2, 1); }
 .sidebar { position: sticky; top: var(--sidebar-gap); z-index: 40; display: flex; flex-direction: column; width: var(--sidebar-current-width); height: calc(100dvh - var(--sidebar-gap) * 2); margin: var(--sidebar-gap) 0 var(--sidebar-gap) var(--sidebar-gap); overflow: hidden; padding: 18px 12px 12px; border: 1px solid var(--separator); border-radius: var(--radius-2xl); background: var(--sidebar-bg); box-shadow: var(--shadow-md); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); transition: width 260ms cubic-bezier(.2, .8, .2, 1), border-radius 260ms cubic-bezier(.2, .8, .2, 1); }
-.sidebar-head { display: flex; align-items: flex-start; gap: 8px; padding: 0 2px 16px; }
+.sidebar-head { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 0 2px 16px; }
 .sidebar-head .brand-lockup { flex: 1; min-width: 0; padding: 0 4px; }
 .brand-lockup { display: flex; align-items: center; gap: 12px; padding: 0 6px 18px; color: var(--text); text-decoration: none; }
 .brand-lockup:hover { color: var(--text); }
@@ -141,10 +141,11 @@ html[data-sidebar="collapsed"] { --sidebar-current-width: var(--sidebar-collapse
 .brand-copy { display: grid; line-height: 1.2; }
 .brand-copy strong { font-size: 16px; font-weight: 700; letter-spacing: -.02em; }
 .brand-copy small { margin-top: 3px; color: var(--text-secondary); font-size: 12px; }
-.sidebar-collapse { display: inline-grid; place-items: center; width: 34px; height: 34px; flex: 0 0 34px; margin-top: 5px; padding: 0; border: 1px solid transparent; border-radius: 10px; background: var(--fill); color: var(--text-secondary); box-shadow: none; cursor: pointer; transition: background var(--transition), color var(--transition), transform var(--transition); }
-.sidebar-collapse:hover { background: var(--fill-strong); color: var(--text); }
-.sidebar-collapse svg { width: 16px; height: 16px; transition: transform 260ms cubic-bezier(.2, .8, .2, 1); }
+.sidebar-collapse { position: absolute; top: 0; left: 6px; z-index: 2; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 13px; background: transparent; color: #fff; box-shadow: none; opacity: 0; cursor: pointer; transition: opacity var(--transition), background var(--transition), color var(--transition); }
+.sidebar-collapse:hover, .sidebar-collapse:focus-visible, .brand-lockup:hover ~ .sidebar-collapse { opacity: 1; background: rgba(0, 0, 0, .2); color: #fff; }
+.sidebar-collapse svg { width: 18px; height: 18px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .25)); transition: transform 260ms cubic-bezier(.2, .8, .2, 1); }
 html[data-sidebar="collapsed"] .sidebar-collapse svg { transform: rotate(180deg); }
+@media (hover: none) and (min-width: 961px) { .sidebar-collapse { opacity: .9; } }
 #main-nav { flex: 1; min-height: 0; overflow-y: auto; padding: 0 2px 14px; scrollbar-width: none; -ms-overflow-style: none; }
 #main-nav::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .nav-group { margin: 0 0 2px; }
@@ -185,7 +186,7 @@ html[data-sidebar="collapsed"] .sidebar-collapse svg { transform: rotate(180deg)
   html[data-sidebar="collapsed"] .sidebar-logout { display: none; }
   html[data-sidebar="collapsed"] .sidebar-head { flex-direction: column; align-items: center; gap: 8px; padding: 0 0 12px; }
   html[data-sidebar="collapsed"] .sidebar-head .brand-lockup { flex: 0 0 auto; justify-content: center; padding: 0; }
-  html[data-sidebar="collapsed"] .sidebar-collapse { margin-top: 0; }
+  html[data-sidebar="collapsed"] .sidebar-collapse { left: 50%; margin-left: -22px; }
   html[data-sidebar="collapsed"] #main-nav { padding: 0 0 12px; overflow-x: hidden; }
   html[data-sidebar="collapsed"] .nav-toggle { justify-content: center; gap: 0; min-height: 48px; padding: 6px; }
   html[data-sidebar="collapsed"] .nav-icon { width: 36px; height: 36px; flex-basis: 36px; border-radius: 11px; }
@@ -331,11 +332,17 @@ label:has(> input[type="checkbox"]) { flex-direction: row; align-items: center; 
 .inline { display: inline-block; margin-right: 8px; }
 .form-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 4px; }
 .form-actions > button, .form-actions > a { width: auto; }
-.filter-panel { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end; }
-.filter-panel > label { gap: 4px; }
-.filter-panel > label > .field-caption { min-height: 18px; }
-.filter-panel > button { align-self: end; justify-self: start; }
-.filter-panel > button:only-child { margin-top: 0; }
+/* Regra universal dos cartões: o cartão e seu primeiro filho acompanham o conteúdo.
+   O padding interno continua sendo a única fonte de respiro. */
+.card-fit,
+.card-fit > :first-child,
+form.panel.filter-panel,
+form.panel.filter-panel > :first-child { width: fit-content; height: fit-content; max-width: 100%; }
+form.panel.filter-panel { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding: 12px 14px; }
+form.panel.filter-panel > label, form.panel.filter-panel > label:first-child { flex: 0 1 180px; width: 180px; min-width: 0; gap: 4px; }
+form.panel.filter-panel > label > .field-caption { min-height: 18px; }
+form.panel.filter-panel > button { align-self: flex-end; min-height: 40px; padding-inline: 14px; }
+form.panel.filter-panel > button:only-child { margin-top: 0; }
 .compact-form { max-width: 720px; }
 .stock-summary { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .eligibility-notice { grid-column: 1 / -1; margin: 0; }
@@ -473,6 +480,8 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .dashboard-block { padding: 16px; }
   form.panel, form.panel:not(.filter-panel), .form-grid, .filter-panel { grid-template-columns: minmax(0, 1fr); }
   form.panel { padding: 16px; gap: 14px; }
+  form.panel.filter-panel { width: 100%; padding: 12px 14px; gap: 10px; }
+  form.panel.filter-panel > label, form.panel.filter-panel > label:first-child { flex: 1 1 140px; width: auto; }
   form.panel > label:has(> input[name="note"]), form.panel > label:has(> input[name="notes"]) { grid-column: auto; }
   fieldset { padding: 14px; }
   .form-actions { grid-column: auto; }

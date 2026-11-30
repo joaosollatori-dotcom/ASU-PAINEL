@@ -96,6 +96,10 @@ test('matrículas filtram cadastros sem matrícula ativa',async()=>{
     {...enrollment,id:32,student:2,status:'Transferida'}
   ])}));
   await open('matriculas');
+  assert.doesNotMatch(await page.locator('#enrollment-history-filter').innerText(), /opcional/);
+  const filterWidth=await page.locator('#enrollment-history-filter').evaluate(element=>element.getBoundingClientRect().width);
+  const contentWidth=await page.locator('#app').evaluate(element=>element.getBoundingClientRect().width);
+  assert.ok(filterWidth<contentWidth,`filtro ${filterWidth} deveria ser menor que o conteúdo ${contentWidth}`);
   await page.locator('#enrollment-history-filter [name="link"]').selectOption('sem');
   await page.locator('#enrollment-history-filter button').click();
   await page.waitForFunction(()=>location.hash.includes('link=sem'));
@@ -290,6 +294,13 @@ test('sidebar flutuante recolhe, persiste e expande ao abrir um grupo',async()=>
   await open('inicio');
   const toggle=page.locator('#sidebar-collapse');
   assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+  const emblem=await page.locator('.brand-emblem').boundingBox();
+  const control=await toggle.boundingBox();
+  assert.ok(Math.abs(emblem.x-control.x)<1&&Math.abs(emblem.y-control.y)<1,'o botão deve sobrepor o card da logo');
+  assert.equal(await toggle.evaluate(element=>getComputedStyle(element).opacity),'0');
+  await toggle.hover();
+  await page.waitForTimeout(220);
+  assert.equal(await toggle.evaluate(element=>getComputedStyle(element).opacity),'1');
   await toggle.click();
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.sidebar),'collapsed');
   assert.equal(await page.evaluate(()=>localStorage.getItem('asu-sidebar')),'collapsed');
