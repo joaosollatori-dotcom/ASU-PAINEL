@@ -514,7 +514,7 @@ public class AccessService {
                 VALUES (:id,:appUser,:hash,:userAgent,CAST(:ip AS inet),:expiresAt)
                 """).param("id", UUID.randomUUID()).param("appUser", context.appUserId())
                 .param("hash", tokenHash).param("userAgent", userAgent(request))
-                .param("ip", blank(ip) ? null : ip)
+                .param("ip", validIp(ip))
                 .param("expiresAt", OffsetDateTime.now().plusSeconds(Math.max(60, session.expiresIn()))).update();
         jdbc.sql("UPDATE app_users SET last_login_at=now(),updated_at=now() WHERE id=:id")
                 .param("id", context.appUserId()).update();
@@ -551,7 +551,15 @@ public class AccessService {
     }
 
     private static String validIp(String value) {
-        return blank(value) || !value.matches("[0-9a-fA-F:.]+") ? null : value;
+        if (blank(value)) return null;
+        String candidate = value.trim();
+        if (candidate.matches("(\\d{1,3}\\.){3}\\d{1,3}")) {
+            for (String part : candidate.split("\\.")) {
+                if (Integer.parseInt(part) > 255) return null;
+            }
+            return candidate;
+        }
+        return candidate.matches("[0-9a-fA-F:]+") && candidate.contains(":") ? candidate : null;
     }
 
     private static String ip(HttpServletRequest request) {
