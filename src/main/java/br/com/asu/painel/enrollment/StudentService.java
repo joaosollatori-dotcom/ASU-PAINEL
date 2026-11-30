@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Past;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,7 +25,8 @@ public class StudentService {
     }
 
     public record StudentSummary(int id, int unit, String name, String birth, Integer age, String cpf,
-            String rgNumber, String phone, String email, String currentSchool, String motherName, String fatherName) {}
+            String rgNumber, String phone, String email, String currentSchool, String motherName, String fatherName,
+            boolean hasPhoto) {}
 
     public record Student(int id, int unit, String name, String email, String phone, String birth, Integer age,
             String cpf, String rgNumber, String rgIssuer, String rgState, LocalDate rgIssuedOn,
@@ -33,12 +35,12 @@ public class StudentService {
             String houseNumber, String complement, String district, String city, String state,
             String emergencyContactName, String emergencyContactPhone, String bloodType,
             String allergies, String medications, String disabilities, String specialNeeds,
-            boolean transportRequired, String notes) {}
+            boolean transportRequired, String notes, boolean hasPhoto) {}
 
     public record Guardian(int id, String relationship, String name, String email, String phone,
             String cpf, String rgNumber, String occupation, String workplace,
             boolean legalResponsible, boolean financialResponsible, boolean authorizedPickup,
-            boolean livesWithStudent, int priority, String notes) {}
+            boolean livesWithStudent, int priority, String notes, boolean hasPhoto) {}
 
     public record StudentDetail(Student student, List<Guardian> guardians) {}
 
@@ -68,7 +70,8 @@ public class StudentService {
                   coalesce(sp.cpf,'') cpf,coalesce(sp.rg_number,'') rgNumber,
                   coalesce(p.phone,'') phone,coalesce(p.email,'') email,
                   coalesce(sp.current_school,'') currentSchool,
-                  coalesce(m.name,'') motherName,coalesce(f.name,'') fatherName
+                  coalesce(m.name,'') motherName,coalesce(f.name,'') fatherName,
+                  (p.photo IS NOT NULL) hasPhoto
                 FROM people p
                 LEFT JOIN student_profiles sp ON sp.student=p.id
                 LEFT JOIN LATERAL (
@@ -86,6 +89,47 @@ public class StudentService {
                 ORDER BY p.name
                 """).param("unit", unit).param("term", term).param("queryDigits", queryDigits)
                 .param("digitsTerm", "%" + queryDigits + "%").query(StudentSummary.class).list();
+    }
+
+    public record StarRating(int stars, double score, String label, Double averageGrade, Double attendance,
+                             Double meetingAttendance) {}
+
+    public StarRating stars(int unit, int studentId) {
+        require(unit, studentId);
+        Map<String, Object> row = jdbc.sql("""
+                SELECT
+                  (SELECT avg(m.grade) FROM marks m JOIN enrollments e ON e.id=m.enrollment
+                   WHERE e.unit=:unit AND e.student=:student) average_grade,
+                  (SELECT 100.0*sum(m.lessons-m.absences)/nullif(sum(m.lessons),0)
+                   FROM marks m JOIN enrollments e ON e.id=m.enrollment
+                   WHERE e.unit=:unit AND e.student=:student) attendance,
+                  (SELECT 100.0*count(*) FILTER (WHERE a.status='Presente')/nullif(count(*),0)
+                   FROM meeting_attendance a JOIN enrollments e ON e.id=a.enrollment
+                   WHERE e.unit=:unit AND e.student=:student) meeting_attendance
+                """).param("unit", unit).param("student", studentId).query().singleRow();
+        Double grade = decimal(row.get("average_grade"));
+        Double attendance = decimal(row.get("attendance"));
+        Double meetings = decimal(row.get("meeting_attendance"));
+        double gradeScore = grade == null ? 0 : Math.max(0, Math.min(5, grade / 2.0));
+        double attendanceScore = attendance == null ? 0 : Math.max(0, Math.min(5, attendance / 20.0));
+        double meetingScore = meetings == null ? 0 : Math.max(0, Math.min(5, meetings / 20.0));
+        int components = (grade == null ? 0 : 1) + (attendance == null ? 0 : 1) + (meetings == null ? 0 : 1);
+        double score = components == 0 ? 0 : (gradeScore * 0.5 + attendanceScore * 0.3 + meetingScore * 0.2)
+                / (0.5 * (grade == null ? 0 : 1) + 0.3 * (attendance == null ? 0 : 1) + 0.2 * (meetings == null ? 0 : 1));
+        score = Math.round(score * 10.0) / 10.0;
+        int stars = (int) Math.max(0, Math.min(5, Math.round(score)));
+        String label = components == 0 ? "Sem dados suficientes"
+                : score >= 4.5 ? "Excelente" : score >= 3.5 ? "Muito bom" : score >= 2.5 ? "Bom"
+                : score >= 1.5 ? "Atenção" : "Em construção";
+        return new StarRating(stars, score, label, round(grade), round(attendance), round(meetings));
+    }
+
+    private static Double decimal(Object value) {
+        return value instanceof Number number ? number.doubleValue() : null;
+    }
+
+    private static Double round(Double value) {
+        return value == null ? null : Math.round(value * 10.0) / 10.0;
     }
 
     public StudentDetail require(int unit, int studentId) {
@@ -107,7 +151,7 @@ public class StudentService {
                   coalesce(sp.blood_type,'') bloodType,coalesce(sp.allergies,'') allergies,
                   coalesce(sp.medications,'') medications,coalesce(sp.disabilities,'') disabilities,
                   coalesce(sp.special_needs,'') specialNeeds,coalesce(sp.transport_required,false) transportRequired,
-                  coalesce(sp.notes,'') notes
+                  coalesce(sp.notes,'') notes,(p.photo IS NOT NULL) hasPhoto
                 FROM people p LEFT JOIN student_profiles sp ON sp.student=p.id
                 WHERE p.unit=:unit AND p.id=:student AND (p.category='Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=p.id AND pr.role='Aluno'))
                 """).param("unit", unit).param("student", studentId).query(Student.class).optional()
@@ -122,7 +166,7 @@ public class StudentService {
                   coalesce(gp.occupation,'') occupation,coalesce(gp.workplace,'') workplace,
                   g.legal_responsible legalResponsible,g.financial_responsible financialResponsible,
                   g.authorized_pickup authorizedPickup,g.lives_with_student livesWithStudent,
-                  g.priority,g.notes
+                  g.priority,g.notes,(p.photo IS NOT NULL) hasPhoto
                 FROM guardians g JOIN people p ON p.id=g.guardian
                 LEFT JOIN guardian_profiles gp ON gp.guardian=p.id
                 WHERE g.unit=:unit AND g.student=:student ORDER BY g.priority,p.name

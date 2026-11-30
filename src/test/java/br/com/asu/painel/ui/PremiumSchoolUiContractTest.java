@@ -11,7 +11,7 @@ class PremiumSchoolUiContractTest {
     void providesAModernPrivateSchoolApplicationShell() throws IOException {
         String html = resource("/static/index.html");
 
-        assertThat(html).contains("class=\"premium-shell\"");
+        assertThat(html).contains("premium-shell app-shell");
         assertThat(html).contains("class=\"brand-lockup\"");
         assertThat(html).contains("class=\"topbar-actions\"");
         assertThat(html).contains("class=\"content-frame\"");
@@ -24,11 +24,11 @@ class PremiumSchoolUiContractTest {
     void usesSoberTailwindColorTokensAndPremiumSurfaces() throws IOException {
         String css = resource("/static/style.css");
 
-        assertThat(css).contains("--slate-950: #020617");
-        assertThat(css).contains("--slate-50: #f8fafc");
-        assertThat(css).contains("--blue-600: #2563eb");
-        assertThat(css).contains("--sky-500: #0ea5e9");
-        assertThat(css).contains("border-radius: 16px");
+        assertThat(css).contains("--bg: #f5f5f7");
+        assertThat(css).contains("--accent: #0071e3");
+        assertThat(css).contains("--success: #248a3d");
+        assertThat(css).contains("--info: #0071e3");
+        assertThat(css).contains("border-radius: var(--radius-lg)");
         assertThat(css).contains("backdrop-filter: blur");
         assertThat(css).doesNotContain("min-width: 1180px");
     }
@@ -37,8 +37,8 @@ class PremiumSchoolUiContractTest {
     void keepsOperationalTextAndControlsReadable() throws IOException {
         String css = resource("/static/style.css");
 
-        assertThat(css).contains("font-size: 1rem");
-        assertThat(css).contains("min-height: 42px");
+        assertThat(css).contains("font-size: 16px");
+        assertThat(css).contains("min-height: 44px");
         assertThat(css).contains(":focus-visible");
     }
 

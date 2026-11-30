@@ -1,5 +1,6 @@
 package br.com.asu.painel.enrollment;
 
+import br.com.asu.painel.access.RequirePermission;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -24,6 +25,12 @@ public class StudentController {
 
     @GetMapping("/{studentId}") StudentService.StudentDetail get(@PathVariable int unitId,
             @PathVariable int studentId) { return service.require(unitId, studentId); }
+
+    @GetMapping("/{studentId}/stars")
+    @RequirePermission("grades.read")
+    StudentService.StarRating stars(@PathVariable int unitId, @PathVariable int studentId) {
+        return service.stars(unitId, studentId);
+    }
 
     @PostMapping ResponseEntity<StudentService.StudentDetail> create(@PathVariable int unitId,
             @Valid @RequestBody StudentService.StudentInput input) {

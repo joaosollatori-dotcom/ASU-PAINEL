@@ -13,11 +13,18 @@ import br.com.asu.painel.access.AccessDtos.LoginInput;
 import br.com.asu.painel.access.AccessDtos.MagicLinkInput;
 import br.com.asu.painel.access.AccessDtos.MeView;
 import br.com.asu.painel.access.AccessDtos.MessageView;
+import br.com.asu.painel.access.AccessDtos.PermissionOverrideInput;
+import br.com.asu.painel.access.AccessDtos.PermissionOverrideView;
+import br.com.asu.painel.access.AccessDtos.PermissionView;
+import br.com.asu.painel.access.AccessDtos.ProfileInput;
 import br.com.asu.painel.access.AccessDtos.ProfileView;
+import br.com.asu.painel.access.AccessDtos.ResetInput;
 import br.com.asu.painel.access.AccessDtos.ResendInput;
 import br.com.asu.painel.access.AccessDtos.ReviewInput;
 import br.com.asu.painel.access.AccessDtos.UnitView;
 import br.com.asu.painel.access.AccessDtos.UserAccessView;
+import br.com.asu.painel.access.AccessDtos.UserPermissionInput;
+import br.com.asu.painel.access.AccessDtos.UserPermissionView;
 import br.com.asu.painel.access.AccessDtos.VerifyInput;
 import br.com.asu.painel.common.BusinessException;
 import br.com.asu.painel.common.NotFoundException;
@@ -33,6 +40,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +51,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
@@ -50,6 +60,7 @@ public class AccessService {
     private final JdbcClient jdbc;
     private final SupabaseAuthClient auth;
     private final ObjectMapper json;
+    private final AccessCache cache;
     private final SecureRandom random = new SecureRandom();
 
     @Value("${asu.auth.cookie-secure:false}") private boolean cookieSecure;
@@ -59,13 +70,28 @@ public class AccessService {
     @Value("${asu.auth.email-verification-enabled:true}") private boolean emailVerificationEnabled;
     @Value("${asu.auth.invite-expiry-days:7}") private long inviteExpiryDays;
 
-    public AccessService(JdbcClient jdbc, SupabaseAuthClient auth, ObjectMapper json) {
+    public AccessService(JdbcClient jdbc, SupabaseAuthClient auth, ObjectMapper json, AccessCache cache) {
         this.jdbc = jdbc;
         this.auth = auth;
         this.json = json;
+        this.cache = cache;
     }
 
+    private record ContextSnapshot(Long appUserId, Long identityId, String name, List<Integer> allowedUnits,
+                                   Set<String> profileCodes, boolean networkAdmin) {}
+
     public AuthContext contextFor(UUID userId, String email) {
+        ContextSnapshot snapshot = cache.get("context:" + userId, 30_000, () -> loadContext(userId, email));
+        if (snapshot == null) return null;
+        AuthContext context = new AuthContext(userId, email, snapshot.appUserId(), snapshot.name(),
+                snapshot.identityId(), false);
+        context.setAllowedUnits(snapshot.allowedUnits());
+        context.setProfileCodes(snapshot.profileCodes());
+        context.setNetworkAdmin(snapshot.networkAdmin());
+        return context;
+    }
+
+    private ContextSnapshot loadContext(UUID userId, String email) {
         Map<String, Object> user = row("SELECT id,person_identity,display_name,status FROM app_users WHERE user_id=:userId",
                 Map.of("userId", userId));
         Map<String, Object> accepted = acceptPendingInvitations(userId, email, user);
@@ -77,11 +103,8 @@ public class AccessService {
         Long appUserId = number(user.get("id"));
         Long identityId = number(user.get("person_identity"));
         String name = string(user.get("display_name"));
-        AuthContext context = new AuthContext(userId, email, appUserId, name, identityId, false);
-        context.setAllowedUnits(allowedUnits(appUserId));
-        context.setProfileCodes(profileCodesFor(appUserId, null));
-        context.setNetworkAdmin(hasNetworkAdmin(appUserId));
-        return context;
+        return new ContextSnapshot(appUserId, identityId, name, allowedUnits(appUserId),
+                profileCodesFor(appUserId, null), hasNetworkAdmin(appUserId));
     }
 
     private Map<String, Object> acceptPendingInvitations(UUID userId, String email, Map<String, Object> existing) {
@@ -137,6 +160,7 @@ public class AccessService {
             jdbc.sql("UPDATE access_invitations SET status='ACCEPTED',accepted_at=now(),app_user=:appUser WHERE id=:id")
                     .param("appUser", appUserId).param("id", invitation.get("id")).update();
         }
+        cache.invalidateAll();
         return user;
     }
 
@@ -220,6 +244,7 @@ public class AccessService {
         }
         audit(userId, identityId, null, "ACCESS_RECOGNIZED", "app_user", String.valueOf(appUserId), null,
                 Map.of("profiles", profilesByUnit), null);
+        cache.invalidateAll();
         return row("SELECT id,person_identity,display_name,status FROM app_users WHERE id=:id", Map.of("id", appUserId));
     }
 
@@ -355,6 +380,7 @@ public class AccessService {
         clearCookie(response, "asu_unit", "/");
         audit(context.userId(), context.personIdentityId(), context.unitId(), "LOGOUT", "auth",
                 maskEmail(context.email()), null, null, request);
+        cache.invalidateAll();
         return new MessageView("Sessão encerrada.");
     }
 
@@ -397,7 +423,10 @@ public class AccessService {
                 profiles = profilesFor(context.appUserId(), unit);
             }
         }
-        return new MeView(context.userId(), context.displayName(), context.email(), units, unit, permissions, profiles);
+        boolean hasPhoto = context.appUserId() != null && context.appUserId() > 0 && Boolean.TRUE.equals(
+                jdbc.sql("SELECT EXISTS(SELECT 1 FROM app_users WHERE id=:id AND photo IS NOT NULL)")
+                        .param("id", context.appUserId()).query(Boolean.class).single());
+        return new MeView(context.userId(), context.displayName(), context.email(), hasPhoto, units, unit, permissions, profiles);
     }
 
     public MessageView requestAccess(AccessRequestInput input, HttpServletRequest request) {
@@ -419,6 +448,11 @@ public class AccessService {
 
     public Set<String> permissionsFor(Long appUserId, int unit) {
         if (appUserId == null) return Set.of();
+        return cache.get("permissions:" + appUserId + ":" + unit, 60_000,
+                () -> permissionsForUncached(appUserId, unit));
+    }
+
+    private Set<String> permissionsForUncached(Long appUserId, int unit) {
         if (hasNetworkAdmin(appUserId)) return new LinkedHashSet<>(allPermissions());
         List<String> codes = jdbc.sql("""
                 SELECT p.code FROM user_access ua
@@ -444,6 +478,10 @@ public class AccessService {
 
     public List<Integer> allowedUnits(Long appUserId) {
         if (appUserId == null) return List.of();
+        return cache.get("units:" + appUserId, 60_000, () -> allowedUnitsUncached(appUserId));
+    }
+
+    private List<Integer> allowedUnitsUncached(Long appUserId) {
         if (hasNetworkAdmin(appUserId)) {
             return jdbc.sql("SELECT id FROM units ORDER BY id").query(Integer.class).list();
         }
@@ -458,6 +496,11 @@ public class AccessService {
 
     public Set<String> profileCodesFor(Long appUserId, Integer unit) {
         if (appUserId == null) return Set.of();
+        String key = "profile-codes:" + appUserId + ":" + (unit == null ? "all" : unit);
+        return cache.get(key, 60_000, () -> profileCodesForUncached(appUserId, unit));
+    }
+
+    private Set<String> profileCodesForUncached(Long appUserId, Integer unit) {
         String sql = """
                 SELECT DISTINCT ap.code FROM user_access ua JOIN access_profiles ap ON ap.id=ua.profile
                 WHERE ua.app_user=:appUser AND ua.active AND ua.status='ACTIVE'
@@ -470,7 +513,7 @@ public class AccessService {
     }
 
     public List<ProfileView> profilesFor(Long appUserId, int unit) {
-        return jdbc.sql("""
+        return cache.get("profile-views:" + appUserId + ":" + unit, 60_000, () -> jdbc.sql("""
                 SELECT DISTINCT ap.id,ap.code,ap.name,ap.scope,ap.rank,ap.description
                 FROM user_access ua JOIN access_profiles ap ON ap.id=ua.profile
                 WHERE ua.app_user=:appUser AND ua.unit=:unit AND ua.active AND ua.status='ACTIVE'
@@ -479,21 +522,22 @@ public class AccessService {
                 ORDER BY ap.rank DESC, ap.name
                 """).param("appUser", appUserId).param("unit", unit).query((rs, rowNum) ->
                 new ProfileView(rs.getInt("id"), rs.getString("code"), rs.getString("name"),
-                        rs.getString("scope"), rs.getInt("rank"), rs.getString("description"))).list();
+                        rs.getString("scope"), rs.getInt("rank"), rs.getString("description"))).list());
     }
 
     public boolean hasNetworkAdmin(Long appUserId) {
         if (appUserId == null) return false;
-        return Boolean.TRUE.equals(jdbc.sql("""
+        return cache.get("network-admin:" + appUserId, 60_000, () -> Boolean.TRUE.equals(jdbc.sql("""
                 SELECT EXISTS(SELECT 1 FROM user_access ua JOIN access_profiles ap ON ap.id=ua.profile
                 WHERE ua.app_user=:appUser AND ua.active AND ua.status='ACTIVE' AND ap.code='NETWORK_ADMIN'
                   AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)
                   AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))
-                """).param("appUser", appUserId).query(Boolean.class).single());
+                """).param("appUser", appUserId).query(Boolean.class).single()));
     }
 
     public List<String> allPermissions() {
-        return jdbc.sql("SELECT code FROM permissions ORDER BY code").query(String.class).list();
+        return cache.get("all-permissions", 300_000,
+                () -> jdbc.sql("SELECT code FROM permissions ORDER BY code").query(String.class).list());
     }
 
     public boolean canAccessClass(Long appUserId, int unit, int classId) {
@@ -694,7 +738,7 @@ public class AccessService {
     public List<UserAccessView> users(AuthContext context) {
         require(context, "users.read");
         List<Map<String, Object>> rows = rows("""
-                SELECT au.id app_user,au.user_id,au.status,au.last_login_at,
+                SELECT au.id app_user,au.user_id,au.status,au.last_login_at,(au.photo IS NOT NULL) has_photo,
                        coalesce(pi.full_name,au.display_name,'') name,coalesce(pi.email,'') email,
                        ua.id access_id,ua.unit,u.name unit_name,ua.profile,ap.name profile_name,ua.active,ua.valid_from,ua.valid_until
                 FROM app_users au
@@ -718,10 +762,17 @@ public class AccessService {
     }
 
     public List<String> profilePermissions(int profileId) {
-        return jdbc.sql("""
+        return cache.get("profile-permissions:" + profileId, 300_000, () -> jdbc.sql("""
                 SELECT p.code FROM profile_permissions pp JOIN permissions p ON p.id=pp.permission
                 WHERE pp.profile=:profile ORDER BY p.code
-                """).param("profile", profileId).query(String.class).list();
+                """).param("profile", profileId).query(String.class).list());
+    }
+
+    public List<PermissionView> permissionCatalog() {
+        return cache.get("permission-catalog", 300_000, () -> jdbc.sql("""
+                SELECT code,module_key module,description FROM permissions ORDER BY module_key,code
+                """).query((rs, rowNum) -> new PermissionView(rs.getString("code"), rs.getString("module"),
+                rs.getString("description"))).list());
     }
 
     public List<InvitationView> invitations(AuthContext context) {
@@ -786,6 +837,7 @@ public class AccessService {
         String link = trySendInvite(id, emailForInvitation(id));
         audit(context.userId(), context.personIdentityId(), unit, "INVITATION_APPROVED", "access_invitation",
                 String.valueOf(id), Map.of("status", "PENDING_APPROVAL"), Map.of("status", "APPROVED"), request);
+        cache.invalidateAll();
         return invitationView(invitationById(id), code, link);
     }
 
@@ -820,6 +872,7 @@ public class AccessService {
         update("UPDATE access_invitations SET status='CANCELLED' WHERE id=:id", Map.of("id", id));
         audit(context.userId(), context.personIdentityId(), unit, "INVITATION_CANCELLED", "access_invitation",
                 String.valueOf(id), Map.of("status", string(invitation.get("status"))), Map.of("status", "CANCELLED"), request);
+        cache.invalidateAll();
         return invitationView(invitationById(id), null, null);
     }
 
@@ -880,6 +933,7 @@ public class AccessService {
                 FROM access_requests ar JOIN units u ON u.id=ar.unit
                 LEFT JOIN access_profiles ap ON ap.id=ar.requested_profile WHERE ar.id=:id
                 """, Map.of("id", id)));
+        cache.invalidateAll();
         return new AccessRequestApproval(view, invitationView(invitationById(created.id()), created.code(), link));
     }
 
@@ -899,6 +953,7 @@ public class AccessService {
                 """, params("reviewed", context.userId(), "notes", input == null ? "" : clean(input.notes()), "id", id));
         audit(context.userId(), context.personIdentityId(), unit, "ACCESS_REQUEST_REJECTED", "access_request",
                 String.valueOf(id), Map.of("status", string(accessRequest.get("status"))), Map.of("status", "REJECTED"), request);
+        cache.invalidateAll();
         return requestView(row("""
                 SELECT ar.*,u.name unit_name,ap.name requested_profile_name
                 FROM access_requests ar JOIN units u ON u.id=ar.unit
@@ -917,6 +972,7 @@ public class AccessService {
         if (target == null) throw new NotFoundException("Usuário não encontrado.");
         if (input.accessId() != null) {
             updateAccessRow(context, appUserId, input, request);
+            cache.invalidateAll();
             return new MessageView("Acesso atualizado.");
         }
         requireUnitAccess(context, input.unit());
@@ -943,6 +999,7 @@ public class AccessService {
         audit(context.userId(), context.personIdentityId(), input.unit(), "ACCESS_UPDATED", "user_access",
                 String.valueOf(appUserId), null,
                 Map.of("profile", input.profileId(), "active", input.active()), request);
+        cache.invalidateAll();
         return new MessageView("Acesso atualizado.");
     }
 
@@ -983,7 +1040,170 @@ public class AccessService {
         audit(context.userId(), context.personIdentityId(), unit, "ACCESS_UPDATED", "user_access",
                 String.valueOf(input.accessId()), Map.of("profile", currentProfile, "active", truthy(current.get("active"))),
                 Map.of("profile", input.profileId(), "active", input.active()), request);
+        cache.invalidateAll();
     }
+
+    public UserPermissionView userPermissions(AuthContext context, long appUserId, int unit) {
+        require(context, "users.read");
+        Map<String, Object> access = row("""
+                SELECT ua.id,ua.unit,u.name unit_name,ua.profile,ap.name profile_name,ap.code profile_code
+                FROM user_access ua JOIN units u ON u.id=ua.unit JOIN access_profiles ap ON ap.id=ua.profile
+                WHERE ua.app_user=:appUser AND ua.unit=:unit
+                ORDER BY ua.active DESC,ua.id LIMIT 1
+                """, params("appUser", appUserId, "unit", unit));
+        if (access == null) throw new NotFoundException("Vínculo de acesso não encontrado nesta unidade.");
+        long accessId = ((Number) access.get("id")).longValue();
+        int profileId = ((Number) access.get("profile")).intValue();
+        String profileCode = string(access.get("profile_code"));
+        List<String> profilePermissions = profilePermissions(profileId);
+        List<String> effective = permissionsFor(appUserId, unit).stream().sorted().toList();
+        List<PermissionOverrideView> overrides = overrideViews(accessId);
+        boolean self = context.appUserId() != null && context.appUserId() == appUserId;
+        boolean networkAdmin = "NETWORK_ADMIN".equals(profileCode);
+        boolean manageable = canManageUser(context, appUserId, unit);
+        boolean editable = context.hasPermission("users.permissions") && !self && !networkAdmin && manageable;
+        String reason = networkAdmin ? "O administrador da rede já possui todas as permissões."
+                : self ? "Você não pode alterar o próprio acesso."
+                : !context.hasPermission("users.permissions") ? "Seu perfil não pode alterar permissões."
+                : !manageable ? "Você não pode gerenciar este usuário." : "";
+        return new UserPermissionView(appUserId, accessId, unit, string(access.get("unit_name")), profileId,
+                string(access.get("profile_name")), profilePermissions, effective, overrides, editable, reason);
+    }
+
+    @Transactional
+    public UserPermissionView updateUserPermissions(AuthContext context, long appUserId, UserPermissionInput input,
+                                                    HttpServletRequest request) {
+        require(context, "users.permissions");
+        if (input == null || input.unit() <= 0) throw new BusinessException("Informe a unidade do acesso.");
+        if (context.appUserId() != null && context.appUserId() == appUserId) {
+            throw new AccessDeniedException("Você não pode alterar o próprio acesso.");
+        }
+        Map<String, Object> access = row("""
+                SELECT ua.id,ua.unit,u.name unit_name,ua.profile,ap.name profile_name,ap.code profile_code
+                FROM user_access ua JOIN units u ON u.id=ua.unit JOIN access_profiles ap ON ap.id=ua.profile
+                WHERE ua.app_user=:appUser AND ua.unit=:unit
+                ORDER BY ua.active DESC,ua.id LIMIT 1
+                """, params("appUser", appUserId, "unit", input.unit()));
+        if (access == null) throw new NotFoundException("Vínculo de acesso não encontrado nesta unidade.");
+        if (!canManageUser(context, appUserId, input.unit())) {
+            throw new AccessDeniedException("Você não pode gerenciar este usuário.");
+        }
+        if ("NETWORK_ADMIN".equals(string(access.get("profile_code")))) {
+            throw new BusinessException("O administrador da rede já possui todas as permissões.");
+        }
+        long accessId = ((Number) access.get("id")).longValue();
+        Set<String> known = new LinkedHashSet<>(allPermissions());
+        Map<String, String> normalized = new LinkedHashMap<>();
+        if (input.overrides() != null) {
+            for (PermissionOverrideInput override : input.overrides()) {
+                if (override == null || blank(override.code())) continue;
+                String code = override.code().trim();
+                String effect = clean(override.effect()).toUpperCase();
+                if (!known.contains(code)) throw new BusinessException("Permissão desconhecida: " + code + ".");
+                if (!Set.of("GRANT", "DENY").contains(effect)) {
+                    throw new BusinessException("Efeito inválido para " + code + ": use GRANT ou DENY.");
+                }
+                if (normalized.put(code, effect) != null) {
+                    throw new BusinessException("A permissão " + code + " foi informada mais de uma vez.");
+                }
+            }
+        }
+        List<PermissionOverrideView> before = overrideViews(accessId);
+        jdbc.sql("DELETE FROM user_permission_overrides WHERE user_access=:id")
+                .param("id", accessId).update();
+        for (Map.Entry<String, String> entry : normalized.entrySet()) {
+            jdbc.sql("""
+                    INSERT INTO user_permission_overrides(user_access,permission,effect,created_by)
+                    SELECT :access,p.id,:effect,:createdBy FROM permissions p WHERE p.code=:code
+                    """).param("access", accessId).param("code", entry.getKey())
+                    .param("effect", entry.getValue()).param("createdBy", context.userId()).update();
+        }
+        audit(context.userId(), context.personIdentityId(), input.unit(), "USER_PERMISSIONS_UPDATED",
+                "user_access", String.valueOf(accessId), Map.of("overrides", before),
+                Map.of("overrides", overrideViews(accessId)), request);
+        cache.invalidateAll();
+        return userPermissions(context, appUserId, input.unit());
+    }
+
+    private List<PermissionOverrideView> overrideViews(long accessId) {
+        return jdbc.sql("""
+                SELECT p.code,o.effect FROM user_permission_overrides o JOIN permissions p ON p.id=o.permission
+                WHERE o.user_access=:id ORDER BY p.code
+                """).param("id", accessId).query((rs, rowNum) ->
+                new PermissionOverrideView(rs.getString("code"), rs.getString("effect"))).list();
+    }
+
+    @Transactional
+    public MessageView resetOperationalData(AuthContext context, ResetInput input, HttpServletRequest request) {
+        require(context, "settings.manage");
+        if (input == null || !"RESETAR".equalsIgnoreCase(clean(input.confirmation()))) {
+            throw new BusinessException("Digite RESETAR para confirmar a limpeza dos dados operacionais.");
+        }
+        jdbc.sql("SELECT asu.reset_operational_data()").query().singleRow();
+        cache.invalidateAll();
+        audit(context.userId(), context.personIdentityId(), context.unitId(), "OPERATIONAL_DATA_RESET",
+                "database", null, null, Map.of("confirmation", "RESETAR"), request);
+        return new MessageView("Dados operacionais removidos. O administrador da rede foi preservado.");
+    }
+
+    public MeView updateProfile(AuthContext context, ProfileInput input, HttpServletRequest request) {
+        if (input == null || blank(input.name())) throw new BusinessException("Informe seu nome.");
+        String name = input.name().trim();
+        if (name.length() > 120) throw new BusinessException("O nome deve ter no máximo 120 caracteres.");
+        update("UPDATE app_users SET display_name=:name,updated_at=now() WHERE id=:id",
+                params("name", name, "id", context.appUserId()));
+        if (context.personIdentityId() != null) {
+            update("UPDATE person_identity SET full_name=:name,updated_at=now() WHERE id=:id",
+                    params("name", name, "id", context.personIdentityId()));
+        }
+        cache.invalidateAll();
+        audit(context.userId(), context.personIdentityId(), context.unitId(), "PROFILE_UPDATED", "app_user",
+                String.valueOf(context.appUserId()), null, Map.of("name", name), request);
+        AuthContext refreshed = contextFor(context.userId(), context.email());
+        return me(refreshed, context.unitId());
+    }
+
+    public MessageView saveOwnPhoto(AuthContext context, MultipartFile file) {
+        Photo photo = readPhoto(file);
+        int changed = jdbc.sql("""
+                UPDATE app_users SET photo=:data,photo_mime=:mime,photo_updated_at=now(),updated_at=now()
+                WHERE id=:id
+                """).param("data", photo.data()).param("mime", photo.mimeType())
+                .param("id", context.appUserId()).update();
+        if (changed == 0) throw new NotFoundException("Usuário não encontrado.");
+        cache.invalidateAll();
+        return new MessageView("Foto do perfil atualizada.");
+    }
+
+    public Photo ownPhoto(AuthContext context) {
+        return jdbc.sql("SELECT photo data,photo_mime mime_type FROM app_users WHERE id=:id AND photo IS NOT NULL")
+                .param("id", context.appUserId()).query((rs, rowNum) ->
+                        new Photo(rs.getBytes("data"), rs.getString("mime_type"))).optional()
+                .orElseThrow(() -> new NotFoundException("Este usuário ainda não possui foto."));
+    }
+
+    public MessageView removeOwnPhoto(AuthContext context) {
+        update("UPDATE app_users SET photo=NULL,photo_mime='',photo_updated_at=now(),updated_at=now() WHERE id=:id",
+                Map.of("id", context.appUserId()));
+        cache.invalidateAll();
+        return new MessageView("Foto do perfil removida.");
+    }
+
+    private Photo readPhoto(MultipartFile file) {
+        if (file == null || file.isEmpty()) throw new BusinessException("Selecione uma imagem.");
+        if (file.getSize() > 2 * 1024 * 1024) throw new BusinessException("A foto deve ter no máximo 2 MB.");
+        String mime = clean(file.getContentType()).toLowerCase();
+        if (!Set.of("image/jpeg", "image/png", "image/webp").contains(mime)) {
+            throw new BusinessException("Envie uma imagem JPEG, PNG ou WebP.");
+        }
+        try {
+            return new Photo(file.getBytes(), mime);
+        } catch (java.io.IOException error) {
+            throw new BusinessException("Não foi possível ler a imagem enviada.");
+        }
+    }
+
+    public record Photo(byte[] data, String mimeType) {}
 
     public MessageView disableUser(AuthContext context, long appUserId, HttpServletRequest request) {
         require(context, "users.manage");
@@ -1006,6 +1226,7 @@ public class AccessService {
                 Map.of("appUser", appUserId));
         audit(context.userId(), context.personIdentityId(), null, "USER_DISABLED", "app_user",
                 String.valueOf(appUserId), Map.of("status", string(target.get("status"))), Map.of("status", "DISABLED"), request);
+        cache.invalidateAll();
         return new MessageView("Usuário desativado.");
     }
 
@@ -1022,6 +1243,7 @@ public class AccessService {
                 Map.of("id", appUserId));
         audit(context.userId(), context.personIdentityId(), null, "USER_ENABLED", "app_user",
                 String.valueOf(appUserId), Map.of("status", string(target.get("status"))), Map.of("status", "ACTIVE"), request);
+        cache.invalidateAll();
         return new MessageView("Usuário ativado.");
     }
 
@@ -1202,7 +1424,7 @@ public class AccessService {
                 string(row.get("email")), string(row.get("status")), unitId, string(row.get("unit_name")),
                 profileId, string(row.get("profile_name")), truthy(row.get("active")),
                 date(row.get("valid_from")), date(row.get("valid_until")), timestamp(row.get("last_login_at")),
-                number(row.get("access_id")));
+                number(row.get("access_id")), truthy(row.get("has_photo")));
     }
 
     private Map<String, Object> person(int unit, int personId) {

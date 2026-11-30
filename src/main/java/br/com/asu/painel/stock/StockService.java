@@ -43,6 +43,18 @@ public class StockService {
         return items(unit).stream().filter(item -> item.id() == id).findFirst().orElseThrow();
     }
 
+    @Transactional
+    public Item updateItem(int unit, int id, ItemInput input) {
+        network.requireUnit(unit);
+        int changed = jdbc.sql("""
+                UPDATE stock_items SET name=:name,code=:code,measure=:measure
+                WHERE unit=:unit AND id=:id
+                """).param("unit", unit).param("id", id).param("name", input.name().trim())
+                .param("code", input.code().trim()).param("measure", input.measure().trim()).update();
+        if (changed == 0) throw new NotFoundException("Material não encontrado nesta unidade.");
+        return items(unit).stream().filter(item -> item.id() == id).findFirst().orElseThrow();
+    }
+
     public List<Movement> movements(int unit) {
         network.requireUnit(unit);
         return jdbc.sql("""

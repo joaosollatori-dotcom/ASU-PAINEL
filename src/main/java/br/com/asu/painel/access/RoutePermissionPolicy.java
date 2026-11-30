@@ -77,9 +77,11 @@ public class RoutePermissionPolicy {
 
             rule("GET", "/api/v1/units/*/library/**", "library.read"),
             rule("POST", "/api/v1/units/*/library/**", "library.manage"),
+            rule("PUT", "/api/v1/units/*/library/**", "library.manage"),
 
             rule("GET", "/api/v1/units/*/stock/**", "stock.read"),
             rule("POST", "/api/v1/units/*/stock/**", "stock.manage"),
+            rule("PUT", "/api/v1/units/*/stock/**", "stock.manage"),
 
             rule("GET", "/api/v1/access/**", "users.read"),
             rule("POST", "/api/v1/access/**", "users.manage"),

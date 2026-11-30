@@ -54,6 +54,22 @@ public class LibraryService {
         return books(unit, "").stream().filter(item -> item.id() == id).findFirst().orElseThrow();
     }
 
+    @Transactional
+    public Book updateBook(int unit, int id, BookInput input) {
+        network.requireUnit(unit);
+        int changed = jdbc.sql("""
+                UPDATE books SET name=:name,author=:author,publisher=:publisher,media=:media,
+                  language=:language,collection=:collection,subject=:subject,digital_url=:digital,video_url=:video
+                WHERE unit=:unit AND id=:id
+                """).param("unit", unit).param("id", id).param("name", input.name().trim())
+                .param("author", input.author().trim()).param("publisher", clean(input.publisher()))
+                .param("media", clean(input.media())).param("language", clean(input.language()))
+                .param("collection", clean(input.collection())).param("subject", clean(input.subject()))
+                .param("digital", clean(input.digitalUrl())).param("video", clean(input.videoUrl())).update();
+        if (changed == 0) throw new NotFoundException("Obra não encontrada nesta unidade.");
+        return books(unit, "").stream().filter(item -> item.id() == id).findFirst().orElseThrow();
+    }
+
     public List<Copy> copies(int unit) {
         network.requireUnit(unit);
         return jdbc.sql("""
@@ -70,6 +86,18 @@ public class LibraryService {
         if (!valid) throw new BusinessException("Obra inválida para esta unidade.");
         int id = jdbc.sql("INSERT INTO book_copies(unit,book,name) VALUES (:unit,:book,:name) RETURNING id")
                 .param("unit", unit).param("book", input.book()).param("name", input.name().trim()).query(Integer.class).single();
+        return copies(unit).stream().filter(item -> item.id() == id).findFirst().orElseThrow();
+    }
+
+    @Transactional
+    public Copy updateCopy(int unit, int id, CopyInput input) {
+        boolean valid = books(unit, "").stream().anyMatch(item -> item.id() == input.book());
+        if (!valid) throw new BusinessException("Obra inválida para esta unidade.");
+        int changed = jdbc.sql("""
+                UPDATE book_copies SET book=:book,name=:name WHERE unit=:unit AND id=:id
+                """).param("unit", unit).param("id", id).param("book", input.book())
+                .param("name", input.name().trim()).update();
+        if (changed == 0) throw new NotFoundException("Exemplar não encontrado nesta unidade.");
         return copies(unit).stream().filter(item -> item.id() == id).findFirst().orElseThrow();
     }
 

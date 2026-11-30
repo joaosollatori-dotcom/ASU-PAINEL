@@ -26,15 +26,19 @@ public class AuthFilter extends OncePerRequestFilter {
     private final SupabaseAuthClient auth;
     private final JdbcClient jdbc;
     private final ObjectMapper json;
-    private final Map<String, CachedUser> cache = new ConcurrentHashMap<>();
+    private final AccessCache cache;
+    private final Map<String, CachedUser> users = new ConcurrentHashMap<>();
+    private final Map<String, Long> touched = new ConcurrentHashMap<>();
 
     @Value("${asu.auth.enabled:false}") private boolean enabled;
 
-    public AuthFilter(AccessService accessService, SupabaseAuthClient auth, JdbcClient jdbc, ObjectMapper json) {
+    public AuthFilter(AccessService accessService, SupabaseAuthClient auth, JdbcClient jdbc, ObjectMapper json,
+                      AccessCache cache) {
         this.accessService = accessService;
         this.auth = auth;
         this.jdbc = jdbc;
         this.json = json;
+        this.cache = cache;
     }
 
     @Override
@@ -71,16 +75,20 @@ public class AuthFilter extends OncePerRequestFilter {
                 unauthorized(response, "Sessão inválida.");
                 return;
             }
-            Map<String, Object> session = jdbc.sql("""
-                    SELECT (revoked_at IS NOT NULL) revoked,(expires_at < now()) expired
-                    FROM user_sessions WHERE token_hash=:hash ORDER BY created_at DESC LIMIT 1
-                    """).param("hash", AccessService.hash(token)).query().listOfRows().stream().findFirst().orElse(null);
-            if (session == null || Boolean.TRUE.equals(session.get("revoked")) || Boolean.TRUE.equals(session.get("expired"))) {
+            String tokenHash = AccessService.hash(token);
+            Boolean sessionValid = cache.get("session:" + tokenHash, 15_000, () -> {
+                Map<String, Object> session = jdbc.sql("""
+                        SELECT (revoked_at IS NOT NULL) revoked,(expires_at < now()) expired
+                        FROM user_sessions WHERE token_hash=:hash ORDER BY created_at DESC LIMIT 1
+                        """).param("hash", tokenHash).query().listOfRows().stream().findFirst().orElse(null);
+                return session != null && !Boolean.TRUE.equals(session.get("revoked"))
+                        && !Boolean.TRUE.equals(session.get("expired"));
+            });
+            if (!Boolean.TRUE.equals(sessionValid)) {
                 unauthorized(response, "Sessão expirada. Entre novamente.");
                 return;
             }
-            jdbc.sql("UPDATE user_sessions SET last_seen_at=now() WHERE token_hash=:hash")
-                    .param("hash", AccessService.hash(token)).update();
+            touch(tokenHash);
             AuthContext context = accessService.contextFor(UUID.fromString(user.id()), user.email());
             if (context == null) {
                 forbidden(response, "Não há acesso configurado para este e-mail.");
@@ -105,14 +113,24 @@ public class AuthFilter extends OncePerRequestFilter {
     private SupabaseAuthClient.UserInfo cachedUser(String token) {
         String key = AccessService.hash(token);
         long now = System.currentTimeMillis();
-        CachedUser cached = cache.get(key);
+        CachedUser cached = users.get(key);
         if (cached != null && cached.expiresAt() > now) return cached.user();
         SupabaseAuthClient.UserInfo user = auth.user(token);
         if (user != null) {
-            cache.put(key, new CachedUser(user, now + 30_000));
-            if (cache.size() > 1000) cache.entrySet().removeIf(entry -> entry.getValue().expiresAt() <= now);
+            users.put(key, new CachedUser(user, now + 30_000));
+            if (users.size() > 1000) users.entrySet().removeIf(entry -> entry.getValue().expiresAt() <= now);
         }
         return user;
+    }
+
+    private void touch(String tokenHash) {
+        long now = System.currentTimeMillis();
+        Long previous = touched.get(tokenHash);
+        if (previous != null && now - previous < 60_000) return;
+        jdbc.sql("UPDATE user_sessions SET last_seen_at=now() WHERE token_hash=:hash")
+                .param("hash", tokenHash).update();
+        touched.put(tokenHash, now);
+        if (touched.size() > 5_000) touched.entrySet().removeIf(entry -> entry.getValue() < now - 300_000);
     }
 
     private static String token(HttpServletRequest request) {

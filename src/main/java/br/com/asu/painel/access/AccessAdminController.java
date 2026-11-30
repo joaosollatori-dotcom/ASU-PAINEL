@@ -8,9 +8,13 @@ import br.com.asu.painel.access.AccessDtos.AuditView;
 import br.com.asu.painel.access.AccessDtos.InvitationInput;
 import br.com.asu.painel.access.AccessDtos.InvitationView;
 import br.com.asu.painel.access.AccessDtos.MessageView;
+import br.com.asu.painel.access.AccessDtos.PermissionView;
 import br.com.asu.painel.access.AccessDtos.ProfileView;
+import br.com.asu.painel.access.AccessDtos.ResetInput;
 import br.com.asu.painel.access.AccessDtos.ReviewInput;
 import br.com.asu.painel.access.AccessDtos.UserAccessView;
+import br.com.asu.painel.access.AccessDtos.UserPermissionInput;
+import br.com.asu.painel.access.AccessDtos.UserPermissionView;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -45,6 +49,31 @@ public class AccessAdminController {
     @RequirePermission("users.read")
     List<String> profilePermissions(@PathVariable int id) {
         return service.profilePermissions(id);
+    }
+
+    @GetMapping("/permissions")
+    @RequirePermission("users.read")
+    List<PermissionView> permissions() {
+        return service.permissionCatalog();
+    }
+
+    @GetMapping("/users/{id}/permissions")
+    @RequirePermission("users.read")
+    UserPermissionView userPermissions(@PathVariable long id, @RequestParam int unit) {
+        return service.userPermissions(AuthContextHolder.require(), id, unit);
+    }
+
+    @PutMapping("/users/{id}/permissions")
+    @RequirePermission("users.permissions")
+    UserPermissionView updateUserPermissions(@PathVariable long id, @RequestBody UserPermissionInput input,
+                                             HttpServletRequest request) {
+        return service.updateUserPermissions(AuthContextHolder.require(), id, input, request);
+    }
+
+    @PostMapping("/maintenance/reset")
+    @RequirePermission("settings.manage")
+    MessageView resetOperationalData(@RequestBody ResetInput input, HttpServletRequest request) {
+        return service.resetOperationalData(AuthContextHolder.require(), input, request);
     }
 
     @GetMapping("/invitations")

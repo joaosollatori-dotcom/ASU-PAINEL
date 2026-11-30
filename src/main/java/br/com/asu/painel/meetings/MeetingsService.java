@@ -37,6 +37,18 @@ public class MeetingsService {
             .param("meeting",id).param("unit",unit).param("class",schoolClass).update();
         return list(unit,schoolClass).stream().filter(item->item.id()==id).findFirst().orElseThrow();
     }
+    @Transactional
+    public Meeting update(int unit, int schoolClass, int meeting, MeetingInput input) {
+        academic.schoolClass(unit, schoolClass);
+        if (list(unit, schoolClass).stream().noneMatch(item -> item.id() == meeting)) {
+            throw new NotFoundException("Encontro não encontrado nesta turma.");
+        }
+        jdbc.sql("UPDATE meetings SET held_on=:date,topic=:topic WHERE id=:id AND unit=:unit AND class=:class")
+                .param("date", input.date()).param("topic", input.topic().trim())
+                .param("id", meeting).param("unit", unit).param("class", schoolClass).update();
+        return list(unit, schoolClass).stream().filter(item -> item.id() == meeting).findFirst().orElseThrow();
+    }
+
     public List<Attendance> attendance(int unit,int schoolClass,int meeting) {
         if(list(unit,schoolClass).stream().noneMatch(item->item.id()==meeting))throw new NotFoundException("Encontro não encontrado nesta turma.");
         return jdbc.sql("SELECT a.enrollment,p.name studentName,a.status,a.notes FROM meeting_attendance a JOIN enrollments e ON e.id=a.enrollment JOIN people p ON p.id=e.student WHERE a.meeting=:meeting ORDER BY p.name")

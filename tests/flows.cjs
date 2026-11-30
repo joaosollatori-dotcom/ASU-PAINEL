@@ -263,3 +263,22 @@ test('menu da conta abre e fecha com Escape',async()=>{
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#account-menu').isVisible(),false);
 });
+
+test('após salvar formulário permanece na mesma página e restaura a rolagem',async()=>{
+  await page.route('**/api/v1/units/1/students',async route=>{
+    if(route.request().method()==='POST')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({student:{id:99},guardians:[]})});
+    return route.fallback();
+  });
+  await open('alunos?new=1');
+  await page.evaluate(()=>{const form=document.querySelector('#student-form');form.noValidate=true;document.documentElement.style.minHeight='3000px';document.documentElement.style.scrollBehavior='auto';window.scrollTo(0,420);});
+  await page.waitForTimeout(80);
+  const before=await page.evaluate(()=>window.scrollY);
+  assert.ok(before>0);
+  await page.locator('#student-form [name="name"]').fill('Novo participante');
+  await page.locator('#student-form button[type="submit"], #student-form button').first().click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Ficha do aluno salva.'));
+  await page.waitForTimeout(250);
+  assert.equal(await page.evaluate(()=>location.hash),'#alunos?new=1');
+  const after=await page.evaluate(()=>window.scrollY);
+  assert.ok(Math.abs(after-before)<=4,`scroll esperado ${before}, obtido ${after}`);
+});
