@@ -9,6 +9,9 @@ const previewMode = githubPages && !apiBase;
 const previewApi = previewMode ? window.createPreviewApi() : null;
 let units = [];
 let currentUnit = Number(localStorage.getItem("asu-unit") || 1);
+let auth = null;
+let authLoading = true;
+let loginChallenge = null;
 let renderVersion = 0;
 let activeHash = location.hash;
 let restoringHash = false;
@@ -31,20 +34,55 @@ const navGroups = {
   "Atividades": [["anos","Anos letivos"],["turmas","Turmas e vagas"],["disciplinas","Atividades e educadores"],["encontros","Encontros e presença"],["diario","Diário por etapas"],["resultados","Resultados"]],
   "Biblioteca": [["acervo","Obras"],["exemplares","Exemplares"],["emprestimos","Empréstimos"]],
   "Estoque e distribuição": [["materiais","Materiais"],["almoxarifado","Movimentos e entregas"]],
-  "Configuração": [["conexao","Conexão do servidor"]]
+  "Configuração": [["conexao","Conexão do servidor"]],
+  "Acessos": [["usuarios","Usuários"],["convites","Convites"],["solicitacoes","Solicitações"],["perfis","Perfis e permissões"],["auditoria","Auditoria"]]
 };
+
+const routePermission = {
+  inicio:null, conexao:null,
+  unidades:"network.read",
+  alunos:"people.read", pessoas:"people.read",
+  prematriculas:"enrollment.read", matriculas:"enrollment.read",
+  "documentos-aluno":"documents.read", uniformes:"stock.read", "config-matriculas":"enrollment.read",
+  anos:"academic.read", turmas:"academic.read", disciplinas:"academic.read",
+  encontros:"grades.read", diario:"grades.read", resultados:"grades.read",
+  acervo:"library.read", exemplares:"library.read", emprestimos:"library.read",
+  materiais:"stock.read", almoxarifado:"stock.read",
+  usuarios:"users.read", convites:"users.read", solicitacoes:"users.read", perfis:"users.read", auditoria:"audit.read"
+};
+
+const hasPermission = permission => !permission || Boolean(auth && (auth.permissions || []).includes("*")) || Boolean(auth && (auth.permissions || []).includes(permission));
+const authInitials = name => (name || "AS").split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase();
 
 async function request(path, options = {}) {
   if (previewApi) return previewApi.request(path, options);
   if (!apiBase) throw new Error("Configure a URL do servidor Java para usar o painel.");
   const isFormData = options.body instanceof FormData;
-  const response = await fetch(apiBase + path, {
-    ...options,
-    headers: isFormData ? (options.headers || {}) : {"Content-Type":"application/json", ...(options.headers || {})}
-  });
+  const headers = isFormData ? {...(options.headers || {})} : {"Content-Type":"application/json", ...(options.headers || {})};
+  if (currentUnit) headers["X-ASU-Unit"] = String(currentUnit);
+  const response = await fetch(apiBase + path, {...options, credentials:"include", headers});
+  const publicAuth=["/api/v1/auth/login","/api/v1/auth/verify","/api/v1/auth/resend","/api/v1/auth/access-request","/api/v1/auth/refresh"];
+  if (response.status === 401 && !options._retry && !publicAuth.includes(path)) {
+    if (await refreshSession()) return request(path, {...options, _retry:true});
+    auth = null;
+  }
   const body = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) { const error = new Error(body?.message || `Falha HTTP ${response.status}.`); error.status=response.status;error.fields=body?.fields||{};throw error; }
   return body;
+}
+
+async function refreshSession() {
+  try {
+    const headers={"Content-Type":"application/json"};
+    if(currentUnit)headers["X-ASU-Unit"]=String(currentUnit);
+    const response = await fetch(apiBase + "/api/v1/auth/refresh", {method:"POST", credentials:"include", headers});
+    if (!response.ok) return false;
+    const body = await response.json().catch(() => null);
+    if (!body) return false;
+    auth = body;
+    if (body.selectedUnit) currentUnit = Number(body.selectedUnit) || currentUnit;
+    return true;
+  } catch { return false; }
 }
 
 const pageTitle = text => `<div class="page-heading"><div><span class="eyebrow">${esc(units.find(unit => unit.id === currentUnit)?.name || "Rede ASU")}</span><h1>${esc(text)}</h1></div><span class="mode-badge">${previewMode ? "Visualização gratuita" : "Dados do servidor"}</span></div>`;
@@ -76,22 +114,27 @@ const navIcons = [
   '<path d="m2 9 10-6 10 6-10 6zM6 12v6l6 3 6-3v-6m4-3v8"/>',
   '<path d="M12 5v16M3 4h4a5 5 0 0 1 5 2 5 5 0 0 1 5-2h4v15h-4a5 5 0 0 0-5 2 5 5 0 0 0-5-2H3z"/>',
   '<path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4m-9 4v10M7 5l10 5"/>',
-  '<path d="M12 8v8m-4-4h8M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>'
+  '<path d="M12 8v8m-4-4h8M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>',
+  '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/><path d="m9 12 2 2 4-4"/>'
 ];
 let navState = null;
 try { navState=JSON.parse(localStorage.getItem("asu-navigation")||"null"); } catch {}
 function saveNavState() { try { localStorage.setItem("asu-navigation",JSON.stringify(navState)); } catch {} }
+const navIconIndex = {"Projeto":0,"Atendimento":1,"Inscrições":2,"Atividades":3,"Biblioteca":4,"Estoque e distribuição":5,"Configuração":6,"Acessos":7};
 function renderNav(route) {
-  const groups=Object.entries(navGroups);
+  const groups=Object.entries(navGroups)
+    .map(([group,links])=>[group,links.filter(([key])=>hasPermission(routePermission[key]))])
+    .filter(([,links])=>links.length);
   const activeGroup=groups.findIndex(([,links])=>links.some(([key])=>key===route));
   if(!navState || navState.route!==route)navState={route,expanded:activeGroup<0?0:activeGroup};
   const nav=$("#main-nav");
   const scrollTop=nav.scrollTop;
   nav.innerHTML=groups.map(([group,links],index)=>{
     const open=navState.expanded===index;
+    const icon=navIcons[navIconIndex[group]] || navIcons[0];
     return `<section class="nav-group ${index===activeGroup?"is-current-group":""}">
       <h2><button type="button" class="nav-toggle" id="nav-toggle-${index}" aria-expanded="${open}" aria-controls="nav-panel-${index}">
-        <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${navIcons[index]}</svg></span>
+        <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span>
         <span class="nav-group-name">${esc(group)}</span><svg class="nav-chevron" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button></h2>
       <div class="nav-panel ${open?"is-open":""}" id="nav-panel-${index}" role="region" aria-labelledby="nav-toggle-${index}" ${open?"":"inert"}><div class="nav-links">${links.map(([key,label])=>`<a href="#${key}${["alunos","documentos-aluno","uniformes","matriculas","emprestimos"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}" ${route===key?'aria-current="page"':""}><span>${esc(label)}</span>${route===key?'<span class="nav-current-dot" aria-hidden="true"></span>':""}</a>`).join("")}</div></div>
@@ -237,13 +280,28 @@ async function studentsPage() {
   const rows=students.map(item=>`<tr><td>${esc(personLabel(item))}</td><td>${item.age??"—"}</td><td>${esc(item.phone||"—")}</td><td>${esc(item.motherName||item.fatherName||"—")}</td><td><a href="#alunos?student=${item.id}">Abrir ficha</a></td></tr>`).join("");
   if(!studentId&&!params().has("new"))return pageTitle("Participantes")+`<a class="button-secondary" href="#alunos?new=1">Novo participante</a>${table(["Participante / código / nascimento","Idade","Contato","Responsável","Ações"],rows)}`;
   if(detail&&!params().has("edit")) {
-    const [enrollments,documents,uniforms,loans,people]=await Promise.all([
-      request(`/api/v1/units/${currentUnit}/enrollments`),request(`/api/v1/units/${currentUnit}/students/${studentId}/documents`),request(`/api/v1/units/${currentUnit}/uniforms?student=${studentId}`),request(`/api/v1/units/${currentUnit}/library/loans`),request(`/api/v1/units/${currentUnit}/people`)]);
+    const optional=(permission,path,fallback=[])=>hasPermission(permission)?request(path).catch(()=>fallback):Promise.resolve(fallback);
+    const [enrollments,documents,uniforms,loans,people,years,applications]=await Promise.all([
+      optional("enrollment.read",`/api/v1/units/${currentUnit}/enrollments`),optional("documents.read",`/api/v1/units/${currentUnit}/students/${studentId}/documents`),optional("stock.read",`/api/v1/units/${currentUnit}/uniforms?student=${studentId}`),optional("library.read",`/api/v1/units/${currentUnit}/library/loans`),request(`/api/v1/units/${currentUnit}/people`),optional("academic.read",`/api/v1/units/${currentUnit}/academic/years`),optional("enrollment.read",`/api/v1/units/${currentUnit}/enrollment-applications`)]);
     window.participantGuardians=detail.guardians;
     const student=detail.student;
+    const studentEnrollments=enrollments.filter(item=>item.student===studentId);
+    const studentApplications=applications.filter(item=>item.student===studentId);
+    const activePreEnrollments=studentApplications.filter(item=>!["Cancelada","Indeferida"].includes(item.status));
+    const latestYear=Math.max(0,...studentEnrollments.map(item=>Number(item.yearName)||0));
+    const targetYear=Math.max(new Date().getFullYear()+1,latestYear+1);
+    const nextYear=years.find(item=>Number(item.name)===targetYear)||years.find(item=>Number(item.name)>Math.max(new Date().getFullYear(),latestYear))||null;
+    let preEnrollmentForm="";
+    if(hasPermission("enrollment.create")){
+      if(!nextYear)preEnrollmentForm=`<p class="notice">O próximo ano letivo ainda não está cadastrado. Solicite à administração para cadastrá-lo em <a href="#anos">Anos letivos</a> antes de gerar a pré-matrícula.</p>`;
+      else if(activePreEnrollments.some(item=>item.year===nextYear.id))preEnrollmentForm=`<p class="notice">Pré-matrícula para ${esc(nextYear.name)} já registrada.</p>`;
+      else preEnrollmentForm=`<form class="panel" id="pre-enrollment-form" data-student="${studentId}"><h2>Pré-matrícula para o próximo ano</h2><p>Ao marcar, o aluno entra na lista de pré-matrículas da unidade. A matrícula do próximo ano continua sendo uma nova matrícula.</p><input type="hidden" name="year" value="${nextYear.id}"><p><strong>Ano letivo:</strong> ${esc(nextYear.name)}</p>${input("notes","Observação","text",false)}<button>Marcar como Pré-Matrícula</button></form>`;
+    }
     return pageTitle(personLabel(student))+`<p>${esc(student.phone||"Contato não informado")} · ${esc(student.email||"E-mail não informado")}</p>
-      <div class="actions"><a href="#alunos?student=${studentId}&edit=1">Editar ficha</a><a href="#matriculas?student=${studentId}&new=1">Inscrever em atividade</a><a href="#documentos-aluno?student=${studentId}">Documentos (${documents.length})</a><a href="#uniformes?student=${studentId}">Uniformes (${uniforms.length})</a><a href="#emprestimos?student=${studentId}">Empréstimos (${loans.filter(item=>item.student===studentId).length})</a></div>
-      <h2>Inscrições e atividades</h2>${table(["Período","Turma","Situação"],enrollments.filter(item=>item.student===studentId).map(item=>`<tr><td>${esc(item.yearName)}</td><td><a href="#turmas?class=${item.schoolClass}">${esc(item.className)}</a></td><td>${esc(item.status)}</td></tr>`).join(""))}
+      <div class="actions"><a href="#alunos?student=${studentId}&edit=1">Editar ficha</a><a href="#matriculas?student=${studentId}&new=1">Inscrever em atividade</a>${hasPermission("enrollment.read")?`<a href="#prematriculas?student=${studentId}">Pré-matrículas (${activePreEnrollments.length})</a>`:""}<a href="#documentos-aluno?student=${studentId}">Documentos (${documents.length})</a><a href="#uniformes?student=${studentId}">Uniformes (${uniforms.length})</a><a href="#emprestimos?student=${studentId}">Empréstimos (${loans.filter(item=>item.student===studentId).length})</a></div>
+      <h2>Histórico de matrículas</h2><p>O histórico é preservado por ano. Para o próximo ano, é necessário fazer uma nova matrícula.</p>${table(["Ano","Turma","Situação"],studentEnrollments.map(item=>`<tr><td>${esc(item.yearName)}</td><td><a href="#turmas?class=${item.schoolClass}">${esc(item.className)}</a></td><td>${esc(item.status)}</td></tr>`).join(""))}
+      ${preEnrollmentForm}
+      ${activePreEnrollments.length?`<h2>Pré-matrículas registradas</h2>${table(["Ano","Tipo","Situação"],activePreEnrollments.map(item=>`<tr><td>${esc(item.yearName)}</td><td>${esc(item.kind)}</td><td><span class="status">${esc(item.status)}</span></td></tr>`).join(""))}`:""}
       <h2>Responsáveis</h2><p>Vínculos declarados individualmente; não indicam composição ou convivência familiar.</p>${table(["Nome","Vínculo","Contato","Autorização para buscar"],detail.guardians.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.relationship)}</td><td>${esc(item.phone||item.email||"Não informado")}</td><td>${item.authorizedPickup?"Autorizado":"Sem autorização registrada"} <button type="button" data-edit-guardian="${item.id}">Revisar vínculo</button></td></tr>`).join(""))}<details><summary>Vincular ou revisar responsável</summary><p>Se necessário, cadastre a pessoa em Pessoas e responsáveis antes de vinculá-la.</p><form class="panel" id="guardian-link-form" data-student="${studentId}"><label>Pessoa *<select name="person" required>${personOptions(people.filter(item=>item.id!==studentId))}</select></label>${input("relationship","Vínculo (ex.: avó, tutor, mãe)")}${input("priority","Prioridade de contato","number",true,'min="1" value="1"')}<label><input type="checkbox" name="legalResponsible">Responsável legal</label><label><input type="checkbox" name="authorizedPickup">Autorizado a buscar (decisão explícita)</label><label><input type="checkbox" name="livesWithStudent">Mora com o participante</label><button>Salvar vínculo</button></form></details><a href="#alunos">Voltar à lista</a>`;
   }
   return pageTitle(studentId?"Editar participante":"Novo participante")+`<p>Campos com * são obrigatórios. As demais informações podem ser complementadas depois.</p><form class="stacked-form" id="student-form" data-student="${studentId||""}">${studentFields(detail)}<div class="actions"><button>Salvar participante</button><a href="#alunos${studentId?`?student=${studentId}`:""}">Voltar</a></div></form>`;
@@ -252,9 +310,11 @@ async function studentsPage() {
 async function applicationsPage() {
   const [applications,years,classes]=await Promise.all([request(`/api/v1/units/${currentUnit}/enrollment-applications`),request(`/api/v1/units/${currentUnit}/academic/years`),request(`/api/v1/units/${currentUnit}/academic/classes`)]);
   window.applicationClasses=classes;
-  const rows=applications.map(item=>`<tr><td>${esc(item.studentName)}</td><td>${esc(item.kind)}</td><td>${esc(item.yearName)}</td><td>${esc(item.guardianName)}</td><td>${esc(item.guardianPhone)}</td><td><span class="status">${esc(item.status)}</span></td><td class="row-actions"><button type="button" data-application-documents="${item.id}">Documentos</button>${!item.createdEnrollment?`<button type="button" class="link-button" data-application-status="${item.id}" data-status="Deferida">Deferir</button><button type="button" class="link-button danger" data-application-status="${item.id}" data-status="Indeferida">Indeferir</button>${item.status==="Deferida"?`<button type="button" class="link-button" data-convert-application="${item.id}" data-year="${item.year}" data-class="${item.desiredClass||""}">Escolher turma e inscrever</button>`:""}`:"Convertida"}</td></tr>`).join("");
-  return pageTitle("Pré-matrículas online")+`${table(["Aluno","Tipo","Ano","Responsável","Telefone","Situação","Ações"],rows)}
-    <section class="dashboard-block"><h2>Nova inscrição</h2><form class="stacked-form" id="application-form">
+  const studentFilter=Number(params().get("student")||0);
+  const visible=applications.filter(item=>!studentFilter||item.student===studentFilter);
+  const rows=visible.map(item=>`<tr><td>${item.student?`<a href="#alunos?student=${item.student}">${esc(item.studentName)}</a>`:esc(item.studentName)}</td><td>${esc(item.kind)}</td><td>${esc(item.yearName)}</td><td>${esc(item.guardianName)}</td><td>${esc(item.guardianPhone)}</td><td><span class="status">${esc(item.status)}</span></td><td class="row-actions"><button type="button" data-application-documents="${item.id}">Documentos</button>${!item.createdEnrollment?(hasPermission("enrollment.approve")?`<button type="button" class="link-button" data-application-status="${item.id}" data-status="Deferida">Deferir</button><button type="button" class="link-button danger" data-application-status="${item.id}" data-status="Indeferida">Indeferir</button>${item.status==="Deferida"?`<button type="button" class="link-button" data-convert-application="${item.id}" data-year="${item.year}" data-class="${item.desiredClass||""}">Escolher turma e inscrever</button>`:""}`:`<span class="status">${esc(item.status)}</span>`):"Convertida"}</td></tr>`).join("");
+  return pageTitle(studentFilter?"Pré-matrículas do aluno":"Pré-matrículas online")+`<p>Pré-matrículas geradas pela ficha do aluno aparecem nesta lista e ficam vinculadas ao cadastro existente.</p>${table(["Aluno","Tipo","Ano","Responsável","Telefone","Situação","Ações"],rows)}
+    <section class="dashboard-block" ${studentFilter||!hasPermission("enrollment.create")?"hidden":""}><h2>Nova inscrição</h2><form class="stacked-form" id="application-form">
       <fieldset><legend>Processo solicitado</legend><div class="form-grid"><label>Ano letivo<select name="year" required>${options(years)}</select></label><label>Turma pretendida<select name="desiredClass">${options(classes)}</select></label><label>Tipo<select name="kind"><option>Nova matrícula</option><option>Rematrícula</option></select></label>${input("origin","Origem","text",true,'value="Portal de pré-matrícula"')}</div></fieldset>
       ${studentFields()}<div class="actions"><button>Enviar inscrição</button></div></form></section>`;
 }
@@ -334,12 +394,16 @@ async function enrollmentsPage() {
     request(`/api/v1/units/${currentUnit}/academic/classes`),Promise.all(units.map(async unit=>({unit,classes:await request(`/api/v1/units/${unit.id}/academic/classes`)})))
   ]);
   const selectedStudent=Number(params().get("student")||0);
+  const yearFilter=params().get("year")||"";
+  const statusFilter=params().get("status")||"";
+  const historyYears=[...new Set(enrollments.map(item=>item.yearName))].filter(Boolean).sort();
   const active=enrollments.filter(item=>item.status==="Ativa"&&(!selectedStudent||item.student===selectedStudent));
   const enrollmentOptions=options(active.map(item=>({...item,name:`${item.studentName} · cód. ${item.student} — ${item.yearName} / ${item.className}`})));
   const allDestinationClasses=unitClasses.flatMap(group=>group.classes.map(item=>({...item,name:`${group.unit.name} — ${item.yearName} / ${item.name}`,unit:group.unit.id})));
   window.enrollmentContext={active,classes,allDestinationClasses};
-  const rows=enrollments.filter(item=>!selectedStudent||item.student===selectedStudent).map(item=>`<tr><td>${esc(item.studentName)} · cód. ${item.student}</td><td>${esc(item.yearName)}</td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.documentStatus)}</td><td><span class="status status-${item.status.toLowerCase()}">${esc(item.status)}</span></td><td class="row-actions"><button type="button" class="link-button" data-edit-enrollment="${item.id}" data-class="${item.schoolClass}" data-origin="${esc(item.origin)}" data-status="${esc(item.status)}" data-documents="${esc(item.documentStatus)}">Editar</button>${item.status==="Ativa"?`<details><summary>Operações desta inscrição</summary>${[["class-transfer-form","Transferir turma"],["reenrollment-form","Inscrever em outro período"],["unit-transfer-form","Transferir unidade"],["invitation-form","Gerar convite"]].map(([operation,label])=>`<p><a href="#matriculas?student=${item.student}&enrollment=${item.id}&operation=${operation}">${label}</a></p>`).join("")}</details><button type="button" class="link-button danger" data-enrollment-status="${item.id}" data-status="Cancelada">Cancelar</button>`:""}${item.previous?`<button type="button" class="link-button danger" data-undo-reenrollment="${item.id}">Desfazer rematrícula</button>`:""}</td></tr>`).join("");
-  return pageTitle("Matrículas")+`<div class="actions"><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv">Baixar relatório CSV</a></div>
+  const visible=enrollments.filter(item=>!selectedStudent||item.student===selectedStudent).filter(item=>!yearFilter||item.yearName===yearFilter).filter(item=>!statusFilter||item.status===statusFilter);
+  const rows=visible.map(item=>`<tr><td>${esc(item.studentName)} · cód. ${item.student}</td><td>${esc(item.yearName)}</td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.documentStatus)}</td><td><span class="status status-${item.status.toLowerCase()}">${esc(item.status)}</span></td><td class="row-actions"><button type="button" class="link-button" data-edit-enrollment="${item.id}" data-class="${item.schoolClass}" data-origin="${esc(item.origin)}" data-status="${esc(item.status)}" data-documents="${esc(item.documentStatus)}">Editar</button>${item.status==="Ativa"?`<details><summary>Operações desta inscrição</summary>${[["class-transfer-form","Transferir turma"],["reenrollment-form","Inscrever em outro período"],["unit-transfer-form","Transferir unidade"],["invitation-form","Gerar convite"]].map(([operation,label])=>`<p><a href="#matriculas?student=${item.student}&enrollment=${item.id}&operation=${operation}">${label}</a></p>`).join("")}</details><button type="button" class="link-button danger" data-enrollment-status="${item.id}" data-status="Cancelada">Cancelar</button>`:""}${item.previous?`<button type="button" class="link-button danger" data-undo-reenrollment="${item.id}">Desfazer rematrícula</button>`:""}</td></tr>`).join("");
+  return pageTitle("Matrículas e histórico da unidade")+`<p>O histórico é preservado por ano. Para o próximo ano, faça uma nova matrícula ou marque a pré-matrícula na ficha do aluno.</p><form class="panel filter-panel" id="enrollment-history-filter"><label>Ano<select name="year"><option value="">Todos</option>${historyYears.map(year=>`<option ${yearFilter===year?"selected":""}>${esc(year)}</option>`).join("")}</select></label><label>Situação<select name="status"><option value="">Todas</option>${["Ativa","Cancelada","Transferida"].map(status=>`<option ${statusFilter===status?"selected":""}>${status}</option>`).join("")}</select></label><button>Filtrar histórico</button></form><div class="actions"><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv">Baixar relatório CSV</a></div>
     <form class="panel" id="enrollment-form"><label>Aluno<select name="student" required>${personOptions(students,Number(params().get("student")))}</select></label><label>Turma<select name="schoolClass" required>${options(classes.filter(item=>item.available>0).map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(params().get("class")))}</select></label>${input("origin","Origem da matrícula", "text", true, 'value="Matrícula presencial"')}<button>Registrar matrícula</button></form>
     ${table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}
     <section class="dashboard-block"><h2>Operações de matrícula</h2>
@@ -440,6 +504,7 @@ async function bind(route) {
   submitJson("#item-form",`/api/v1/units/${currentUnit}/stock/items`);
   submitJson("#movement-form",`/api/v1/units/${currentUnit}/stock/movements`,value=>({...value,item:Number(value.item),quantity:Number(value.quantity),person:value.person?Number(value.person):null}));
   const studentForm=$("#student-form"); if(studentForm)studentForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(studentForm));const id=studentForm.dataset.student;await request(`/api/v1/units/${currentUnit}/students${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(buildStudentPayload(raw))});saved(studentForm);toast("Ficha do aluno salva.");location.hash="alunos";await render();}catch(error){reportError(error);}};
+  const preEnrollmentForm=$("#pre-enrollment-form"); if(preEnrollmentForm)preEnrollmentForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(preEnrollmentForm));const application=await request(`/api/v1/units/${currentUnit}/students/${preEnrollmentForm.dataset.student}/pre-enrollment`,{method:"POST",body:JSON.stringify({year:Number(raw.year),desiredClass:raw.desiredClass?Number(raw.desiredClass):null,notes:raw.notes||""})});saved(preEnrollmentForm);toast(`Pré-matrícula registrada para ${application.yearName||"o próximo ano"}.`);await render();}catch(error){reportError(error);}};
   const applicationForm=$("#application-form"); if(applicationForm)applicationForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(applicationForm));await request(`/api/v1/units/${currentUnit}/enrollment-applications`,{method:"POST",body:JSON.stringify({year:Number(raw.year),desiredClass:raw.desiredClass?Number(raw.desiredClass):null,kind:raw.kind,origin:raw.origin,student:buildStudentPayload(raw)})});saved(applicationForm);toast("Inscrição recebida.");await render();}catch(error){reportError(error);}};
   const documentForm=$("#document-form"); if(documentForm)documentForm.onsubmit=async event=>{event.preventDefault();try{const raw=new FormData(documentForm);const student=Number(documentForm.dataset.student);if(!student || Number($("#student-document-filter select").value)!==student)throw new Error("Confirme o participante antes de anexar.");const file=raw.get("file");if(file?.size>10*1024*1024)throw new Error("O limite é 10 MB por arquivo.");const multipart=new FormData();multipart.append("data",new Blob([JSON.stringify({documentType:raw.get("documentType"),displayName:raw.get("displayName"),status:raw.get("status"),returnedOn:null,notes:raw.get("notes")||"",enrollment:null})],{type:"application/json"}));multipart.append("file",raw.get("file"));await request(`/api/v1/units/${currentUnit}/students/${student}/documents`,{method:"POST",body:multipart});saved(documentForm);toast("Documento salvo.");await render();}catch(error){reportError(error);}};
   const uniformForm=$("#uniform-form"); if(uniformForm)uniformForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformForm));await request(`/api/v1/units/${currentUnit}/students/${Number(raw.student)}/uniforms`,{method:"POST",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity),enrollment:null,notes:raw.notes||"",stockItem:raw.stockItem?Number(raw.stockItem):null})});saved(uniformForm);toast("Solicitação de uniforme registrada.");await render();}catch(error){reportError(error);}};
@@ -458,6 +523,7 @@ async function bind(route) {
   routeForm("#results-filter",form=>`resultados?class=${form.get("class")}`);
   routeForm("#student-document-filter",form=>`documentos-aluno?student=${form.get("student")}`);
   routeForm("#settings-year-filter",form=>`config-matriculas?year=${form.get("year")}`);
+  routeForm("#enrollment-history-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `matriculas${query?`?${query}`:""}`;});
   const marksForm=$("#marks-form"); if(marksForm)marksForm.onsubmit=async event=>{event.preventDefault();const form=new FormData(marksForm);const marks=[...marksForm.querySelectorAll('[name^="grade_"]')].map(input=>{const id=input.name.split("_")[1];return{enrollment:Number(id),grade:Number(form.get(`grade_${id}`)),lessons:Number(form.get(`lessons_${id}`)),absences:Number(form.get(`absences_${id}`))};});try{await request(`/api/v1/units/${currentUnit}/classes/${marksForm.dataset.class}/diary`,{method:"PUT",body:JSON.stringify({subject:Number(marksForm.dataset.subject),period:Number(marksForm.dataset.period),marks})});saved(marksForm);toast("Diário salvo.");await render();}catch(error){reportError(error);}};
   const connection=$("#connection-form"); if(connection)connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};
   document.querySelectorAll("[data-return-loan]").forEach(button=>button.onclick=async()=>{try{await request(`/api/v1/units/${currentUnit}/library/loans/${button.dataset.returnLoan}/return`,{method:"POST"});toast("Devolução registrada.");await render();}catch(error){reportError(error);}});
@@ -476,26 +542,267 @@ async function bind(route) {
   document.querySelectorAll("[data-delete-phase]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir esta fase?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollment-settings/${$("#phase-form").dataset.year}/phases/${button.dataset.deletePhase}`,{method:"DELETE"});toast("Fase excluída.");await render();}catch(error){reportError(error);}});
 }
 
+function formatDateTime(value) {
+  if(!value) return "—";
+  const date=new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
+}
+
+function loginPage() {
+  return `<div class="auth-card">
+    <span class="eyebrow">Painel ASU</span>
+    <h1>Entrar no painel</h1>
+    <p class="auth-lead">Use o e-mail e a senha cadastrados pela direção da unidade. O sistema reconhece seu vínculo automaticamente.</p>
+    <form id="login-form" class="panel">
+      <label>E-mail *<input name="email" type="email" autocomplete="username" required></label>
+      <label>Senha *<input name="password" type="password" autocomplete="current-password" required></label>
+      <button>Continuar</button>
+    </form>
+    <p class="auth-links"><a href="#solicitar-acesso">Não tem acesso? Solicitar cadastro</a></p>
+  </div>`;
+}
+
+function verifyPage() {
+  return `<div class="auth-card">
+    <span class="eyebrow">Verificação em duas etapas</span>
+    <h1>Digite o código</h1>
+    <p class="auth-lead">Enviamos um código de 6 dígitos para <strong>${esc(loginChallenge?.email || "seu e-mail")}</strong>.</p>
+    <form id="verify-form" class="panel">
+      <label>Código *<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+      <button>Entrar</button>
+      <button type="button" class="button-secondary" id="resend-code">Reenviar código</button>
+    </form>
+    <p class="auth-links"><a href="#entrar">Voltar ao login</a></p>
+  </div>`;
+}
+
+function unitSelectionPage() {
+  const units=auth?.units||[];
+  return `<div class="auth-card unit-selection">
+    <span class="eyebrow">Olá, ${esc(auth?.name || "")}</span>
+    <h1>Escolha a unidade</h1>
+    <p class="auth-lead">Você verá apenas os dados da unidade selecionada.</p>
+    <div class="unit-options">${units.map(unit=>`<button type="button" class="unit-option" data-unit="${unit.id}"><strong>${esc(unit.name)}</strong><span>Entrar nesta unidade</span></button>`).join("") || '<p class="notice">Nenhuma unidade liberada. Procure a direção da unidade.</p>'}</div>
+    <p class="auth-links"><button type="button" class="link-button" id="logout-button">Sair</button></p>
+  </div>`;
+}
+
+function accessRequestPage() {
+  return `<div class="auth-card">
+    <span class="eyebrow">Solicitação de acesso</span>
+    <h1>Solicitar cadastro</h1>
+    <p class="auth-lead">Preencha os dados. A direção da unidade vai analisar e gerar o convite.</p>
+    <form id="access-request-form" class="panel">
+      <label>Nome completo *<input name="fullName" required></label>
+      <label>CPF<input name="cpf" inputmode="numeric"></label>
+      <label>E-mail *<input name="email" type="email" required></label>
+      <label>Telefone<input name="phone" inputmode="tel"></label>
+      <label>Data de nascimento<input name="birthDate" type="date"></label>
+      <label>Unidade *<select name="unit" required><option value="">Selecione</option><option value="1">ASU - Mutuns</option><option value="2">ASU - R. de Palha</option></select></label>
+      <label>Mensagem<textarea name="message"></textarea></label>
+      <button>Enviar solicitação</button>
+    </form>
+    <p class="auth-links"><a href="#entrar">Voltar ao login</a></p>
+  </div>`;
+}
+
+async function usersPage() {
+  const [users, profiles, people] = await Promise.all([
+    request("/api/v1/access/users"),
+    request("/api/v1/access/profiles"),
+    request(`/api/v1/units/${currentUnit}/people`).catch(()=>[])
+  ]);
+  const manageableProfiles=profiles.filter(profile=>profile.manageable!==false);
+  window.accessProfiles=manageableProfiles;window.accessPeople=people;
+  const profileOptions=options(manageableProfiles.map(profile=>({id:profile.id,name:`${profile.name} — ${profile.code}`})),undefined,"Selecione o perfil");
+  const personOptions=options(people.map(person=>({id:person.id,name:`${person.name} — ${person.category}`})),undefined,"Selecione a pessoa");
+  const inviteForm=hasPermission("users.invite")?`<details class="panel"><summary>Convidar pessoa para esta unidade</summary><form id="invite-form">
+    <label>Pessoa *<select name="personId" required>${personOptions}</select></label>
+    <label>E-mail de acesso<input name="email" type="email" placeholder="Se vazio, usa o e-mail da pessoa"></label>
+    <label>Perfil *<select name="profileId" required>${profileOptions}</select></label>
+    <label>Válido de<input name="validFrom" type="date"></label>
+    <label>Válido até<input name="validUntil" type="date"></label>
+    <button>Gerar convite</button>
+  </form></details>`:"";
+  const rows=users.map(user=>`<tr>
+    <td>${esc(user.name)}</td>
+    <td>${esc(user.email||"—")}</td>
+    <td><span class="status">${esc(user.status)}</span></td>
+    <td>${user.lastLoginAt?esc(formatDateTime(user.lastLoginAt)):"—"}</td>
+    <td>${user.unitId?`${esc(user.unitName)} · ${esc(user.profileName)}${user.validUntil?` · até ${formatDate(user.validUntil)}`:""}`:"Sem unidade"}</td>
+    <td class="row-actions">
+      ${user.unitId&&hasPermission("users.manage")?`<button type="button" data-edit-access="${user.appUserId}" data-access-id="${user.accessId||""}" data-unit="${user.unitId}" data-profile="${user.profileId||""}" data-active="${user.active}" data-valid-from="${esc(user.validFrom||"")}" data-valid-until="${esc(user.validUntil||"")}">Editar</button>`:""}
+      ${hasPermission("users.manage")?(user.status==="ACTIVE"?`<button type="button" class="link-button danger" data-disable-user="${user.appUserId}">Desativar</button>`:`<button type="button" class="link-button" data-enable-user="${user.appUserId}">Ativar</button>`):""}
+    </td>
+  </tr>`).join("");
+  return pageTitle("Usuários e acessos")+`<p>${users.length} vínculo(s) de acesso.</p>${inviteForm}${table(["Pessoa","E-mail","Situação","Último acesso","Unidade / perfil","Ações"],rows)}`;
+}
+
+async function invitationsPage() {
+  const invitations=await request("/api/v1/access/invitations");
+  const rows=invitations.map(item=>`<tr>
+    <td>${esc(item.personName||item.email)}</td>
+    <td>${esc(item.email)}</td>
+    <td>${esc(item.unitName)}</td>
+    <td>${esc(item.profileName)}</td>
+    <td><span class="status">${esc(item.status)}</span></td>
+    <td>${item.expiresAt?esc(formatDateTime(item.expiresAt)):"—"}</td>
+    <td class="row-actions">
+      ${item.status==="PENDING_APPROVAL"&&hasPermission("users.approve")?`<button type="button" data-approve-invitation="${item.id}">Aprovar</button>`:""}
+      ${["APPROVED","SENT"].includes(item.status)&&hasPermission("users.invite")?`<button type="button" data-resend-invitation="${item.id}">Reenviar</button>`:""}
+      ${!["ACCEPTED","CANCELLED"].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="link-button danger" data-cancel-invitation="${item.id}">Cancelar</button>`:""}
+    </td>
+  </tr>`).join("");
+  return pageTitle("Convites de acesso")+table(["Pessoa","E-mail","Unidade","Perfil","Situação","Expira","Ações"],rows);
+}
+
+async function accessRequestsPage() {
+  const [requests,profiles]=await Promise.all([request("/api/v1/access/requests"),request("/api/v1/access/profiles")]);
+  window.accessProfiles=profiles;
+  const rows=requests.map(item=>`<tr>
+    <td>${esc(item.fullName)}</td>
+    <td>${esc(item.cpf||"—")}</td>
+    <td>${esc(item.email||"—")}</td>
+    <td>${esc(item.unitName)}</td>
+    <td>${esc(item.requestedProfileName||"—")}</td>
+    <td><span class="status">${esc(item.status)}</span></td>
+    <td>${esc(formatDateTime(item.createdAt))}</td>
+    <td class="row-actions">
+      ${item.status==="PENDING"&&hasPermission("users.approve")?`<button type="button" data-approve-request="${item.id}">Aprovar</button><button type="button" class="link-button danger" data-reject-request="${item.id}">Rejeitar</button>`:""}
+    </td>
+  </tr>`).join("");
+  return pageTitle("Solicitações de acesso")+table(["Nome","CPF","E-mail","Unidade","Perfil solicitado","Situação","Criado em","Ações"],rows);
+}
+
+async function profilesPage() {
+  const profiles=await request("/api/v1/access/profiles");
+  const rows=profiles.map(item=>`<tr>
+    <td>${esc(item.name)}</td>
+    <td><code>${esc(item.code)}</code></td>
+    <td>${esc(item.scope)}</td>
+    <td>${item.rank}</td>
+    <td>${esc(item.description)}</td>
+    <td>${item.manageable?"Sim":"Não"}</td>
+    <td><button type="button" data-profile-permissions="${item.id}">Ver permissões</button></td>
+  </tr>`).join("");
+  return pageTitle("Perfis e permissões")+table(["Perfil","Código","Escopo","Rank","Descrição","Gerenciável","Ações"],rows);
+}
+
+async function auditPage() {
+  const logs=await request("/api/v1/access/audit?limit=100");
+  const rows=logs.map(item=>`<tr>
+    <td>${esc(formatDateTime(item.occurredAt))}</td>
+    <td>${esc(item.actor||"—")}</td>
+    <td>${esc(item.unitName||"—")}</td>
+    <td>${esc(item.action)}</td>
+    <td>${esc(item.entityType)}${item.entityId?` · ${esc(item.entityId)}`:""}</td>
+    <td><code>${esc(item.beforeData||"—")}</code></td>
+    <td><code>${esc(item.afterData||"—")}</code></td>
+  </tr>`).join("");
+  return pageTitle("Auditoria de acessos")+table(["Data","Ator","Unidade","Ação","Entidade","Antes","Depois"],rows);
+}
+
+function bindAuth(route) {
+  const loginForm=$("#login-form");
+  if(loginForm)loginForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(loginForm));loginChallenge=await request("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email:raw.email,password:raw.password})});location.hash="verificar";render();}catch(error){reportError(error);}};
+  const verifyForm=$("#verify-form");
+  if(verifyForm)verifyForm.onsubmit=async event=>{event.preventDefault();try{const code=new FormData(verifyForm).get("code");auth=await request("/api/v1/auth/verify",{method:"POST",body:JSON.stringify({challengeId:loginChallenge.challengeId,code})});loginChallenge=null;if(auth.selectedUnit){currentUnit=auth.selectedUnit;localStorage.setItem("asu-unit",currentUnit);}location.hash="inicio";render();}catch(error){reportError(error);}};
+  const resend=$("#resend-code");
+  if(resend)resend.onclick=async()=>{try{await request("/api/v1/auth/resend",{method:"POST",body:JSON.stringify({challengeId:loginChallenge.challengeId})});toast("Novo código enviado.");}catch(error){reportError(error);}};
+  const requestForm=$("#access-request-form");
+  if(requestForm)requestForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(requestForm));await request("/api/v1/auth/access-request",{method:"POST",body:JSON.stringify({...raw,unit:Number(raw.unit)})});toast("Solicitação enviada. Aguarde a análise da direção.");location.hash="entrar";render();}catch(error){reportError(error);}};
+  document.querySelectorAll("[data-unit]").forEach(button=>button.onclick=async()=>{try{auth=await request("/api/v1/auth/select-unit",{method:"POST",body:JSON.stringify({unit:Number(button.dataset.unit)})});currentUnit=Number(button.dataset.unit);localStorage.setItem("asu-unit",currentUnit);location.hash="inicio";render();}catch(error){reportError(error);}});
+  const logout=$("#logout-button");
+  if(logout)logout.onclick=async()=>{try{await request("/api/v1/auth/logout",{method:"POST"});}catch{}auth=null;loginChallenge=null;location.hash="entrar";render();};
+}
+
+function bindAccess(route) {
+  const inviteForm=$("#invite-form");
+  if(inviteForm)inviteForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(inviteForm));const invitation=await request("/api/v1/access/invitations",{method:"POST",body:JSON.stringify({personId:Number(raw.personId),unit:currentUnit,profileId:Number(raw.profileId),email:raw.email||null,validFrom:raw.validFrom||null,validUntil:raw.validUntil||null})});const detail=invitation.code?`Código de verificação: ${invitation.code}`:"Convite registrado.";if(invitation.inviteLink)prompt(`${detail}\nLink do convite:`,invitation.inviteLink);else prompt(detail,invitation.code||"");toast("Convite criado.");await render();}catch(error){reportError(error);}};
+  document.querySelectorAll("[data-edit-access]").forEach(button=>button.onclick=()=>{
+    const profiles=window.accessProfiles||[];
+    const dialog=document.createElement("dialog");
+    dialog.innerHTML=`<form><h2>Editar acesso</h2><label>Perfil *<select name="profileId" required>${options(profiles.map(profile=>({id:profile.id,name:`${profile.name} — ${profile.code}`})),Number(button.dataset.profile))}</select></label><label>Válido de<input name="validFrom" type="date"></label><label>Válido até<input name="validUntil" type="date"></label><label><input type="checkbox" name="active" ${button.dataset.active==="true"?"checked":""}> Ativo</label><button>Salvar</button><button type="button" data-cancel>Cancelar</button></form>`;
+    document.body.append(dialog);
+    dialog.querySelector('[name="validFrom"]').value=button.dataset.validFrom||"";
+    dialog.querySelector('[name="validUntil"]').value=button.dataset.validUntil||"";
+    dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
+    dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));await request(`/api/v1/access/users/${button.dataset.editAccess}`,{method:"PUT",body:JSON.stringify({accessId:button.dataset.accessId?Number(button.dataset.accessId):null,unit:Number(button.dataset.unit),profileId:Number(raw.profileId),validFrom:raw.validFrom||null,validUntil:raw.validUntil||null,active:raw.active==="on"})});dialog.close();toast("Acesso atualizado.");await render();}catch(error){reportError(error);}};
+    dialog.showModal();
+  });
+  document.querySelectorAll("[data-disable-user]").forEach(button=>button.onclick=async()=>{if(!confirm("Desativar este usuário e revogar as sessões?"))return;try{await request(`/api/v1/access/users/${button.dataset.disableUser}/disable`,{method:"POST"});toast("Usuário desativado.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-enable-user]").forEach(button=>button.onclick=async()=>{try{await request(`/api/v1/access/users/${button.dataset.enableUser}/enable`,{method:"POST"});toast("Usuário ativado.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-approve-invitation]").forEach(button=>button.onclick=async()=>{try{const result=await request(`/api/v1/access/invitations/${button.dataset.approveInvitation}/approve`,{method:"POST"});toast(result.inviteLink?"Convite aprovado e enviado.":`Convite aprovado. Código: ${result.code||"—"}`);await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-resend-invitation]").forEach(button=>button.onclick=async()=>{try{const result=await request(`/api/v1/access/invitations/${button.dataset.resendInvitation}/resend`,{method:"POST"});toast(result.inviteLink?"Convite reenviado.":`Convite reenviado. Código: ${result.code||"—"}`);await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-cancel-invitation]").forEach(button=>button.onclick=async()=>{if(!confirm("Cancelar este convite?"))return;try{await request(`/api/v1/access/invitations/${button.dataset.cancelInvitation}/cancel`,{method:"POST"});toast("Convite cancelado.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-approve-request]").forEach(button=>button.onclick=()=>{
+    const profiles=window.accessProfiles||[];
+    const dialog=document.createElement("dialog");
+    dialog.innerHTML=`<form><h2>Aprovar solicitação</h2><label>Perfil *<select name="profileId" required>${options(profiles.map(profile=>({id:profile.id,name:`${profile.name} — ${profile.code}`})))}</select></label><label>Observação<textarea name="notes"></textarea></label><button>Aprovar e gerar convite</button><button type="button" data-cancel>Cancelar</button></form>`;
+    document.body.append(dialog);
+    dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
+    dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));const result=await request(`/api/v1/access/requests/${button.dataset.approveRequest}/approve`,{method:"POST",body:JSON.stringify({profileId:Number(raw.profileId),notes:raw.notes||""})});dialog.close();toast(result.invitation?.inviteLink?`Solicitação aprovada. Convite enviado.`:`Solicitação aprovada. Código de acesso: ${result.invitation?.code||"—"}`);await render();}catch(error){reportError(error);}};
+    dialog.showModal();
+  });
+  document.querySelectorAll("[data-reject-request]").forEach(button=>button.onclick=async()=>{const notes=prompt("Motivo da rejeição:","");if(notes===null)return;try{await request(`/api/v1/access/requests/${button.dataset.rejectRequest}/reject`,{method:"POST",body:JSON.stringify({notes})});toast("Solicitação rejeitada.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-profile-permissions]").forEach(button=>button.onclick=async()=>{try{const permissions=await request(`/api/v1/access/profiles/${button.dataset.profilePermissions}/permissions`);const dialog=document.createElement("dialog");dialog.innerHTML=`<h2>Permissões do perfil</h2>${permissions.length?`<ul>${permissions.map(code=>`<li><code>${esc(code)}</code></li>`).join("")}</ul>`:"<p>Nenhuma permissão.</p>"}<button>Fechar</button>`;document.body.append(dialog);dialog.querySelector("button").onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();dialog.showModal();}catch(error){reportError(error);}});
+}
+
+function renderFooter() {
+  const footer=$(".sidebar-footer");
+  if(!footer||!auth)return;
+  footer.innerHTML=`<span class="user-avatar">${esc(authInitials(auth.name))}</span><span><strong>${esc(auth.name)}</strong><small>${esc((auth.profiles||[]).map(profile=>profile.name).join(", ")||"Acesso")}</small><button type="button" class="link-button sidebar-logout" id="logout-button">Sair</button></span><span class="online-indicator" title="Sistema conectado"></span>`;
+  const logout=$("#logout-button");
+  if(logout)logout.onclick=async()=>{try{await request("/api/v1/auth/logout",{method:"POST"});}catch{}auth=null;loginChallenge=null;location.hash="entrar";render();};
+}
+
 async function render() {
   const version=++renderVersion;
   const route=(location.hash.slice(1)||"inicio").split("?")[0];
-  renderNav(route);
-  dirtyForms.clear();
   const app=$("#app");
   app.setAttribute("aria-busy","true");
   app.innerHTML='<p class="notice" role="status">Carregando…</p>';
-  const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,encontros:meetingsPage,diario:diaryPage,resultados:resultsPage,acervo:booksPage,exemplares:copiesPage,emprestimos:loansPage,materiais:materialsPage,almoxarifado:stockPage,conexao:connectionPage};
+  dirtyForms.clear();
   try {
+    if(!auth) {
+      document.body.classList.add("auth-mode");
+      $("#main-nav").innerHTML="";
+      if(route==="verificar"&&loginChallenge){app.innerHTML=verifyPage();bindAuth(route);return;}
+      if(route==="solicitar-acesso"){app.innerHTML=accessRequestPage();bindAuth(route);return;}
+      app.innerHTML=loginPage();bindAuth("entrar");return;
+    }
+    if(!auth.selectedUnit){document.body.classList.add("auth-mode");$("#main-nav").innerHTML="";app.innerHTML=unitSelectionPage();bindAuth(route);return;}
+    document.body.classList.remove("auth-mode");
+    currentUnit=Number(auth.selectedUnit)||currentUnit;
+    localStorage.setItem("asu-unit",currentUnit);
+    renderNav(route);
+    const required=routePermission[route];
+    if(required&&!hasPermission(required)){
+      app.innerHTML=pageTitle("Acesso não autorizado")+`<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p><p><a class="button-secondary" href="#inicio">Voltar ao início</a></p>`;
+      return;
+    }
     if(route!=="conexao") await loadUnits();
     if(version!==renderVersion)return;
+    if(route!=="conexao"&&!units.length){app.innerHTML=pageTitle("Sem unidades disponíveis")+'<p class="notice" role="alert">Nenhuma unidade está disponível para o seu acesso. Procure o administrador da rede.</p>';renderFooter();return;}
+    const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,encontros:meetingsPage,diario:diaryPage,resultados:resultsPage,acervo:booksPage,exemplares:copiesPage,emprestimos:loansPage,materiais:materialsPage,almoxarifado:stockPage,conexao:connectionPage,usuarios:usersPage,convites:invitationsPage,solicitacoes:accessRequestsPage,perfis:profilesPage,auditoria:auditPage};
     const html=await (renderers[route]||dashboard)();
     if(version!==renderVersion)return;
     app.innerHTML=html;
     await bind(route);
+    bindAccess(route);
     enhancePage(route);
+    renderFooter();
     connectionState(previewMode?"Demonstração":"Conexão disponível",true);
   } catch(error) {
     if(version!==renderVersion)return;
+    if(error.status===401){
+      auth=null;loginChallenge=null;
+      document.body.classList.add("auth-mode");
+      $("#main-nav").innerHTML="";
+      app.innerHTML=loginPage();bindAuth("entrar");
+      toast("Sessão expirada. Entre novamente.");
+      return;
+    }
     const unavailable=!error.status || error.status>=500;
     app.innerHTML=pageTitle(unavailable?"Não foi possível carregar":"Não foi possível concluir")+`<p class="notice" role="alert">${esc(error.message)}</p><p><a class="button-secondary" href="#${unavailable?"conexao":route}">${unavailable?"Verificar conexão":"Voltar à consulta"}</a></p>`;
     connectionState(unavailable?"Conexão indisponível":"Conexão disponível; verifique a solicitação",!unavailable);
@@ -634,12 +941,16 @@ function enhancePage(route) {
   action.href="#"+chosen[0];action.textContent="＋ "+chosen[1];
 }
 
-$("#unit-picker").onchange=event=>{
+$("#unit-picker").onchange=async event=>{
   if(!canLeave()){event.target.value=currentUnit;return;}
-  dirtyForms.clear();currentUnit=Number(event.target.value);localStorage.setItem("asu-unit",currentUnit);
-  const route=(location.hash.slice(1)||"inicio").split("?")[0];
-  history.replaceState(null,"","#"+route);activeHash=location.hash;
-  toast("Unidade alterada. Selecione o registro nesta unidade.");render();
+  const unit=Number(event.target.value);
+  try {
+    auth=await request("/api/v1/auth/select-unit",{method:"POST",body:JSON.stringify({unit})});
+    dirtyForms.clear();currentUnit=unit;localStorage.setItem("asu-unit",currentUnit);
+    const route=(location.hash.slice(1)||"inicio").split("?")[0];
+    history.replaceState(null,"","#"+route);activeHash=location.hash;
+    toast("Unidade alterada. Selecione o registro nesta unidade.");render();
+  } catch(error) { event.target.value=currentUnit; reportError(error); }
 };
 window.addEventListener("hashchange",()=>{
   if(restoringHash){restoringHash=false;return;}
@@ -649,4 +960,12 @@ window.addEventListener("hashchange",()=>{
 window.addEventListener("beforeunload",event=>{if(dirtyForms.size){event.preventDefault();event.returnValue="";}});
 const updateClock=()=>{const clock=$("#system-clock");if(clock)clock.textContent=new Date().toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});};
 updateClock();setInterval(updateClock,30000);
-render();
+async function bootstrap() {
+  try {
+    auth=await request("/api/v1/auth/me");
+    if(auth?.selectedUnit) currentUnit=Number(auth.selectedUnit)||currentUnit;
+  } catch(error) { auth=null; }
+  authLoading=false;
+  render();
+}
+bootstrap();

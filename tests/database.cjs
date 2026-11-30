@@ -38,5 +38,20 @@ test('migrações preservam registros; notas parciais não aprovam; quantidades 
  const before=(await queryNamed(db,rule,{unit:1,application:1})).rows;assert.ok(before.length>0);
  await db.exec("INSERT INTO application_documents(unit,application,document_type,status,notes) SELECT 1,1,name,'Dispensado','Motivo registrado' FROM required_documents WHERE unit=1 AND active AND required;");
  assert.equal((await queryNamed(db,rule,{unit:1,application:1})).rows.length,0);
+ const profiles=await db.query("SELECT code FROM access_profiles WHERE active");
+ for(const code of ['NETWORK_ADMIN','UNIT_DIRECTOR','SECRETARY','PEDAGOGICAL'])assert.ok(profiles.rows.some(row=>row.code===code),`perfil ${code}`);
+ const permissions=await db.query("SELECT code FROM permissions");
+ for(const code of ['users.manage','users.approve','network.manage','enrollment.create'])assert.ok(permissions.rows.some(row=>row.code===code),`permissão ${code}`);
+ assert.ok((await db.query("SELECT count(*)::int n FROM profile_management")).rows[0].n>0);
+ const columns=await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema='asu' AND table_name='user_access'");
+ for(const column of ['app_user','status','valid_from','valid_until'])assert.ok(columns.rows.some(row=>row.column_name===column),`coluna ${column}`);
+ assert.equal((await db.query("SELECT count(*)::int n FROM access_invitations")).rows[0].n,0);
+ const applicationColumns=await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema='asu' AND table_name='enrollment_applications'");
+ assert.ok(applicationColumns.rows.some(row=>row.column_name==='student'));
+ await db.exec("INSERT INTO enrollment_applications(id,unit,year,student,kind,student_name,birth_date,guardian_name,guardian_phone) VALUES(2,1,1,1,'Rematrícula','Participante','2010-01-01','Responsável','000')");
+ let duplicatePreEnrollment=false;
+ try { await db.exec("INSERT INTO enrollment_applications(id,unit,year,student,kind,student_name,birth_date,guardian_name,guardian_phone) VALUES(3,1,1,1,'Rematrícula','Participante','2010-01-01','Responsável','000')"); }
+ catch { duplicatePreEnrollment=true; }
+ assert.equal(duplicatePreEnrollment,true);
  } finally {await db.close();}
 });

@@ -1,5 +1,7 @@
 package br.com.asu.painel.common;
 
+import br.com.asu.painel.access.AccessDeniedException;
+import br.com.asu.painel.access.UnauthorizedException;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -22,6 +24,16 @@ public class ApiExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     ResponseEntity<Map<String, Object>> business(BusinessException error) {
         return response(HttpStatus.UNPROCESSABLE_ENTITY, error.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(UnauthorizedException.class)
+    ResponseEntity<Map<String, Object>> unauthorized(UnauthorizedException error) {
+        return response(HttpStatus.UNAUTHORIZED, error.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<Map<String, Object>> forbidden(AccessDeniedException error) {
+        return response(HttpStatus.FORBIDDEN, error.getMessage(), Map.of());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

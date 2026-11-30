@@ -66,6 +66,26 @@ window.createPreviewApi = function createPreviewApi() {
     const parts=url.pathname.split("/").filter(Boolean);
     const payload=bodyOf(options);
 
+    const demoProfiles=[
+      {id:0,code:"NETWORK_ADMIN",name:"Administrador da rede",scope:"REDE",rank:100,description:"Acesso total de demonstração"},
+      {id:1,code:"UNIT_DIRECTOR",name:"Direção da unidade",scope:"UNIDADE",rank:80,description:"Gestão da unidade"},
+      {id:2,code:"SECRETARY",name:"Secretaria escolar",scope:"UNIDADE",rank:50,description:"Cadastros e matrículas"}
+    ];
+    const demoAuth={userId:"00000000-0000-0000-0000-000000000001",name:"Administrador de demonstração",email:"demo@asu.local",units:clone(units.map(unit=>({id:unit.id,name:unit.name}))),selectedUnit:1,permissions:["*"],profiles:[demoProfiles[0]]};
+    if(url.pathname==="/api/v1/auth/me") return clone(demoAuth);
+    if(url.pathname==="/api/v1/auth/login") return clone({challengeId:"preview-challenge",email:payload.email||"demo@asu.local",message:"Código de demonstração: 123456"});
+    if(url.pathname==="/api/v1/auth/verify") return clone({...demoAuth,selectedUnit:null});
+    if(url.pathname==="/api/v1/auth/resend") return clone({message:"Novo código enviado."});
+    if(url.pathname==="/api/v1/auth/select-unit") return clone({...demoAuth,selectedUnit:Number(payload.unit)||1});
+    if(url.pathname==="/api/v1/auth/logout") return clone({message:"Sessão encerrada."});
+    if(url.pathname==="/api/v1/auth/access-request") return clone({message:"Solicitação enviada."});
+    if(url.pathname==="/api/v1/access/users") return clone([]);
+    if(url.pathname==="/api/v1/access/profiles") return clone(demoProfiles);
+    if(url.pathname==="/api/v1/access/invitations") return clone([]);
+    if(url.pathname==="/api/v1/access/requests") return clone([]);
+    if(url.pathname==="/api/v1/access/audit") return clone([]);
+    if(url.pathname.startsWith("/api/v1/access/profiles/")&&url.pathname.endsWith("/permissions")) return clone(["profile.read","people.read"]);
+
     if(url.pathname==="/api/v1/dashboard") {
       const rows=units.map(unit=>{const d=unitData(unit.id);return{id:unit.id,name:unit.name,students:d.people.filter(p=>p.category==="Aluno").length,classes:d.classes.length,active_enrollments:d.enrollments.filter(e=>e.status==="Ativa").length,subjects_without_teacher:d.subjects.filter(s=>!s.teacher).length};});
       return clone({totals:{students:rows.reduce((s,r)=>s+r.students,0),classes:rows.reduce((s,r)=>s+r.classes,0),activeEnrollments:rows.reduce((s,r)=>s+r.active_enrollments,0),subjectsWithoutTeacher:rows.reduce((s,r)=>s+r.subjects_without_teacher,0)},units:rows});

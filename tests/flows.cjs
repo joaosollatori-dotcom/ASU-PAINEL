@@ -4,9 +4,10 @@ const { chromium } = require('playwright');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-let server,browser,page,base,writes,errors;
+let server,browser,page,base,writes,errors,requireLogin=false,authPermissions=null,accessRequestsFixture=[],accessApprovalFixture=null,preEnrollmentsFixture=[];
+const authFixture={userId:'00000000-0000-0000-0000-000000000001',name:'Teste',email:'teste@asu.local',units:[{id:1,name:'Unidade A'},{id:2,name:'Unidade B'}],selectedUnit:1,permissions:['*'],profiles:[{id:0,code:'NETWORK_ADMIN',name:'Administrador da rede',scope:'REDE',rank:100,description:''}]};
 const people=[{id:1,unit:1,name:'Nome igual',birth:'2010-01-02',category:'Aluno',phone:'',email:''},{id:2,unit:1,name:'Nome igual',birth:'2011-03-04',category:'Aluno',phone:'',email:''}];
-const years=[{id:10,unit:1,name:'2026',periods:4,minGrade:6,minAttendance:75}];
+const years=[{id:10,unit:1,name:'2026',periods:4,minGrade:6,minAttendance:75},{id:11,unit:1,name:'2027',periods:4,minGrade:6,minAttendance:75}];
 const classes=[{id:20,unit:1,year:10,yearName:'2026',name:'Grupo A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9}];
 const enrollment={id:30,unit:1,student:2,studentName:'Nome igual',schoolClass:20,className:'Grupo A',year:10,yearName:'2026',origin:'Presencial',status:'Ativa',documentStatus:'Pendente',notes:'Preservar',financialStatus:'Não informado'};
 const doc={id:40,student:2,documentType:'Identificação',displayName:'Documento',fileName:'arquivo.pdf',sizeBytes:100,version:1,status:'Entregue',notes:'Preservar',enrollment:30};
@@ -17,13 +18,30 @@ before(async()=>{
 });
 after(async()=>{await browser?.close();server?.close();});
 beforeEach(async()=>{
-  if(page)await page.close();page=await browser.newPage();writes=[];errors=[];page.on('pageerror',error=>errors.push(error.message));
+  if(page)await page.close();page=await browser.newPage();writes=[];errors=[];requireLogin=false;authPermissions=null;accessRequestsFixture=[];accessApprovalFixture=null;preEnrollmentsFixture=[];page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),url=new URL(req.url()),endpoint=url.pathname,unit=Number(endpoint.split('/')[4]);
-    let result=[];if(req.method()!=='GET'){writes.push({path:endpoint,body:req.postData()});result={id:99,token:'test-token'};}
+    const body=req.postData()?JSON.parse(req.postData()):{};
+    const demoAuth={...authFixture,permissions:authPermissions||authFixture.permissions};
+    let result=[];
+    if(endpoint==='/api/v1/auth/me')result=requireLogin?null:demoAuth;
+    else if(endpoint==='/api/v1/auth/login')result={challengeId:'test-challenge',email:body.email||'teste@asu.local',message:'Código enviado.'};
+    else if(endpoint==='/api/v1/auth/verify')result={...demoAuth,selectedUnit:null};
+    else if(endpoint==='/api/v1/auth/resend')result={message:'Novo código enviado.'};
+    else if(endpoint==='/api/v1/auth/select-unit')result={...demoAuth,selectedUnit:Number(body.unit)||1};
+    else if(endpoint==='/api/v1/auth/logout')result={message:'Sessão encerrada.'};
+    else if(endpoint==='/api/v1/auth/access-request')result={message:'Solicitação enviada.'};
+    else if(endpoint==='/api/v1/access/users')result=[];
+    else if(endpoint==='/api/v1/access/profiles')result=[{id:1,code:'NETWORK_ADMIN',name:'Administrador da rede',scope:'REDE',rank:100,description:''}];
+    else if(endpoint==='/api/v1/access/invitations')result=[];
+    else if(endpoint==='/api/v1/access/requests')result=accessRequestsFixture;
+    else if(endpoint.endsWith('/approve')&&req.method()==='POST')result=accessApprovalFixture||{id:99};
+    else if(endpoint==='/api/v1/access/audit')result=[];
+    else if(req.method()!=='GET'){writes.push({path:endpoint,body:req.postData()});result={id:99,token:'test-token'};}
     else if(endpoint==='/api/v1/units')result=[{id:1,name:'Unidade A'},{id:2,name:'Unidade B'}];
     else if(endpoint==='/api/v1/dashboard')result={totals:{students:200,classes:30,activeEnrollments:400,subjectsWithoutTeacher:20},units:[{id:1,name:'Unidade A',students:2,classes:1,active_enrollments:1,subjects_without_teacher:0},{id:2,name:'Unidade B',students:0,classes:0,active_enrollments:0,subjects_without_teacher:0}]};
     else if(unit===2)result=[];
+    else if(endpoint.endsWith('/enrollment-applications'))result=preEnrollmentsFixture;
     else if(endpoint.endsWith('/versions'))result=[];
     else if(/\/students\/\d+\/documents$/.test(endpoint))result=[doc];
     else if(/\/students\/\d+$/.test(endpoint)){const student=people.find(item=>item.id===Number(endpoint.split('/').at(-1)));result={student,guardians:[]};}
@@ -46,6 +64,14 @@ test('ficha mantém pessoa nos documentos e distingue homônimos',async()=>{
   const options=await page.locator('#student-document-filter option').allTextContents();assert.notEqual(options[1],options[2]);
   await page.locator('#student-document-filter select').selectOption('1');await page.waitForFunction(()=>document.querySelector('#document-form')?.dataset.student==='1');
   assert.match(await page.locator('#app h1').innerText(),/cód. 1/);
+});
+test('ficha do aluno registra pré-matrícula para o próximo ano',async()=>{
+  await open('alunos?student=1');
+  await page.locator('#pre-enrollment-form [name="notes"]').fill('Renovação 2027');
+  await page.locator('#pre-enrollment-form button').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Pré-matrícula registrada'));
+  const write=writes.find(item=>item.path.endsWith('/students/1/pre-enrollment'));assert.ok(write);const body=JSON.parse(write.body);
+  assert.equal(body.year,11);assert.equal(body.notes,'Renovação 2027');assert.deepEqual(errors,[]);
 });
 test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),0);assert.equal(await page.locator('#student-document-filter select').inputValue(),'');});
 test('troca de unidade limpa participante e indicadores usam unidade',async()=>{
@@ -116,6 +142,46 @@ test('pré-inscrição admite responsável com vínculo diferente de mãe e pai'
  await open('prematriculas');await page.locator('details').evaluateAll(nodes=>nodes.forEach(node=>node.open=true));
  await page.locator('#application-form [name="year"]').selectOption('10');await page.locator('#application-form [name="name"]').fill('Participante');await page.locator('#application-form [name="birth"]').fill('2010-01-02');await page.locator('[name="otherRelationship"]').fill('Avó');await page.locator('[name="otherName"]').fill('Responsável indicado');await page.locator('#application-form button').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Inscrição recebida.');
  const write=writes.find(item=>item.path.endsWith('/enrollment-applications'));const guardian=JSON.parse(write.body).student.additionalGuardians[0];assert.equal(guardian.relationship,'Avó');assert.equal(guardian.person.authorizedPickup,false);
+});
+test('login com código e escolha de unidade',async()=>{
+  requireLogin=true;
+  await open('inicio');
+  await page.locator('#login-form [name="email"]').fill('teste@asu.local');
+  await page.locator('#login-form [name="password"]').fill('senha');
+  await page.locator('#login-form button').click();
+  await page.locator('#verify-form').waitFor();
+  await page.locator('#verify-form [name="code"]').fill('123456');
+  await page.locator('#verify-form button').first().click();
+  await page.locator('.unit-option').first().waitFor();
+  await page.locator('.unit-option').first().click();
+  await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
+  assert.deepEqual(errors,[]);
+});
+test('menu esconde áreas sem permissão',async()=>{
+  authPermissions=['people.read'];
+  await open('inicio');
+  const nav=await page.locator('#main-nav').innerText();
+  assert.match(nav,/Atendimento/);
+  assert.doesNotMatch(nav,/Biblioteca/);
+  assert.doesNotMatch(nav,/Acessos/);
+});
+test('gestão de acessos lista usuários e convites',async()=>{
+  await open('usuarios');
+  assert.match(await page.locator('#app h1').innerText(),/Usuários e acessos/);
+  await page.locator('#main-nav a[href="#convites"]').click();
+  await page.locator('#app h1').filter({hasText:'Convites de acesso'}).waitFor();
+  assert.deepEqual(errors,[]);
+});
+test('aprovar solicitação mostra código quando o convite não é enviado',async()=>{
+  const requestItem={id:90,fullName:'Participante',cpf:'',email:'p@asu.local',unitId:1,unitName:'Unidade A',requestedProfileId:1,requestedProfileName:'Administrador da rede',status:'PENDING',createdAt:'2026-11-28T10:00:00Z'};
+  accessRequestsFixture=[requestItem];
+  accessApprovalFixture={request:{...requestItem,status:'APPROVED'},invitation:{code:'ABC123',inviteLink:null}};
+  await open('solicitacoes');
+  await page.locator('[data-approve-request]').click();
+  await page.locator('dialog [name="profileId"]').selectOption('1');
+  await page.locator('dialog form button').first().click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('ABC123'));
+  assert.deepEqual(errors,[]);
 });
 test('sidebar abre sanfonas por teclado e acompanha a página ativa',async()=>{
  await open('inicio');

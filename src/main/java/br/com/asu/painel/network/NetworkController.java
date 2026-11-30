@@ -1,5 +1,6 @@
 package br.com.asu.painel.network;
 
+import br.com.asu.painel.access.AuthContextHolder;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -19,8 +20,12 @@ public class NetworkController {
     private final NetworkService service;
     public NetworkController(NetworkService service) { this.service = service; }
 
-    @GetMapping("/dashboard") Map<String, Object> dashboard() { return service.dashboard(); }
-    @GetMapping("/units") List<NetworkService.Unit> units() { return service.units(); }
+    @GetMapping("/dashboard") Map<String, Object> dashboard() {
+        return service.dashboard(AuthContextHolder.require().allowedUnits());
+    }
+    @GetMapping("/units") List<NetworkService.Unit> units() {
+        return service.units(AuthContextHolder.require().allowedUnits());
+    }
     @GetMapping("/units/{id}") NetworkService.Unit unit(@PathVariable int id) { return service.requireUnit(id); }
 
     @PostMapping("/units")

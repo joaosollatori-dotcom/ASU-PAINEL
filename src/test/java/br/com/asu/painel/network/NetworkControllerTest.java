@@ -5,10 +5,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import br.com.asu.painel.access.AuthContext;
+import br.com.asu.painel.access.AuthContextHolder;
 import br.com.asu.painel.common.ApiExceptionHandler;
 import br.com.asu.painel.common.NotFoundException;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -20,14 +23,20 @@ class NetworkControllerTest {
 
     @BeforeEach
     void setUp() {
+        AuthContextHolder.set(AuthContext.development());
         service = org.mockito.Mockito.mock(NetworkService.class);
         mvc = MockMvcBuilders.standaloneSetup(new NetworkController(service))
                 .setControllerAdvice(new ApiExceptionHandler()).build();
     }
 
+    @AfterEach
+    void tearDown() {
+        AuthContextHolder.clear();
+    }
+
     @Test
     void listsTheTwoManagedUnits() throws Exception {
-        when(service.units()).thenReturn(List.of(
+        when(service.units(List.of(1, 2))).thenReturn(List.of(
                 new NetworkService.Unit(1, "ASU - Mutuns", "", ""),
                 new NetworkService.Unit(2, "ASU - R. de Palha", "", "")));
 
@@ -49,7 +58,7 @@ class NetworkControllerTest {
 
     @Test
     void exposesConsolidatedDashboardTotals() throws Exception {
-        when(service.dashboard()).thenReturn(Map.of("totals", Map.of("students", 12), "units", List.of()));
+        when(service.dashboard(List.of(1, 2))).thenReturn(Map.of("totals", Map.of("students", 12), "units", List.of()));
 
         mvc.perform(get("/api/v1/dashboard"))
                 .andExpect(status().isOk())

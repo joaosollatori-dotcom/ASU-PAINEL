@@ -12,7 +12,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -52,7 +54,7 @@ public class EnrollmentOperationsService {
     public record PhaseInput(@NotBlank String name, @NotBlank String phaseType,
             @Min(1) int position, boolean required, boolean active) {}
 
-    public record Application(long id, UUID token, int unit, int year, String yearName,
+    public record Application(long id, UUID token, int unit, int year, String yearName, Integer student,
             Integer desiredClass, String desiredClassName, String kind, String studentName,
             LocalDate birthDate, String cpf, String currentSchool, String guardianName,
             String guardianRelationship, String guardianPhone, String guardianEmail,
@@ -61,6 +63,7 @@ public class EnrollmentOperationsService {
             Integer createdStudent, Integer createdEnrollment) {}
     public record ApplicationInput(@NotNull Integer year, Integer desiredClass,
             @NotBlank String kind, String origin, @Valid @NotNull StudentService.StudentInput student) {}
+    public record PreEnrollmentInput(@NotNull Integer year, Integer desiredClass, String notes) {}
     public record ApplicationStatusInput(@NotBlank String status, String reviewNotes) {}
     public record ConvertApplicationInput(@NotNull Integer schoolClass, String origin) {}
 
@@ -153,7 +156,7 @@ public class EnrollmentOperationsService {
 
     public List<Application> applications(int unit, String status) {
         String sql = """
-                SELECT a.id,a.token,a.unit,a.year,y.name yearName,a.desired_class desiredClass,
+                SELECT a.id,a.token,a.unit,a.year,y.name yearName,a.student student,a.desired_class desiredClass,
                   coalesce(c.name,'') desiredClassName,a.kind,a.student_name studentName,a.birth_date birthDate,
                   a.cpf,a.current_school currentSchool,a.guardian_name guardianName,
                   a.guardian_relationship guardianRelationship,a.guardian_phone guardianPhone,
@@ -215,6 +218,52 @@ public class EnrollmentOperationsService {
         }
     }
 
+    @Transactional
+    public Application createPreEnrollment(int unit, int studentId, PreEnrollmentInput input) {
+        if (input == null || input.year() == null) throw new BusinessException("Informe o ano da pré-matrícula.");
+        StudentService.StudentDetail detail = students.require(unit, studentId);
+        StudentService.Student student = detail.student();
+        academic.year(unit, input.year());
+        if (input.desiredClass() != null) {
+            AcademicService.SchoolClass target = academic.schoolClass(unit, input.desiredClass());
+            if (target.year() != input.year()) throw new BusinessException("Turma e ano letivo não correspondem.");
+        }
+        LocalDate birth;
+        try {
+            String rawBirth = student.birth();
+            birth = LocalDate.parse(rawBirth.length() > 10 ? rawBirth.substring(0, 10) : rawBirth);
+        } catch (DateTimeParseException error) { throw new BusinessException("Informe a data de nascimento na ficha do aluno."); }
+        StudentService.Guardian guardian = detail.guardians().stream()
+                .filter(StudentService.Guardian::legalResponsible).findFirst()
+                .orElse(detail.guardians().isEmpty() ? null : detail.guardians().get(0));
+        if (guardian == null) throw new BusinessException("Cadastre um responsável na ficha do aluno antes de gerar a pré-matrícula.");
+        Long existing = jdbc.sql("""
+                SELECT id FROM enrollment_applications
+                WHERE unit=:unit AND student=:student AND year=:year
+                  AND status NOT IN ('Cancelada','Indeferida')
+                """).param("unit", unit).param("student", studentId).param("year", input.year())
+                .query(Long.class).optional().orElse(null);
+        if (existing != null) throw new BusinessException("Este aluno já possui pré-matrícula para o ano selecionado.");
+        String formData;
+        try { formData = json.writeValueAsString(Map.of("studentId", studentId, "notes", clean(input.notes()))); }
+        catch (JacksonException error) { throw new BusinessException("Não foi possível registrar os dados da pré-matrícula."); }
+        long id = jdbc.sql("""
+                INSERT INTO enrollment_applications(unit,year,desired_class,kind,student_name,birth_date,cpf,
+                  current_school,guardian_name,guardian_relationship,guardian_phone,guardian_email,origin,
+                  form_data,student)
+                VALUES (:unit,:year,:class,'Rematrícula',:studentName,:birthDate,:cpf,:school,:guardianName,
+                  :relationship,:guardianPhone,:guardianEmail,'Pré-matrícula pela ficha do aluno',
+                  CAST(:formData AS jsonb),:student) RETURNING id
+                """).param("unit", unit).param("year", input.year()).param("class", input.desiredClass())
+                .param("studentName", student.name().trim()).param("birthDate", birth).param("cpf", clean(student.cpf()))
+                .param("school", clean(student.currentSchool())).param("guardianName", guardian.name().trim())
+                .param("relationship", guardian.relationship()).param("guardianPhone", clean(guardian.phone()))
+                .param("guardianEmail", clean(guardian.email())).param("formData", formData)
+                .param("student", studentId).query(Long.class).single();
+        event(unit, null, id, studentId, "PRÉ_MATRÍCULA_REGISTRADA", clean(input.notes()));
+        return requireApplication(unit, id);
+    }
+
     public record ApplicationDocument(long id, String documentType, String status, String notes, String fileName) {}
     public List<ApplicationDocument> applicationDocuments(int unit, long id) {
         requireApplication(unit, id);
@@ -246,8 +295,17 @@ public class EnrollmentOperationsService {
         boolean required = settings(unit, application.year()).documentsRequiredBeforeApproval()
             || phases(unit, application.year()).stream().anyMatch(item -> item.active() && item.required() && "Documentos".equals(item.phaseType()));
         if (!required) return;
-        List<String> missing = jdbc.sql("SELECT r.name FROM required_documents r WHERE r.unit=:unit AND r.active AND r.required AND NOT EXISTS(SELECT 1 FROM application_documents d WHERE d.application=:application AND d.unit=:unit AND d.document_type=r.name AND d.status IN ('Validado','Dispensado'))")
-                .param("unit", unit).param("application", application.id()).query(String.class).list();
+        List<String> missing = jdbc.sql("""
+                SELECT r.name FROM required_documents r
+                WHERE r.unit=:unit AND r.active AND r.required
+                  AND NOT EXISTS(SELECT 1 FROM application_documents d
+                                 WHERE d.application=:application AND d.unit=:unit
+                                   AND d.document_type=r.name AND d.status IN ('Validado','Dispensado'))
+                  AND (CAST(:student AS INTEGER) IS NULL OR NOT EXISTS(SELECT 1 FROM student_documents sd
+                                 WHERE sd.student=CAST(:student AS INTEGER) AND sd.unit=:unit
+                                   AND sd.document_type=r.name AND sd.status='Validado'))
+                """).param("unit", unit).param("application", application.id())
+                .param("student", application.student()).query(String.class).list();
         if (!missing.isEmpty()) throw new BusinessException("Documentos aguardando validação ou dispensa justificada: " + String.join(", ", missing));
     }
 
@@ -276,8 +334,13 @@ public class EnrollmentOperationsService {
         if (academic.schoolClass(unit, input.schoolClass()).year() != application.year())
             throw new BusinessException("A turma deve pertencer ao período da inscrição.");
         try {
-            StudentService.StudentInput studentInput = json.readValue(application.formData(), StudentService.StudentInput.class);
-            StudentService.StudentDetail student = students.create(unit, studentInput);
+            StudentService.StudentDetail student;
+            if (application.student() != null) {
+                student = students.require(unit, application.student());
+            } else {
+                StudentService.StudentInput studentInput = json.readValue(application.formData(), StudentService.StudentInput.class);
+                student = students.create(unit, studentInput);
+            }
             EnrollmentService.Enrollment enrollment = enrollments.create(unit,
                     new EnrollmentService.EnrollmentInput(student.student().id(), input.schoolClass(),
                             defaulted(input.origin(), application.origin())));

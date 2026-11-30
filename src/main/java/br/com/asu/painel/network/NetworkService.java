@@ -22,6 +22,10 @@ public class NetworkService {
                 .query(Unit.class).list();
     }
 
+    public List<Unit> units(List<Integer> allowed) {
+        return units().stream().filter(unit -> allowed.contains(unit.id())).toList();
+    }
+
     public Unit requireUnit(int id) {
         return jdbc.sql("SELECT id,name,coalesce(address,'') address,coalesce(logo,'') logo FROM units WHERE id=:id")
                 .param("id", id).query(Unit.class).optional()
@@ -46,6 +50,10 @@ public class NetworkService {
     }
 
     public Map<String, Object> dashboard() {
+        return dashboard(null);
+    }
+
+    public Map<String, Object> dashboard(List<Integer> allowed) {
         List<Map<String, Object>> units = jdbc.sql("""
                 SELECT u.id,u.name,
                   count(distinct p.id) FILTER (WHERE (p.category='Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person=p.id AND pr.role='Aluno'))) students,
@@ -59,6 +67,9 @@ public class NetworkService {
                 LEFT JOIN subjects s ON s.unit=u.id
                 GROUP BY u.id,u.name ORDER BY u.id
                 """).query().listOfRows();
+        if (allowed != null) {
+            units = units.stream().filter(row -> allowed.contains(((Number) row.get("id")).intValue())).toList();
+        }
         long students = units.stream().mapToLong(row -> ((Number) row.get("students")).longValue()).sum();
         long classes = units.stream().mapToLong(row -> ((Number) row.get("classes")).longValue()).sum();
         long enrollments = units.stream().mapToLong(row -> ((Number) row.get("active_enrollments")).longValue()).sum();
