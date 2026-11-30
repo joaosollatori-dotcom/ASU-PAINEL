@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS lesson_plans (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS lesson_plans_unit_date_idx ON lesson_plans(unit, scheduled_on DESC, created_at DESC);
+ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS scheduled_on DATE;
+CREATE INDEX IF NOT EXISTS lesson_plans_unit_date_idx ON lesson_plans(unit, <COLUNA_DATA> DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS lesson_plans_class_idx ON lesson_plans(class) WHERE class IS NOT NULL;
 
 -- Novas permissões dos módulos adicionados.
