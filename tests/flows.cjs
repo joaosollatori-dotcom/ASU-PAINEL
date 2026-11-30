@@ -108,7 +108,7 @@ test('cancelar análise não escreve; editar matrícula omite campos não editad
   assert.equal((await actions.innerText()).trim(),'');
   await page.locator('[data-edit-enrollment]').click();
   const card=page.locator('#enrollment-action-card');await card.waitFor();
-  assert.equal(await card.locator('.enrollment-action-operations a').count(),4);
+  assert.equal(await card.locator('.enrollment-action-operations [data-enrollment-operation]').count(),4);
   await card.locator('[name="origin"]').fill('Origem nova');
   await card.locator('[name="status"]').selectOption('Ativa');
   await card.locator('[name="documentStatus"]').fill('Completo');
@@ -125,7 +125,7 @@ test('matrículas filtram cadastros sem matrícula ativa',async()=>{
   await page.locator('#advanced-search-toggle').click();
   await page.locator('#advanced-search-panel').waitFor({state:'visible'});
   assert.doesNotMatch(await page.locator('#enrollment-history-filter').innerText(), /opcional/);
-  assert.equal((await page.locator('#enrollment-history-filter button').innerText()).trim(),'');
+  assert.equal((await page.locator('#advanced-filter-submit').innerText()).trim(),'');
   assert.equal(await page.locator('#advanced-search-close svg').count(),1);
   const filterWidth=await page.locator('#enrollment-history-filter').evaluate(element=>element.getBoundingClientRect().width);
   const contentWidth=await page.locator('#app').evaluate(element=>element.getBoundingClientRect().width);
@@ -135,7 +135,7 @@ test('matrículas filtram cadastros sem matrícula ativa',async()=>{
   assert.equal(await page.locator('#app .table-wrap tbody tr:visible').count(),0);
   await page.locator('#advanced-search-input').fill('');
   await page.locator('#enrollment-history-filter [name="link"]').selectOption('sem');
-  await page.locator('#enrollment-history-filter button').click({noWaitAfter:true});
+  await page.locator('#advanced-filter-submit').click({noWaitAfter:true});
   await page.waitForFunction(()=>location.hash.includes('link=sem'));
   await page.locator('#app h2').filter({hasText:'Cadastros sem matrícula ativa'}).waitFor();
   const unlinked=await page.locator('#app .table-wrap').innerText();
@@ -144,7 +144,7 @@ test('matrículas filtram cadastros sem matrícula ativa',async()=>{
   assert.equal(await page.locator('#app a[href="#matriculas?student=1&new=1"]').count(),1);
   await page.locator('#advanced-search-toggle').click();
   await page.locator('#enrollment-history-filter [name="link"]').selectOption('');
-  await page.locator('#enrollment-history-filter button').click({noWaitAfter:true});
+  await page.locator('#advanced-filter-submit').click({noWaitAfter:true});
   await page.waitForFunction(()=>location.hash==='#matriculas');
   assert.match(await page.locator('#app .table-wrap').innerText(),/cód\. 2/);
   assert.deepEqual(errors,[]);
@@ -196,8 +196,29 @@ test('cancelar análise de inscrição interrompe a operação',async()=>{
 });
 test('gerar convite não registra envio por email ou WhatsApp',async()=>{
  await page.route('**/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([...classes,{...classes[0],id:21,year:11,yearName:'2027',name:'Grupo B'}])}));
- await open('matriculas');await page.locator('details').filter({has:page.locator('#invitation-form')}).locator('summary').click();await page.locator('#invitation-form [name="enrollment"]').selectOption('30');await page.locator('#invitation-form [name="destinationClass"]').selectOption('21');page.once('dialog',dialog=>dialog.accept());await page.locator('#invitation-form button').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Link gerado'));
+ await open('matriculas');
+ await page.locator('[data-enrollment-actions]').click();
+ const card=page.locator('#enrollment-action-card');await card.waitFor();
+ await card.locator('[data-enrollment-operation="invitation-form"]').click();
+ await card.locator('[name="destinationClass"]').selectOption('21');
+ page.once('dialog',dialog=>dialog.accept());
+ await card.locator('form button[type=submit]').click({noWaitAfter:true});
+ await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Link gerado'));
  assert.equal(writes.filter(write=>write.path.endsWith('/sent')).length,0);assert.equal(writes.filter(write=>write.path.endsWith('/reenrollment-invitations')).length,1);
+});
+test('matrículas remove formulários inline e abre nova inscrição em card',async()=>{
+ await open('matriculas');
+ assert.equal(await page.locator('#enrollment-form').count(),0);
+ assert.equal(await page.locator('#app').getByText('Operações de matrícula').count(),0);
+ await go('matriculas?new=1');
+ const card=page.locator('#enrollment-create-card');await card.waitFor();
+ await card.locator('[name="student"]').selectOption('1');
+ await card.locator('[name="schoolClass"]').selectOption('20');
+ await card.locator('[name="origin"]').fill('Matrícula presencial');
+ await card.locator('form button[type=submit]').click({noWaitAfter:true});
+ await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Matrícula registrada'));
+ const body=JSON.parse(writes.find(write=>write.path.endsWith('/enrollments')).body);
+ assert.equal(body.student,1);assert.equal(body.schoolClass,20);assert.equal(body.origin,'Matrícula presencial');
 });
 test('pré-inscrição admite responsável com vínculo diferente de mãe e pai',async()=>{
  await open('prematriculas');await page.locator('details').evaluateAll(nodes=>nodes.forEach(node=>node.open=true));

@@ -212,11 +212,11 @@ html[data-sidebar="collapsed"] .sidebar-collapse svg { transform: rotate(180deg)
 .advanced-search-panel { position: absolute; top: calc(100% + 8px); left: 0; z-index: 70; width: min(680px, calc(100vw - 32px)); padding: 14px; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); }
 .advanced-search-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .advanced-search-head strong { font-size: 14px; }
-.advanced-filter-slot form.panel.filter-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); width: 100%; max-width: none; height: auto; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; gap: 10px; }
+.advanced-filter-slot form.panel.filter-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); width: 100%; max-width: none; height: auto; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; gap: 10px; }
 .advanced-filter-slot form.panel.filter-panel > label, .advanced-filter-slot form.panel.filter-panel > label:first-child { width: auto; flex: none; min-width: 0; }
-.advanced-filter-slot form.panel.filter-panel > button { width: 100%; min-height: 40px; }
-.advanced-filter-slot form.panel.filter-panel > button.icon-action { width: 30px; min-height: 30px; justify-self: end; }
-.advanced-filter-reset { margin-top: 10px; font-size: 12px; }
+.advanced-filter-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--separator); }
+.advanced-filter-actions .icon-action { flex: 0 0 30px; }
+.advanced-filter-reset { margin-top: 0; font-size: 12px; }
 .topbar-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .quick-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 13px; border: 1px solid transparent; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; transition: background var(--transition), color var(--transition); }
 .quick-action:hover { background: var(--accent); color: var(--accent-contrast); }
@@ -299,7 +299,7 @@ td form.panel { display: inline-block; margin: 0; padding: 0; border: 0; backgro
 .row-actions.enrollment-actions { flex-wrap: nowrap; gap: 5px; }
 .enrollment-action-card { position: fixed; z-index: 90; width: min(340px, calc(100vw - 24px)); padding: 12px; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); }
 .enrollment-action-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.enrollment-action-head > div { display: grid; gap: 2px; min-width: 0; }
+.enrollment-action-head > div:first-child { display: grid; gap: 2px; min-width: 0; }
 .enrollment-action-head strong { font-size: 14px; }
 .enrollment-action-head small { overflow: hidden; color: var(--text-secondary); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .enrollment-action-form { display: grid; gap: 8px; margin: 10px 0; }

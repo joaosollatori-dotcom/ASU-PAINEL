@@ -247,7 +247,8 @@ const icons = {
   reenroll: actionIcon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 11h18M12 14v6m-3-3h6"/>'),
   unit: actionIcon('<path d="M4 21V5l8-3v19M12 21h8V9l-8-3"/><path d="M8 8h.01M8 12h.01M8 16h.01M16 12h.01M16 16h.01"/>'),
   invite: actionIcon('<path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/>'),
-  reset: actionIcon('<path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M5.5 15a7 7 0 0 0 11.5 2.5M18.5 9A7 7 0 0 0 7 6.5"/>')
+  reset: actionIcon('<path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M5.5 15a7 7 0 0 0 11.5 2.5M18.5 9A7 7 0 0 0 7 6.5"/>'),
+  back: actionIcon('<path d="M19 12H5m6-6-6 6 6 6"/>')
 };
 const authBrand = `<div class="auth-brand"><span class="brand-emblem" aria-hidden="true">ASU</span><span class="auth-brand-name">Painel ASU</span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}>${esc(item.name)}</option>`).join("")}`;
@@ -357,49 +358,126 @@ function toggleAccountMenu() {
 }
 
 function closeEnrollmentCard() {
-  $("#enrollment-action-card")?.remove();
+  ["#enrollment-action-card","#enrollment-create-card"].forEach(selector=>$(selector)?.remove());
   if(window.enrollmentCardOutside){document.removeEventListener("click",window.enrollmentCardOutside,true);window.enrollmentCardOutside=null;}
+}
+
+function placeFloatingCard(card, anchor) {
+  const rect=anchor?.getBoundingClientRect();
+  const width=card.offsetWidth,height=card.offsetHeight;
+  const left=rect?Math.max(12,Math.min(rect.left,window.innerWidth-width-12)):Math.max(12,(window.innerWidth-width)/2);
+  let top=rect?rect.bottom+8:Math.max(12,(window.innerHeight-height)/2);
+  if(top+height>window.innerHeight-12)top=Math.max(12,rect?rect.top-height-8:window.innerHeight-height-12);
+  card.style.left=`${left}px`;
+  card.style.top=`${top}px`;
+}
+
+function wireEnrollmentCard(card, anchor) {
+  card.querySelector("[data-close-enrollment]")?.addEventListener("click",closeEnrollmentCard);
+  card.querySelector("[data-operation-back]")?.addEventListener("click",()=>showEnrollmentMain(card,anchor,false));
+  card.onkeydown=event=>{if(event.key==="Escape"){event.preventDefault();closeEnrollmentCard();anchor?.focus({preventScroll:true});}};
+  if(window.enrollmentCardOutside)document.removeEventListener("click",window.enrollmentCardOutside,true);
+  window.enrollmentCardOutside=event=>{if(!card.contains(event.target)&&event.target!==anchor)closeEnrollmentCard();};
+  document.addEventListener("click",window.enrollmentCardOutside,true);
+}
+
+function showEnrollmentMain(card, anchor, focusOperations=false) {
+  const d=anchor.dataset;
+  const operationList=[["class-transfer-form","Transferir turma",icons.transfer],["reenrollment-form","Inscrever em outro período",icons.reenroll],["unit-transfer-form","Transferir unidade",icons.unit],["invitation-form","Gerar convite",icons.invite]];
+  const operations=d.status==="Ativa"?operationList.map(([operation,label,icon])=>`<button type="button" class="icon-action" data-enrollment-operation="${operation}" aria-label="${label}" title="${label}">${icon}</button>`).join(""):'<p class="muted">Operações disponíveis apenas para matrícula ativa.</p>';
+  card.innerHTML=`<div class="enrollment-action-head"><div><strong>Alterar matrícula</strong><small>${esc(d.name)} · ${esc(d.className)} · ${esc(d.year)}</small></div><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="enrollment-action-form" data-enrollment="${d.enrollment}" data-class="${d.class}"><label>Origem<input name="origin" value="${esc(d.origin)}" required></label><label>Situação<select name="status">${["Ativa","Cancelada","Transferida"].map(status=>`<option ${status===d.status?"selected":""}>${status}</option>`).join("")}</select></label><label>Situação documental<input name="documentStatus" value="${esc(d.documents)}" required></label><button type="submit" class="icon-action" data-save-enrollment aria-label="Salvar alteração" title="Salvar alteração">${icons.check}</button></form><div class="enrollment-action-operations"><strong>Operações desta inscrição</strong><div class="row-actions">${operations}</div></div>`;
+  placeFloatingCard(card,anchor);
+  wireEnrollmentCard(card,anchor);
+  card.querySelector("form").onsubmit=async event=>{event.preventDefault();const form=event.target;try{const raw=Object.fromEntries(new FormData(form));await request(`/api/v1/units/${currentUnit}/enrollments/${form.dataset.enrollment}`,{method:"PUT",body:JSON.stringify({schoolClass:Number(form.dataset.class),origin:raw.origin,status:raw.status,documentStatus:raw.documentStatus})});closeEnrollmentCard();toast("Matrícula alterada.");await render();}catch(error){reportError(error);}};
+  card.querySelectorAll("[data-enrollment-operation]").forEach(button=>button.onclick=()=>showEnrollmentOperation(card,anchor,button.dataset.enrollmentOperation));
+  (focusOperations?card.querySelector("[data-enrollment-operation]"):card.querySelector("form input"))?.focus({preventScroll:true});
+}
+
+function showEnrollmentOperation(card, anchor, operation) {
+  const ctx=window.enrollmentContext||{};
+  const origin=(ctx.active||[]).find(item=>item.id===Number(anchor.dataset.enrollment));
+  if(!origin){toast("Matrícula não encontrada.");return;}
+  const titles={"class-transfer-form":"Transferir turma","reenrollment-form":"Inscrever em outro período","unit-transfer-form":"Transferir unidade","invitation-form":"Gerar convite"};
+  const classOptions=items=>options(items.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})));
+  let fields="",submitLabel="";
+  if(operation==="class-transfer-form"){
+    fields=`<label>Nova turma<select name="destinationClass" required>${classOptions((ctx.classes||[]).filter(item=>item.available>0&&item.id!==origin.schoolClass&&item.year===origin.year))}</select></label>`;
+    submitLabel="Transferir turma";
+  }else if(operation==="reenrollment-form"){
+    fields=`<label>Turma do novo ano<select name="destinationClass" required>${classOptions((ctx.classes||[]).filter(item=>item.available>0&&item.year!==origin.year))}</select></label>`;
+    submitLabel="Realizar rematrícula";
+  }else if(operation==="unit-transfer-form"){
+    fields=`<label>Unidade de destino<select name="destinationUnit" required>${options((ctx.units||[]).filter(unit=>unit.id!==currentUnit))}</select></label><label>Turma de destino<select name="destinationClass" required>${options([],undefined,"Selecione a unidade primeiro")}</select></label>`;
+    submitLabel="Transferir unidade";
+  }else if(operation==="invitation-form"){
+    fields=`<label>Turma futura<select name="destinationClass">${classOptions(ctx.classes||[])}</select></label><label>Canal<select name="channel"><option>Link</option><option>E-mail</option><option>WhatsApp</option></select></label><label>Validade em dias<input name="validDays" type="number" min="1" max="120" value="30" required></label>`;
+    submitLabel="Gerar link de rematrícula";
+  }else return;
+  card.innerHTML=`<div class="enrollment-action-head"><div><strong>${titles[operation]}</strong><small>${esc(origin.studentName)} · ${esc(origin.className)} · ${esc(origin.yearName)}</small></div><div class="row-actions"><button type="button" class="icon-action" data-operation-back aria-label="Voltar" title="Voltar">${icons.back}</button><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar" title="Fechar">${icons.close}</button></div></div><form class="enrollment-action-form" id="${operation}" data-operation="${operation}" data-enrollment="${origin.id}"><input type="hidden" name="enrollment" value="${origin.id}">${fields}<button type="submit" class="icon-action" data-save-operation aria-label="${submitLabel}" title="${submitLabel}">${icons.check}</button></form>`;
+  placeFloatingCard(card,anchor);
+  wireEnrollmentCard(card,anchor);
+  const form=card.querySelector("form");
+  if(operation==="unit-transfer-form"){
+    const unitSelect=form.querySelector('[name="destinationUnit"]');
+    const classSelect=form.querySelector('[name="destinationClass"]');
+    unitSelect.onchange=()=>{const list=(ctx.allDestinationClasses||[]).filter(item=>item.unit===Number(unitSelect.value)&&item.available>0);classSelect.innerHTML=options(list.map(item=>({...item,name:`${item.name} — ${item.available} vagas`})),undefined,"Selecione a turma");};
+  }
+  form.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(form));const id=Number(form.dataset.enrollment);let path="",payload={},message="Operação concluída.";
+    if(operation==="class-transfer-form"){path=`/api/v1/units/${currentUnit}/enrollments/${id}/class-transfer`;payload={destinationClass:Number(raw.destinationClass)};message="Turma transferida.";}
+    else if(operation==="reenrollment-form"){path=`/api/v1/units/${currentUnit}/enrollments/${id}/reenrollment`;payload={destinationClass:Number(raw.destinationClass)};message="Rematrícula realizada.";}
+    else if(operation==="unit-transfer-form"){path=`/api/v1/units/${currentUnit}/enrollments/${id}/unit-transfer`;payload={destinationUnit:Number(raw.destinationUnit),destinationClass:Number(raw.destinationClass)};message="Unidade transferida.";}
+    else if(operation==="invitation-form"){path=`/api/v1/units/${currentUnit}/enrollments/${id}/reenrollment-invitations`;payload={guardian:null,channel:raw.channel,destinationClass:raw.destinationClass?Number(raw.destinationClass):null,validDays:Number(raw.validDays)};message="Link gerado. O envio ao destinatário deve ser feito por você.";}
+    const result=await request(path,{method:"POST",body:JSON.stringify(payload)});saved(form);closeEnrollmentCard();
+    if(operation==="invitation-form"){const link=`${location.origin}${location.pathname}#rematricula?token=${result.token}`;if(navigator.clipboard)try{await navigator.clipboard.writeText(link);}catch{}prompt("Link de rematrícula (copiado quando permitido):",link);}
+    toast(message);await render();}catch(error){reportError(error);}};
+  form.querySelector("select,input:not([type=hidden])")?.focus({preventScroll:true});
 }
 
 function openEnrollmentCard(button, focusOperations=false) {
   closeEnrollmentCard();
-  const d=button.dataset;
   const card=document.createElement("div");
   card.id="enrollment-action-card";
   card.className="enrollment-action-card";
   card.setAttribute("role","dialog");
   card.setAttribute("aria-label","Alterar matrícula");
-  const operations=d.status==="Ativa"?[["class-transfer-form","Transferir turma",icons.transfer],["reenrollment-form","Inscrever em outro período",icons.reenroll],["unit-transfer-form","Transferir unidade",icons.unit],["invitation-form","Gerar convite",icons.invite]].map(([operation,label,icon])=>`<a class="icon-action" href="#matriculas?student=${d.student}&enrollment=${d.enrollment}&operation=${operation}" aria-label="${label}" title="${label}">${icon}</a>`).join(""):'<p class="muted">Operações disponíveis apenas para matrícula ativa.</p>';
-  card.innerHTML=`<div class="enrollment-action-head"><div><strong>Alterar matrícula</strong><small>${esc(d.name)} · ${esc(d.className)} · ${esc(d.year)}</small></div><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="enrollment-action-form" data-enrollment="${d.enrollment}" data-class="${d.class}"><label>Origem<input name="origin" value="${esc(d.origin)}" required></label><label>Situação<select name="status">${["Ativa","Cancelada","Transferida"].map(status=>`<option ${status===d.status?"selected":""}>${status}</option>`).join("")}</select></label><label>Situação documental<input name="documentStatus" value="${esc(d.documents)}" required></label><button type="submit" class="icon-action" data-save-enrollment aria-label="Salvar alteração" title="Salvar alteração">${icons.check}</button></form><div class="enrollment-action-operations"><strong>Operações desta inscrição</strong><div class="row-actions">${operations}</div></div>`;
   document.body.append(card);
-  const rect=button.getBoundingClientRect();
-  const width=card.offsetWidth,height=card.offsetHeight;
-  const left=Math.max(12,Math.min(rect.left,window.innerWidth-width-12));
-  let top=rect.bottom+8;
-  if(top+height>window.innerHeight-12)top=Math.max(12,rect.top-height-8);
-  card.style.left=`${left}px`;
-  card.style.top=`${top}px`;
-  card.querySelector("[data-close-enrollment]").onclick=closeEnrollmentCard;
-  card.querySelector("form").onsubmit=async event=>{event.preventDefault();const form=event.target;try{const raw=Object.fromEntries(new FormData(form));await request(`/api/v1/units/${currentUnit}/enrollments/${form.dataset.enrollment}`,{method:"PUT",body:JSON.stringify({schoolClass:Number(form.dataset.class),origin:raw.origin,status:raw.status,documentStatus:raw.documentStatus})});closeEnrollmentCard();toast("Matrícula alterada.");await render();}catch(error){reportError(error);}};
-  card.onkeydown=event=>{if(event.key==="Escape"){event.preventDefault();closeEnrollmentCard();button.focus({preventScroll:true});}};
-  (focusOperations?card.querySelector(".enrollment-action-operations a"):card.querySelector("form input"))?.focus({preventScroll:true});
-  window.enrollmentCardOutside=event=>{if(!card.contains(event.target)&&event.target!==button)closeEnrollmentCard();};
-  document.addEventListener("click",window.enrollmentCardOutside,true);
+  showEnrollmentMain(card,button,focusOperations);
+}
+
+function openEnrollmentCreateCard(studentId, classId) {
+  closeEnrollmentCard();
+  const ctx=window.enrollmentContext||{};
+  const anchor=$(".quick-action");
+  const card=document.createElement("div");
+  card.id="enrollment-create-card";
+  card.className="enrollment-action-card";
+  card.setAttribute("role","dialog");
+  card.setAttribute("aria-label","Nova matrícula");
+  const available=(ctx.classes||[]).filter(item=>item.available>0);
+  card.innerHTML=`<div class="enrollment-action-head"><div><strong>Nova matrícula</strong><small>Vincule um participante a uma turma</small></div><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="enrollment-action-form" id="enrollment-create-form"><label>Aluno<select name="student" required>${personOptions(ctx.students||[],Number(studentId))}</select></label><label>Turma<select name="schoolClass" required>${options(available.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(classId))}</select></label><label>Origem<input name="origin" value="Matrícula presencial" required></label><button type="submit" class="icon-action" data-save-enrollment aria-label="Registrar matrícula" title="Registrar matrícula">${icons.check}</button></form>`;
+  document.body.append(card);
+  placeFloatingCard(card,anchor);
+  wireEnrollmentCard(card,anchor||card);
+  card.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));await request(`/api/v1/units/${currentUnit}/enrollments`,{method:"POST",body:JSON.stringify({student:Number(raw.student),schoolClass:Number(raw.schoolClass),origin:raw.origin})});closeEnrollmentCard();toast("Matrícula registrada.");await render();}catch(error){reportError(error);}};
+  card.querySelector("select")?.focus({preventScroll:true});
+  const [routeName,query=""]=location.hash.slice(1).split("?");
+  if(query){const search=new URLSearchParams(query);if(search.has("new")){search.delete("new");const next=search.toString();history.replaceState(null,"",`#${routeName}${next?`?${next}`:""}`);}}
 }
 
 function setupAdvancedSearch(route) {
-  const widget=$("#advanced-search"), title=$("#module-title"), toggle=$("#advanced-search-toggle"), panel=$("#advanced-search-panel"), input=$("#advanced-search-input"), slot=$("#advanced-filter-slot"), close=$("#advanced-search-close"), reset=$("#advanced-filter-reset"), count=$("#advanced-filter-count"), status=$("#advanced-search-status");
+  const widget=$("#advanced-search"), title=$("#module-title"), toggle=$("#advanced-search-toggle"), panel=$("#advanced-search-panel"), input=$("#advanced-search-input"), slot=$("#advanced-filter-slot"), actions=$("#advanced-filter-actions"), close=$("#advanced-search-close"), reset=$("#advanced-filter-reset"), count=$("#advanced-filter-count"), status=$("#advanced-search-status");
   if(!widget||!title||!toggle||!panel||!input||!slot)return;
   const active=route==="matriculas";
   title.hidden=active;
   widget.hidden=!active;
   const setPanel=open=>{panel.hidden=!open;toggle.setAttribute("aria-expanded",String(open));if(open)panel.querySelector("select,input")?.focus({preventScroll:true});};
   setPanel(false);
-  if(!active){slot.replaceChildren();return;}
+  const previousSubmit=actions?.querySelector("[data-filter-submit]");
+  if(!active){previousSubmit?.remove();slot.replaceChildren();return;}
   const form=$("#app #enrollment-history-filter") || $("#enrollment-history-filter");
   if(form&&form.parentElement!==slot){slot.replaceChildren();slot.append(form);}
-  if(!form)slot.replaceChildren();
-  if(form){const submit=form.querySelector("button");if(submit){submit.className="icon-action";submit.innerHTML=icons.check;submit.setAttribute("aria-label","Aplicar filtros");submit.title="Aplicar filtros";}}
+  if(!form){previousSubmit?.remove();slot.replaceChildren();}
+  if(form){let submit=form.querySelector("button");if(submit&&previousSubmit&&submit!==previousSubmit)previousSubmit.remove();if(!submit)submit=previousSubmit;if(submit){submit.className="icon-action";submit.id="advanced-filter-submit";submit.dataset.filterSubmit="1";submit.innerHTML=icons.check;submit.setAttribute("aria-label","Aplicar filtros");submit.title="Aplicar filtros";if(actions){submit.setAttribute("form",form.id);actions.append(submit);}}}
   const filters=["year","status","link"].filter(key=>params().get(key)).length;
   if(count){count.textContent=String(filters);count.hidden=!filters;}
   input.value="";
@@ -888,9 +966,8 @@ async function enrollmentsPage() {
   const linkFilter=params().get("link")||"";
   const historyYears=[...new Set(enrollments.map(item=>item.yearName))].filter(Boolean).sort();
   const active=enrollments.filter(item=>item.status==="Ativa"&&(!selectedStudent||item.student===selectedStudent));
-  const enrollmentOptions=options(active.map(item=>({...item,name:`${item.studentName} · cód. ${item.student} — ${item.yearName} / ${item.className}`})));
   const allDestinationClasses=unitClasses.flatMap(group=>group.classes.map(item=>({...item,name:`${group.unit.name} — ${item.yearName} / ${item.name}`,unit:group.unit.id})));
-  window.enrollmentContext={active,classes,allDestinationClasses};
+  window.enrollmentContext={active,classes,allDestinationClasses,units,students};
   const showUnlinked=linkFilter==="sem";
   const activeStudentIds=new Set(enrollments.filter(item=>item.status==="Ativa").map(item=>item.student));
   const unlinkedStudents=students.filter(student=>!activeStudentIds.has(student.id));
@@ -906,15 +983,7 @@ async function enrollmentsPage() {
   const unlinkedSection=showUnlinked
     ? `<h2>Cadastros sem matrícula ativa</h2><p class="notice"><strong>${unlinkedStudents.length}</strong> cadastro(s) de aluno sem matrícula ativa vinculada. Matrículas canceladas ou transferidas não contam como vínculo ativo. Use “Matricular” para iniciar uma inscrição.</p>${table(["Participante","Nascimento","Contato","E-mail","Ações"],unlinkedRows)}`
     : "";
-  return pageTitle("Matrículas e histórico da unidade", `<div class="actions page-heading-actions"><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv">Baixar relatório CSV</a><a class="button-secondary" href="#historico-unidade">Histórico da unidade</a></div>`)+`<p>O histórico é preservado por ano. Para o próximo ano, faça uma nova matrícula ou marque a pré-matrícula na ficha do aluno.</p><form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>
-    <form class="panel" id="enrollment-form"><label>Aluno<select name="student" required>${personOptions(students,Number(params().get("student")))}</select></label><label>Turma<select name="schoolClass" required>${options(classes.filter(item=>item.available>0).map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(params().get("class")))}</select></label>${input("origin","Origem da matrícula", "text", true, 'value="Matrícula presencial"')}<button>Registrar matrícula</button></form>
-    ${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}
-    <section class="dashboard-block"><h2>Operações de matrícula</h2>
-      <form class="panel" id="class-transfer-form"><label>Matrícula ativa<select name="enrollment" required>${enrollmentOptions}</select></label><label>Nova turma<select name="destinationClass" required>${options(classes)}</select></label><button>Transferir turma</button></form>
-      <form class="panel" id="reenrollment-form"><label>Matrícula atual<select name="enrollment" required>${enrollmentOptions}</select></label><label>Turma do novo ano<select name="destinationClass" required>${options(classes)}</select></label><button>Realizar rematrícula</button></form>
-      <form class="panel" id="unit-transfer-form"><label>Matrícula ativa<select name="enrollment" required>${enrollmentOptions}</select></label><label>Unidade de destino<select name="destinationUnit" required>${options(units.filter(unit=>unit.id!==currentUnit))}</select></label><label>Turma de destino<select name="destinationClass" required>${options(allDestinationClasses.filter(item=>item.unit!==currentUnit))}</select></label><button>Transferir unidade</button></form>
-      <form class="panel" id="invitation-form"><label>Matrícula<select name="enrollment" required>${enrollmentOptions}</select></label><label>Turma futura<select name="destinationClass">${options(classes)}</select></label><label>Canal<select name="channel"><option>Link</option><option>E-mail</option><option>WhatsApp</option></select></label>${input("validDays","Validade em dias","number",true,'min="1" max="120" value="30"')}<button>Gerar link de rematrícula</button></form>
-    </section>`;
+  return pageTitle("Matrículas e histórico da unidade", `<div class="actions page-heading-actions"><a class="button-secondary" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.csv">Baixar relatório CSV</a><a class="button-secondary" href="#historico-unidade">Histórico da unidade</a></div>`)+`<p>O histórico é preservado por ano. Para o próximo ano, faça uma nova matrícula ou marque a pré-matrícula na ficha do aluno.</p><form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
 }
 
 async function meetingsPage() {
@@ -1207,6 +1276,7 @@ async function bind(route) {
   document.querySelectorAll("[data-enrollment-status]").forEach(button=>button.onclick=async()=>{if(!confirm("Confirmar alteração da situação da matrícula?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.enrollmentStatus}/status`,{method:"PATCH",body:JSON.stringify({status:button.dataset.status})});toast("Situação alterada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-undo-reenrollment]").forEach(button=>button.onclick=async()=>{if(!confirm("Desfazer esta rematrícula preservando o histórico?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.undoReenrollment}/undo-reenrollment`,{method:"POST",body:"{}"});toast("Rematrícula desfeita.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-delete-phase]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir esta fase?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollment-settings/${$("#phase-form").dataset.year}/phases/${button.dataset.deletePhase}`,{method:"DELETE"});toast("Fase excluída.");await render();}catch(error){reportError(error);}});
+  if(route==="matriculas"&&params().has("new"))openEnrollmentCreateCard(params().get("student"),params().get("class"));
 }
 
 function formatDateTime(value) {
