@@ -1,4 +1,4 @@
-SET LOCAL search_path TO asu;
+SET search_path TO asu, public;
 
 -- A turma representa o grupo/coorte; as matérias ficam em subjects, com professor próprio.
 -- A mesma turma pode ter várias matérias e cada uma mantém notas e chamadas separadas.
