@@ -20,19 +20,36 @@
       } catch {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=asu-20261130-6">
+  <script>
+    (() => {
+      try {
+        document.documentElement.dataset.sidebar = localStorage.getItem("asu-sidebar") === "collapsed" ? "collapsed" : "expanded";
+      } catch {
+        document.documentElement.dataset.sidebar = "expanded";
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css?v=asu-20261130-7">
   <script src="preview-api.js?v=asu-hig-20261130-1" defer></script>
-  <script src="app.js?v=asu-20261130-7" defer></script>
+  <script src="app.js?v=asu-20261130-9" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#app">Pular para o conteúdo</a>
 
   <div class="premium-shell app-shell">
     <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
-      <a class="brand-lockup" href="#inicio" aria-label="Painel ASU — Início">
-        <span class="brand-emblem" aria-hidden="true">ASU</span>
-        <span class="brand-copy"><strong>Painel ASU</strong><small>Projeto social</small></span>
-      </a>
+      <div class="sidebar-head">
+        <a class="brand-lockup" href="#inicio" aria-label="Painel ASU — Início">
+          <span class="brand-emblem" aria-hidden="true">ASU</span>
+          <span class="brand-copy"><strong>Painel ASU</strong><small>Projeto social</small></span>
+        </a>
+        <button type="button" class="sidebar-collapse" id="sidebar-collapse"
+                aria-label="Recolher menu" aria-controls="sidebar" aria-expanded="true" title="Recolher menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m14 6-6 6 6 6"/>
+          </svg>
+        </button>
+      </div>
 
       <div class="sidebar-context">
         <span>Projeto social ASU</span>

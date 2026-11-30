@@ -562,7 +562,8 @@ export async function login(
   }
   await supabase.sendOtp(config, email);
   const challengeId = crypto.randomUUID();
-  const expiresAt = new Date(Date.now() + config.otpExpiryMinutes * 60_000);
+  const issuedAt = new Date();
+  const expiresAt = new Date(issuedAt.getTime() + config.otpExpiryMinutes * 60_000);
   await db.execute(sql`
     INSERT INTO login_challenges(id, email, app_user, expires_at)
     VALUES (${challengeId}::uuid, ${email}, ${context.appUserId}, ${expiresAt.toISOString()})
@@ -575,6 +576,7 @@ export async function login(
     challengeId,
     email: maskEmail(email),
     message: 'Código de verificação enviado para o e-mail cadastrado.',
+    issuedAt: issuedAt.toISOString(),
     expiresAt: expiresAt.toISOString(),
   };
 }
@@ -673,7 +675,8 @@ export async function resend(
   }
   const email = string(challenge.email);
   await supabase.sendOtp(config, email);
-  const expiresAt = new Date(Date.now() + config.otpExpiryMinutes * 60_000);
+  const issuedAt = new Date();
+  const expiresAt = new Date(issuedAt.getTime() + config.otpExpiryMinutes * 60_000);
   await db.execute(sql`
     UPDATE login_challenges SET expires_at = ${expiresAt.toISOString()}, attempts = 0 WHERE id = ${challengeId}::uuid
   `);
@@ -684,7 +687,13 @@ export async function resend(
     ip: c.get('ip'),
     userAgent: c.get('userAgent'),
   });
-  return { challengeId, email: maskEmail(email), message: 'Novo código enviado.', expiresAt: expiresAt.toISOString() };
+  return {
+    challengeId,
+    email: maskEmail(email),
+    message: 'Novo código enviado.',
+    issuedAt: issuedAt.toISOString(),
+    expiresAt: expiresAt.toISOString(),
+  };
 }
 
 export async function refreshSession(
