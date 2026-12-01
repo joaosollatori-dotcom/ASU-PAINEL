@@ -84,6 +84,8 @@ test('topbar exibe o módulo atual e remove o selo de API',async()=>{
   assert.ok(actionsBox.x>titleBox.x&&actionsBox.y<titleBox.y+titleBox.height,'ações devem ficar na mesma linha do título');
   assert.equal(await page.locator('.mode-badge').count(),0);
   assert.doesNotMatch(await page.locator('.topbar-heading').innerText(),/Unidade A/);
+  assert.equal(await page.locator('.school-switch label').count(),0);
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).scrollbarWidth),'none');
   await go('alunos');
   assert.equal(await page.locator('#module-title').innerText(),'Participantes');
   assert.equal(await page.locator('#advanced-search').isHidden(),true);
