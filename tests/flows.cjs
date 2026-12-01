@@ -455,6 +455,34 @@ test('pré-matrículas usa +, ações em ícones e ordenação seletiva',async()
  await table.locator('[data-table-sort="6"]').click();
  assert.deepEqual(await column(7),['Recebida','Deferida','Convertida']);
 });
+test('documentos da inscrição exige motivo só na dispensa e estiliza arquivo',async()=>{
+ preEnrollmentsFixture=[{id:90,year:10,student:1,studentName:'Zélia',kind:'Nova matrícula',yearName:'2026',guardianName:'Resp A',guardianPhone:'',origin:'Portal',status:'Recebida'}];
+ await open('prematriculas');
+ await page.locator('[data-application-documents="90"]').click();
+ const dialog=page.locator('dialog').filter({hasText:'Documentos da inscrição'});
+ await dialog.waitFor();
+ assert.equal(await dialog.evaluate(el=>getComputedStyle(el).scrollbarWidth),'none');
+ const form=dialog.locator('form');
+ const notes=form.locator('[name="notes"]');
+ const file=form.locator('[name="file"]');
+ assert.equal(await notes.isVisible(),false);
+ assert.equal(await notes.evaluate(el=>el.required),false);
+ assert.equal(await file.evaluate(el=>el.required),true);
+ assert.equal(await form.locator('.file-control').count(),1);
+ assert.match(await form.locator('.file-control').innerText(),/Escolher arquivo/);
+ assert.match(await form.locator('[data-file-label]').innerText(),/Arquivo \*/);
+ await form.locator('[name="status"]').selectOption('Dispensado');
+ assert.equal(await notes.isVisible(),true);
+ assert.equal(await notes.evaluate(el=>el.required),true);
+ assert.equal(await file.evaluate(el=>el.required),false);
+ assert.match(await form.locator('[data-file-label]').innerText(),/Arquivo \(opcional\)/);
+ await file.setInputFiles({name:'comprovante.pdf',mimeType:'application/pdf',buffer:Buffer.from('pdf')});
+ assert.equal(await form.locator('[data-file-name]').innerText(),'comprovante.pdf');
+ await form.locator('[name="status"]').selectOption('Validado');
+ assert.equal(await notes.isVisible(),false);
+ assert.equal(await file.evaluate(el=>el.required),true);
+ assert.equal(await notes.isDisabled(),true);
+});
 test('pré-inscrição admite responsável com vínculo diferente de mãe e pai',async()=>{
  await open('prematriculas');await page.getByRole('button',{name:'Nova inscrição'}).click();await page.locator('#application-form').waitFor({state:'visible'});await page.locator('details').evaluateAll(nodes=>nodes.forEach(node=>node.open=true));
  await page.locator('#application-form [name="year"]').selectOption('10');await page.locator('#application-form [name="name"]').fill('Participante');await page.locator('#application-form [name="birth"]').fill('2010-01-02');await page.locator('[name="otherRelationship"]').fill('Avó');await page.locator('[name="otherName"]').fill('Responsável indicado');await page.locator('#application-form button').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Inscrição recebida.');
