@@ -500,8 +500,10 @@ test('pré-matrículas usa +, ações em ícones e ordenação seletiva',async()
  const table=page.locator('#app table').first();
  for(const index of [0,1,2,3,6])assert.equal(await table.locator(`[data-table-sort="${index}"]`).count(),1,`coluna ${index}`);
  for(const index of [4,5,7])assert.equal(await table.locator(`[data-table-sort="${index}"]`).count(),0,`coluna ${index}`);
- assert.equal(await table.locator('.row-actions .icon-action').count(),8);
+ assert.equal(await table.locator('.row-actions .icon-action').count(),6);
  assert.equal(await table.getByRole('button',{name:'Deferir inscrição de Zélia',exact:true}).count(),1);
+ assert.equal(await table.getByRole('button',{name:'Deferir inscrição de Ana',exact:true}).count(),0);
+ assert.equal(await table.getByRole('button',{name:'Indeferir inscrição de Ana',exact:true}).count(),0);
  const reject=table.getByRole('button',{name:'Indeferir inscrição de Zélia',exact:true});
  assert.equal(await reject.count(),1);assert.match(await reject.getAttribute('class'),/danger/);
  assert.equal(await table.getByRole('button',{name:'Escolher turma e inscrever Ana'}).count(),1);
@@ -510,6 +512,23 @@ test('pré-matrículas usa +, ações em ícones e ordenação seletiva',async()
  assert.deepEqual(await column(7),['Convertida','Deferida','Recebida']);
  await table.locator('[data-table-sort="6"]').click();
  assert.deepEqual(await column(7),['Recebida','Deferida','Convertida']);
+});
+test('inscrição indeferida vira arquivada e só aparece no filtro',async()=>{
+ preEnrollmentsFixture=[
+  {id:93,year:10,student:1,studentName:'Arquivada',kind:'Nova matrícula',yearName:'2026',guardianName:'Resp A',guardianPhone:'',origin:'Portal',status:'Indeferida'},
+  {id:94,year:11,student:2,studentName:'Deferida',kind:'Rematrícula',yearName:'2027',guardianName:'Resp B',guardianPhone:'',origin:'Portal',status:'Deferida'}
+ ];
+ await open('prematriculas');
+ assert.doesNotMatch(await page.locator('#app table tbody').innerText(),/Arquivada/);
+ assert.equal(await page.locator('#app table tbody tr:visible').count(),1);
+ await page.locator('#advanced-search-toggle').click();
+ await page.locator('#advanced-search-panel').waitFor({state:'visible'});
+ assert.equal(await page.locator('#advanced-filter-slot #application-filter').count(),1);
+ await page.locator('#application-filter [name="status"]').selectOption('Indeferida');
+ await page.locator('#advanced-filter-submit').click();
+ await page.waitForFunction(()=>location.hash.includes('status=Indeferida'));
+ assert.match(await page.locator('#app table tbody').innerText(),/Arquivada/);
+ assert.equal(await page.locator('#app table tbody tr:visible').count(),1);
 });
 test('documentos da inscrição exige motivo só na dispensa e estiliza arquivo',async()=>{
  preEnrollmentsFixture=[{id:90,year:10,student:1,studentName:'Zélia',kind:'Nova matrícula',yearName:'2026',guardianName:'Resp A',guardianPhone:'',origin:'Portal',status:'Recebida'}];

@@ -43,7 +43,7 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - `wrangler.jsonc` precisa do `id` real do Hyperdrive.
 - O bundle usa `nodejs_compat` por causa do `postgres.js`.
 - Static Assets usam `not_found_handling: "none"`; o `notFound` do Worker entrega `index.html` para rotas SPA e JSON 404 para `/api/*`.
-- A suíte atual tem 19 testes de serviço e 47 testes de navegador.
+- A suíte atual tem 19 testes de serviço e 48 testes de navegador.
 - A topbar é flutuante como a sidebar e não tem título nem atalho de ação. Ela é universal: busca em todas as páginas, seletor de unidade sempre visível e painel de filtros avançados. Em `matriculas`, `disciplinas` e `alunos` o formulário específico é movido para o painel; nas demais páginas o painel oferece filtro genérico por coluna + texto, enquanto os filtros essenciais da página continuam visíveis. As opções do painel são compactas (140px) para caber mais campos.
 - A sidebar não recolhe nem exibe logo/produto: começa direto nas sanfonas. Ao passar o mouse ou focar um grupo, um menu flutuante (`#nav-flyout`) mostra os links filhos daquele grupo.
 - Em Matrículas, o filtro `#enrollment-history-filter` é movido para o widget `#advanced-search`; o botão de aplicar fica em `#advanced-filter-actions` e precisa ser reanexado a cada `syncShell`. O setup é idempotente: localize o formulário antes de limpar o slot e reaproveite o botão anterior. Limpe `#advanced-filter-slot` no início de `render()` para o `bind` encontrar o formulário novo.
@@ -57,7 +57,7 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - Situação em tabelas e cards é texto puro, no mesmo estilo do Ano: sem badge, fundo, pílula, bolinha, cor ou qualquer efeito. Vale para Ativa, Cancelada, Concluída, Pendente e demais valores.
 - Códigos internos de pessoa, unidade e perfil não aparecem no frontend. Os IDs continuam no backend como chaves primárias/estrangeiras; para desambiguar homônimos use nome + data de nascimento.
 - Na tabela de Participantes, a primeira coluna mostra somente o nome e a coluna Idade é calculada no frontend a partir do nascimento quando a API não enviar `age`. A busca por nome mantém todas as linhas correspondentes visíveis para escolha manual.
-- Relatórios com ícone de impressão chamam `window.print()`; não baixam mais PDF. Em Pré-matrículas, a nova inscrição é o ícone `+` em modal e as colunas ordenáveis são Aluno, Tipo, Ano, Responsável e Situação; Telefone, Origem e Ações não são ordenáveis.
+- Relatórios com ícone de impressão chamam `window.print()`; não baixam mais PDF. Em Pré-matrículas, a nova inscrição é o ícone `+` em modal e as colunas ordenáveis são Aluno, Tipo, Ano, Responsável e Situação; Telefone, Origem e Ações não são ordenáveis. Inscrições indeferidas viram “Arquivada”, ficam ocultas por padrão e só aparecem no filtro de Situação; após deferir/indeferir, os botões de decisão somem.
 - Em Pessoas e responsáveis, o formulário de cadastro/complemento abre pelo ícone `+` no título e o botão de imprimir fica ao lado.
 - No modal de documentos da inscrição, o motivo da dispensa só aparece e é obrigatório com situação Dispensado; o seletor de arquivo usa o componente `.file-control` e o modal oculta a barra de rolagem vertical.
 - A impressão passa por um diálogo de configuração (título, A4 retrato/paisagem, fonte, margens, cor e colunas) e inclui metadados de data, hora, usuário, unidade e filtros aplicados no cabeçalho.
