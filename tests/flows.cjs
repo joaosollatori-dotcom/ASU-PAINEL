@@ -61,10 +61,10 @@ async function go(hash){await page.evaluate(value=>location.hash=value,hash);awa
 test('ficha mantém pessoa nos documentos e distingue homônimos',async()=>{
   await open('alunos?student=2');await page.locator('#app a[href="#documentos-aluno?student=2"]').click();await page.locator('#document-form').waitFor();
   assert.equal(await page.locator('#document-form').getAttribute('data-student'),'2');assert.equal(await page.locator('#student-document-filter select').inputValue(),'2');
-  assert.match(await page.locator('#app h1').innerText(),/cód. 2/);
+  assert.match(await page.locator('#app h1').innerText(),/04\/03\/2011/);
   const options=await page.locator('#student-document-filter option').allTextContents();assert.notEqual(options[1],options[2]);
   await page.locator('#student-document-filter select').selectOption('1');await page.waitForFunction(()=>document.querySelector('#document-form')?.dataset.student==='1');
-  assert.match(await page.locator('#app h1').innerText(),/cód. 1/);
+  assert.match(await page.locator('#app h1').innerText(),/02\/01\/2010/);
 });
 test('link mágico confirma a sessão e abre o painel',async()=>{
   await page.goto(base+'/#access_token=test-access&refresh_token=test-refresh&expires_in=3600&type=magiclink');
@@ -98,7 +98,7 @@ test('topbar universal mantém busca, filtros e unidade em todas as páginas',as
   await page.locator('#advanced-search-toggle').click();
   await page.locator('#advanced-search-panel').waitFor({state:'visible'});
   assert.equal(await page.locator('#universal-table-filter').count(),1);
-  await page.locator('#universal-table-filter [name="column"]').selectOption('1');
+  await page.locator('#universal-table-filter [name="column"]').selectOption('0');
   await page.locator('#universal-table-filter [name="contains"]').fill('Unidade B');
   await page.locator('#advanced-filter-submit').click();
   assert.equal(await page.locator('#app .table-wrap tbody tr:visible').count(),1);
@@ -126,6 +126,15 @@ test('participantes usa tabela, ações em ícones e filtros na topbar',async()=
   assert.equal(await page.locator('#app .row-actions a[href="#alunos?student=1"]').count(),1);
   assert.equal(await page.locator('#app [data-change-role="1"]').count(),1);
   assert.equal(await page.locator('#app #student-filter').count(),0);
+  assert.doesNotMatch(await page.locator('#app').innerText(),/cód\./);
+  const headingBox=await page.locator('.page-heading').boundingBox();
+  const actionsBox=await page.locator('.participants-heading-actions').boundingBox();
+  assert.ok(headingBox.x+headingBox.width-(actionsBox.x+actionsBox.width)<=1,'ações devem alinhar à direita');
+  await page.setViewportSize({width:500,height:800});await page.waitForTimeout(120);
+  const mobileHeadingBox=await page.locator('.page-heading').boundingBox();
+  const mobileActionsBox=await page.locator('.participants-heading-actions').boundingBox();
+  assert.ok(mobileHeadingBox.x+mobileHeadingBox.width-(mobileActionsBox.x+mobileActionsBox.width)<=1,'ações devem alinhar à direita no celular');
+  await page.setViewportSize({width:1280,height:720});
   await page.locator('#advanced-search-toggle').click();
   await page.locator('#advanced-search-panel').waitFor({state:'visible'});
   assert.equal(await page.locator('#student-filter').count(),1);
@@ -274,14 +283,15 @@ test('matrículas filtram cadastros sem matrícula ativa',async()=>{
   await page.waitForFunction(()=>location.hash.includes('link=sem'));
   await page.locator('#app h2').filter({hasText:'Cadastros sem matrícula ativa'}).waitFor();
   const unlinked=await page.locator('#app .table-wrap').innerText();
-  assert.match(unlinked,/cód\. 1/);
-  assert.match(unlinked,/cód\. 2/);
+  assert.equal(await page.locator('#app .table-wrap tbody tr').count(),2);
+  assert.match(unlinked,/02\/01\/2010/);
+  assert.match(unlinked,/04\/03\/2011/);
   assert.equal(await page.locator('#app a[href="#matriculas?student=1&new=1"]').count(),1);
   await page.locator('#advanced-search-toggle').click();
   await page.locator('#enrollment-history-filter [name="link"]').selectOption('');
   await page.locator('#advanced-filter-submit').click({noWaitAfter:true});
   await page.waitForFunction(()=>location.hash==='#matriculas');
-  assert.match(await page.locator('#app .table-wrap').innerText(),/cód\. 2/);
+  assert.match(await page.locator('#app .table-wrap').innerText(),/Nome igual/);
   assert.deepEqual(errors,[]);
 });
 test('cancelar edição de documento não grava',async()=>{await open('documentos-aluno?student=2');page.once('dialog',dialog=>dialog.dismiss());await page.locator('[data-edit-document]').click();assert.equal(writes.length,0);});
@@ -321,7 +331,7 @@ test('saúde distingue desconhecimento e ausência declarada',async()=>{
 test('todas as áreas abrem sem erro de execução',async()=>{
  await open('inicio');
  for(const route of ['unidades','pessoas','alunos','prematriculas','matriculas','historico-unidade','documentos-aluno','uniformes','config-matriculas','anos','turmas','disciplinas','encontros','diario','resultados','acervo','exemplares','emprestimos','materiais','almoxarifado','conexao']){
-  await go(route);assert.equal(await page.locator('#app .operation-error').count(),0,route);assert.doesNotMatch(await page.locator('#app h1').innerText(),/Não foi possível/);assert.deepEqual(errors,[],route);
+  await go(route);assert.equal(await page.locator('#app .operation-error').count(),0,route);assert.doesNotMatch(await page.locator('#app h1').innerText(),/Não foi possível/);assert.doesNotMatch(await page.locator('#app').innerText(),/cód\./,route);assert.equal(await page.locator('#app .status').count(),0,route);assert.deepEqual(errors,[],route);
  }
  if(process.env.ASU_SCREENSHOT){await go('alunos?student=2');await page.screenshot({path:process.env.ASU_SCREENSHOT,fullPage:true});}
 });

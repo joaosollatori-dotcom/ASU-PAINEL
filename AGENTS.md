@@ -54,6 +54,8 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - A nova matrícula considera apenas pessoas com `category === "Aluno"`, mesmo que a API de alunos traga outros vínculos; educadores e demais papéis não aparecem no seletor nem na lista de sem matrícula.
 - Participantes usa tabela no padrão de Matrículas: cabeçalho com `+` e imprimir, busca universal, filtros Idade/Responsável/Contato no painel avançado e ações de ficha/papel em ícones.
 - Botões de ação em cabeçalho, tabela ou card devem ser icon-only, sempre com `aria-label` e `title`; texto fica reservado a formulários e confirmações.
+- Situação em tabelas e cards é texto puro, no mesmo estilo do Ano: sem badge, fundo, pílula, bolinha, cor ou qualquer efeito. Vale para Ativa, Cancelada, Concluída, Pendente e demais valores.
+- Códigos internos de pessoa, unidade e perfil não aparecem no frontend. Os IDs continuam no backend como chaves primárias/estrangeiras; para desambiguar homônimos use nome + data de nascimento.
 - Em Matrículas, `Nova matrícula` é o ícone `+`. O grupo `[data-heading-actions]` mantém 100px de distância do título; quando não cabe, `syncHeadingActions()` oculta relatório/histórico e só deixa o grupo quebrar linha se nem o `+` couber.
 - `onError` desembrulha causas encadeadas do Drizzle/postgres.js (`error.cause.code`) para transformar violações 23505/23503/23514 em respostas 409. A criação de fases valida nome e ordem duplicados antes do INSERT; a migração `20261130160000_enrollment_phase_sequence.sql` sincroniza a sequência de `enrollment_phases`.
 - O popover da conta é movido para `document.body` ao abrir para não ser cortado pelo `overflow`/`backdrop-filter` da sidebar.
