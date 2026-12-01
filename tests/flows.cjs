@@ -491,6 +491,7 @@ test('pré-matrículas usa +, ações em ícones e ordenação seletiva',async()
  await open('prematriculas');
  assert.doesNotMatch(await page.locator('#app').innerText(),/Pré-matrículas geradas pela ficha do aluno/);
  assert.equal(await page.getByRole('button',{name:'Nova inscrição'}).count(),1);
+ assert.equal(await page.getByRole('button',{name:'Imprimir pré-matrículas'}).count(),1);
  assert.equal(await page.locator('#application-form').isVisible(),false);
  await page.getByRole('button',{name:'Nova inscrição'}).click();
  await page.locator('#application-form').waitFor({state:'visible'});

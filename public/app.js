@@ -1260,7 +1260,7 @@ async function applicationsPage() {
   };
   const rows=visible.map(item=>`<tr><td>${item.student||item.createdStudent?`<a href="#alunos?student=${item.student||item.createdStudent}">${esc(item.studentName)}</a>`:esc(item.studentName)}</td><td>${esc(item.kind)}</td><td>${esc(item.yearName)}</td><td>${esc(item.guardianName)}</td><td>${esc(item.guardianPhone)}</td><td>${esc(item.origin)}</td><td>${esc(item.status)}</td><td class="row-actions">${applicationActions(item)}</td></tr>`).join("");
   const canCreate=hasPermission("enrollment.create")&&!studentFilter;
-  const actions=canCreate?`<div class="actions page-heading-actions"><button type="button" class="icon-action" data-new-application aria-label="Nova inscrição" title="Nova inscrição">${icons.plus}</button></div>`:"";
+  const actions=`<div class="actions page-heading-actions">${canCreate?`<button type="button" class="icon-action" data-new-application aria-label="Nova inscrição" title="Nova inscrição">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-applications aria-label="Imprimir pré-matrículas" title="Imprimir">${icons.print}</button></div>`;
   const currentYear=new Date().getFullYear();
   const defaultYear=years.find(item=>Number(item.name)===currentYear+1)||years.find(item=>Number(item.name)===currentYear)||years[0];
   const defaultYearId=defaultYear?.id||"";
@@ -1618,6 +1618,7 @@ async function bind(route) {
   app.querySelectorAll("[data-change-role]").forEach(button=>button.onclick=()=>openRoleDialog(button));
   app.querySelector("[data-print-participants]")?.addEventListener("click",openPrintDialog);
   app.querySelector("[data-print-people]")?.addEventListener("click",openPrintDialog);
+  app.querySelector("[data-print-applications]")?.addEventListener("click",openPrintDialog);
   const personForm=$("#person-form");
   const personDialog=$("#person-dialog");
   if(personForm){
