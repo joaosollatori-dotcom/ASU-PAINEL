@@ -263,7 +263,7 @@ export async function requireApplication(db: Database, unit: number, id: number)
 async function createApplicationImpl(
   db: Database,
   unit: number,
-  input: { year: number; desiredClass?: number | null; kind: string; origin?: string; student: StudentInput },
+  input: { year: number; desiredClass?: number | null; kind: string; origin?: string; studentId?: number | null; student: StudentInput },
 ): Promise<Application> {
   await requireYear(db, unit, input.year);
   const configured = await settings(db, unit, input.year);
@@ -274,22 +274,24 @@ async function createApplicationImpl(
     if (target.year !== input.year) throw new BusinessError('Turma e ano letivo não correspondem.');
   }
   if (!['Nova matrícula', 'Rematrícula'].includes(input.kind)) throw new BusinessError('Tipo de inscrição inválido.');
-  if (!input.student.birth) throw new BusinessError('Informe a data de nascimento do aluno.');
-  const cpfDigits = clean(input.student.cpf).replace(/\D/g, '');
+  const existing = input.studentId == null ? null : await requireStudent(db, unit, input.studentId);
+  const student = existing?.student ?? input.student;
+  const cpfDigits = clean(student.cpf).replace(/\D/g, '');
   if (cpfDigits !== '' && !validCpf(cpfDigits)) throw new BusinessError('CPF do aluno inválido.');
-  const guardian = primaryGuardian(input.student);
-  if (!guardian || clean(guardian.name) === '') throw new BusinessError('Informe ao menos um responsável pelo aluno.');
+  const guardian = existing ? existing.guardians[0] ?? null : primaryGuardian(input.student);
+  const relationship = existing && guardian && 'relationship' in guardian ? clean(guardian.relationship) : guardian ? guardianRelationship(input.student, guardian) : '';
+  const birth = student.birth && /^\d{4}-\d{2}-\d{2}$/.test(student.birth) ? student.birth : null;
   const id = await scalar<number>(db, sql`
-    INSERT INTO enrollment_applications(unit, year, desired_class, kind, student_name, birth_date,
+    INSERT INTO enrollment_applications(unit, year, desired_class, kind, student, student_name, birth_date,
       cpf, current_school, guardian_name, guardian_relationship, guardian_phone, guardian_email,
       origin, form_data)
-    VALUES (${unit}, ${input.year}, ${input.desiredClass ?? null}, ${input.kind}, ${input.student.name.trim()},
-      ${input.student.birth}, ${clean(input.student.cpf)}, ${clean(input.student.currentSchool)},
-      ${guardian.name.trim()}, ${guardianRelationship(input.student, guardian)}, ${clean(guardian.phone)},
-      ${clean(guardian.email)}, ${defaulted(input.origin, 'Portal de pré-matrícula')},
-      ${JSON.stringify(input.student)}::jsonb) RETURNING id
+    VALUES (${unit}, ${input.year}, ${input.desiredClass ?? null}, ${input.kind}, ${input.studentId ?? null},
+      ${student.name.trim()}, ${birth}, ${clean(student.cpf)}, ${clean(student.currentSchool)},
+      ${clean(guardian?.name)}, ${relationship}, ${clean(guardian?.phone)},
+      ${clean(guardian?.email)}, ${defaulted(input.origin, 'Portal de pré-matrícula')},
+      ${JSON.stringify(existing ? { studentId: existing.student.id } : input.student)}::jsonb) RETURNING id
   `);
-  await event(db, unit, null, Number(id), null, 'INSCRIÇÃO_RECEBIDA', 'Inscrição recebida pelo portal.');
+  await event(db, unit, null, Number(id), input.studentId ?? null, 'INSCRIÇÃO_RECEBIDA', 'Inscrição recebida pelo portal.');
   return requireApplication(db, unit, Number(id));
 }
 
@@ -440,7 +442,7 @@ async function convertApplicationImpl(db: Database, unit: number, id: number, sc
   if (target.year !== application.year) throw new BusinessError('A turma deve pertencer ao período da inscrição.');
   const student = application.student != null
     ? await requireStudent(db, unit, application.student)
-    : await createStudent(db, unit, JSON.parse(application.formData) as StudentInput);
+    : await createStudent(db, unit, JSON.parse(application.formData) as StudentInput, { allowIncomplete: true });
   const active = await exists(db, sql`
     SELECT EXISTS(SELECT 1 FROM enrollments WHERE unit = ${unit} AND student = ${student.student.id} AND year = ${application.year} AND status = 'Ativa')
   `);

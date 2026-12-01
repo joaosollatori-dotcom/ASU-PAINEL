@@ -364,9 +364,9 @@ async function linkGuardianImpl(db: Database, unit: number, student: number, inp
   return requireStudent(db, unit, student);
 }
 
-async function createStudentImpl(db: Database, unit: number, input: StudentInput): Promise<StudentDetail> {
+async function createStudentImpl(db: Database, unit: number, input: StudentInput, options: { allowIncomplete?: boolean } = {}): Promise<StudentDetail> {
   await requireUnit(db, unit);
-  validate(input);
+  validate(input, options.allowIncomplete);
   const cpf = digits(input.cpf);
   if (cpf !== '' && (await exists(db, sql`
     SELECT EXISTS(SELECT 1 FROM student_profiles WHERE unit = ${unit} AND regexp_replace(cpf, '[^0-9]', '', 'g') = ${cpf})
@@ -503,8 +503,8 @@ async function findGuardian(db: Database, unit: number, input: GuardianInput): P
   return null;
 }
 
-function validate(input: StudentInput): void {
-  if (!input.birth) throw new BusinessError('Informe a data de nascimento do aluno.');
+function validate(input: StudentInput, allowIncomplete = false): void {
+  if (!input.birth && !allowIncomplete) throw new BusinessError('Informe a data de nascimento do aluno.');
   const cpf = digits(input.cpf);
   if (cpf !== '' && !validCpf(cpf)) throw new BusinessError('CPF do aluno inválido.');
   const cep = digits(input.postalCode);

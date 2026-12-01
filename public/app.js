@@ -15,6 +15,10 @@ const inflightRequests = new Map();
 let refreshPromise = null;
 let pendingFormView = null;
 let pendingFormTimer = null;
+let applicationStudentResults = [];
+let applicationSelectedStudent = null;
+let applicationSearchTimer = null;
+let applicationLookupToken = 0;
 let lastFormView = null;
 let currentUnit = Number(localStorage.getItem("asu-unit") || 1);
 let auth = null;
@@ -43,6 +47,82 @@ const ageFromBirth = birth => {
 };
 const personOptions = (people, selected) => options(people.map(person => ({...person, name:personLabel(person)})), selected);
 const formatDate = date => /^\d{4}-\d{2}-\d{2}$/.test(date || "") ? date.split("-").reverse().join("/") : (date || "—");
+let lastPrintSettings = null;
+let lastPrintRoute = null;
+const printFilterText = () => {
+  const query=location.hash.split("?")[1]||"";
+  return [...new URLSearchParams(query)].filter(([key])=>!["new","edit","person"].includes(key)).map(([key,value])=>`${key}=${value}`).join(", ");
+};
+function updatePrintMeta(settings=lastPrintSettings||{}) {
+  const meta=document.querySelector("#print-meta");
+  if(!meta)return;
+  const unit=units.find(item=>item.id===currentUnit);
+  const now=new Date();
+  const title=String(settings.title||document.querySelector("#app h1")?.textContent||document.title||"Documento").trim();
+  const pieces=[];
+  if(settings.includeDate!==false){pieces.push(`<span><strong>Data:</strong> ${esc(now.toLocaleDateString("pt-BR"))}</span>`);pieces.push(`<span><strong>Hora:</strong> ${esc(now.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}))}</span>`);}
+  if(settings.includeUser!==false&&auth?.name)pieces.push(`<span><strong>Usuário:</strong> ${esc(auth.name)}</span>`);
+  if(settings.includeUnit!==false&&unit)pieces.push(`<span><strong>Unidade:</strong> ${esc(unit.name)}</span>`);
+  const filters=printFilterText();
+  if(settings.includeFilters!==false&&filters)pieces.push(`<span><strong>Filtros:</strong> ${esc(filters)}</span>`);
+  meta.innerHTML=`<div class="print-meta-title">${esc(title)}</div><div class="print-meta-grid">${pieces.join("")}</div>`;
+}
+function applyPrintSettings(settings) {
+  lastPrintSettings=settings;
+  let style=document.querySelector("#print-style");
+  if(!style){style=document.createElement("style");style.id="print-style";document.head.append(style);}
+  const accent=/^#[0-9a-f]{6}$/i.test(settings.accent||"")?settings.accent:"#2563eb";
+  const orientation=settings.orientation==="landscape"?"landscape":"portrait";
+  const fontSize=Number(settings.fontSize)||12;
+  const margin=Number(settings.margin)||12;
+  const rules=[`@page { size: A4 ${orientation}; margin: ${margin}mm; }`];
+  if(settings.columnCount){
+    const visible=new Set((settings.columns||[]).map(Number));
+    for(let index=0;index<settings.columnCount;index+=1)if(!visible.has(index))rules.push(`@media print { #app table th:nth-child(${index+1}), #app table td:nth-child(${index+1}) { display: none !important; } }`);
+  }
+  rules.push(`@media print { body { font-size: ${fontSize}px; } :root { --accent: ${accent}; --accent-soft: color-mix(in srgb, ${accent} 14%, white); } #print-meta { border-color: ${accent}; } }`);
+  style.textContent=rules.join("\n");
+  updatePrintMeta(settings);
+}
+function openPrintDialog() {
+  const table=document.querySelector("#app table");
+  const headers=table?[...table.querySelectorAll("thead th")].map(header=>header.textContent.trim()):[];
+  const current=lastPrintSettings||{};
+  const checkedColumns=new Set(current.columns||headers.map((_,index)=>index).filter(index=>headers[index].toUpperCase()!=="AÇÕES"));
+  const title=current.title||document.querySelector("#app h1")?.textContent?.trim()||document.title||"Documento";
+  const checkbox=(name,label,checked=true)=>`<label><input type="checkbox" name="${name}" ${checked?"checked":""}> ${esc(label)}</label>`;
+  const columns=headers.length?`<fieldset><legend>Colunas da tabela</legend><div class="print-checks">${headers.map((header,index)=>`<label><input type="checkbox" name="columns" value="${index}" ${checkedColumns.has(index)?"checked":""}> ${esc(header)}</label>`).join("")}</div></fieldset>`:'<p class="notice">Esta página não tem tabela para escolher colunas.</p>';
+  const dialog=document.createElement("dialog");
+  dialog.className="print-dialog";
+  dialog.innerHTML=`<h2>Preparar impressão</h2><p>Personalize o documento antes de enviar para a impressão.</p><form id="print-config">
+    <label>Título do documento<input name="title" value="${esc(title)}"></label>
+    <div class="print-config-grid">
+      <label>Formato<select name="orientation"><option value="portrait" ${current.orientation!=="landscape"?"selected":""}>A4 retrato</option><option value="landscape" ${current.orientation==="landscape"?"selected":""}>A4 paisagem</option></select></label>
+      <label>Tamanho do texto<select name="fontSize"><option value="10" ${current.fontSize==="10"?"selected":""}>Compacto</option><option value="12" ${!current.fontSize||current.fontSize==="12"?"selected":""}>Normal</option><option value="14" ${current.fontSize==="14"?"selected":""}>Ampliado</option></select></label>
+      <label>Cor de destaque<input type="color" name="accent" value="${esc(current.accent||"#2563eb")}"></label>
+      <label>Margens<select name="margin"><option value="8" ${current.margin==="8"?"selected":""}>Estreitas</option><option value="12" ${!current.margin||current.margin==="12"?"selected":""}>Normais</option><option value="20" ${current.margin==="20"?"selected":""}>Amplas</option></select></label>
+    </div>
+    <fieldset><legend>Cabeçalho e rodapé</legend><div class="print-checks">${checkbox("includeDate","Data e hora",current.includeDate!==false)}${checkbox("includeUser","Usuário logado",current.includeUser!==false)}${checkbox("includeUnit","Unidade",current.includeUnit!==false)}${checkbox("includeFilters","Filtros aplicados",current.includeFilters!==false)}</div></fieldset>
+    ${columns}
+    <div class="actions"><button type="submit">Imprimir agora</button><button type="button" data-cancel>Cancelar</button></div>
+  </form>`;
+  document.body.append(dialog);
+  dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  dialog.querySelector("form").onsubmit=event=>{
+    event.preventDefault();
+    const form=event.target;
+    const data=Object.fromEntries(new FormData(form));
+    applyPrintSettings({title:data.title,orientation:data.orientation,fontSize:data.fontSize,accent:data.accent,margin:data.margin,
+      includeDate:form.elements.includeDate.checked,includeUser:form.elements.includeUser.checked,
+      includeUnit:form.elements.includeUnit.checked,includeFilters:form.elements.includeFilters.checked,
+      columnCount:headers.length,columns:[...form.querySelectorAll('[name="columns"]:checked')].map(input=>Number(input.value))});
+    dialog.close();
+    window.print();
+  };
+  dialog.showModal();
+}
+window.addEventListener("beforeprint",()=>updatePrintMeta());
 const personPhotoUrl = (unit, id, version = "") => `${apiBase}/api/v1/units/${unit}/people/${id}/photo${version ? `?v=${encodeURIComponent(version)}` : ""}`;
 const myPhotoUrl = (version = "") => `${apiBase}/api/v1/auth/me/photo${version ? `?v=${encodeURIComponent(version)}` : ""}`;
 const initials = name => authInitials(name).slice(0, 2) || "AS";
@@ -420,14 +500,16 @@ document.addEventListener("change",event=>{
 document.addEventListener("click",event=>{
   const button=event.target.closest("[data-toggle-subject-form],[data-toggle-person-form]");
   if(!button)return;
-  const form=$("#"+(button.hasAttribute("data-toggle-subject-form")?"subject-form":"person-form"));
+  if(button.hasAttribute("data-toggle-person-form")){
+    const dialog=$("#person-dialog");
+    if(!dialog)return;
+    dialog.showModal();button.setAttribute("aria-expanded","true");dialog.querySelector("input,select")?.focus({preventScroll:true});return;
+  }
+  const form=$("#subject-form");
   if(!form)return;
   form.hidden=!form.hidden;
   button.setAttribute("aria-expanded",String(!form.hidden));
-  if(!form.hidden){
-    form.scrollIntoView({block:"nearest",behavior:"smooth"});
-    form.querySelector("input,select")?.focus({preventScroll:true});
-  }
+  if(!form.hidden){form.scrollIntoView({block:"nearest",behavior:"smooth"});form.querySelector("input,select")?.focus({preventScroll:true});}
 });
 
 function closeEnrollmentCard() {
@@ -510,11 +592,13 @@ function openRoleDialog(button) {
   const id=Number(button.dataset.changeRole);
   const name=button.dataset.name||"Participante";
   const current=button.dataset.category||"Aluno";
+  const descriptions={"Aluno":"Participa das turmas, matrículas, documentos e acompanhamento.","Responsável":"Responde pelo participante e pode ser vinculado à ficha.","Professor":"Atua nas turmas e aparece como educador nas matérias.","Voluntário":"Apoia atividades e projetos da unidade.","Funcionário":"Integra a equipe de trabalho da unidade.","Fornecedor":"Presta serviços ou fornece materiais.","Outro":"Vínculo não classificado nas opções anteriores."};
   const dialog=document.createElement("dialog");
-  dialog.innerHTML=`<form data-no-return="true"><h2>Alterar papel</h2><p>${esc(name)} · papel atual: <strong>${esc(current)}</strong></p><label>Novo papel principal<select name="role" required>${personRoleOptions.map(role=>`<option value="${role}" ${role===current?"selected":""}>${role==="Aluno"?"Participante (aluno)":role}</option>`).join("")}</select></label><p class="notice">A ficha, as matrículas e os documentos existentes são preservados. Ao deixar de ser aluno, o cadastro sai da lista de participantes e passa a aparecer em Pessoas e responsáveis.</p><div class="actions"><button>Salvar papel</button><button type="button" class="button-secondary" data-cancel>Cancelar</button></div></form>`;
+  dialog.className="role-dialog";
+  dialog.innerHTML=`<div class="enrollment-action-head"><div><strong>Alterar papel</strong><small>${esc(name)} · papel atual: ${esc(current==="Aluno"?"Participante (aluno)":current)}</small></div><button type="button" class="icon-action" data-cancel aria-label="Fechar" title="Fechar">${icons.close}</button></div><form data-no-return="true"><fieldset class="role-picker"><legend>Novo papel principal *</legend><div class="role-grid">${personRoleOptions.map(role=>`<label class="role-card"><input type="radio" name="role" value="${role}" ${role===current?"checked":""} required><span><strong>${esc(role==="Aluno"?"Participante (aluno)":role)}</strong><small>${esc(descriptions[role]||"")}</small></span></label>`).join("")}</div></fieldset><p class="notice">A ficha, as matrículas e os documentos existentes são preservados. Ao deixar de ser aluno, o cadastro sai da lista de participantes e passa a aparecer em Pessoas e responsáveis.</p><div class="actions"><button>Salvar papel</button><button type="button" class="button-secondary" data-cancel>Cancelar</button></div></form>`;
   document.body.append(dialog);
   dialog.onclose=()=>dialog.remove();
-  dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
+  dialog.querySelectorAll("[data-cancel]").forEach(cancel=>cancel.onclick=()=>dialog.close());
   dialog.querySelector("form").onsubmit=async event=>{
     event.preventDefault();
     try {
@@ -527,7 +611,7 @@ function openRoleDialog(button) {
     } catch(error) { reportError(error); }
   };
   dialog.showModal();
-  dialog.querySelector("select")?.focus({preventScroll:true});
+  dialog.querySelector('input[name="role"]:checked')?.focus({preventScroll:true});
 }
 
 function openEnrollmentCard(button, focusOperations=false) {
@@ -568,22 +652,22 @@ function setupAdvancedSearch(route) {
   const active=Boolean(auth)&&!["rematricula","verificar","solicitar-acesso"].includes(route);
   title.hidden=active;
   widget.hidden=!active;
-  const specificSelector=route==="matriculas"?"#enrollment-history-filter":route==="disciplinas"?"#subject-filter":route==="alunos"?"#student-filter":null;
+  const specificSelector=route==="matriculas"?"#enrollment-history-filter":route==="disciplinas"?"#subject-filter":route==="alunos"?"#student-filter":route==="pessoas"?"#people-filter":null;
   const specificForm=specificSelector?($("#app "+specificSelector)||$(specificSelector)):null;
   const previousSubmits=[...(actions?.querySelectorAll("[data-filter-submit]")||[])];
   previousSubmits.forEach(button=>button.remove());
   slot.replaceChildren();
   if(!active)return;
   const panelTitle=panel.querySelector(".advanced-search-head strong");
-  if(panelTitle)panelTitle.textContent=route==="disciplinas"?"Filtros de matérias":route==="matriculas"?"Filtros de matrículas":route==="alunos"?"Filtros de participantes":"Filtros avançados";
+  if(panelTitle)panelTitle.textContent=route==="disciplinas"?"Filtros de matérias":route==="matriculas"?"Filtros de matrículas":route==="alunos"?"Filtros de participantes":route==="pessoas"?"Filtros de pessoas e responsáveis":"Filtros avançados";
   const routeLabel=routeTitles[route]||"nesta página";
-  input.placeholder=route==="matriculas"?"Buscar aluno, turma ou origem...":route==="disciplinas"?"Buscar matéria, turma ou educador...":route==="alunos"?"Buscar participante, responsável ou contato...":`Buscar em ${routeLabel}...`;
+  input.placeholder=route==="matriculas"?"Buscar aluno, turma ou origem...":route==="disciplinas"?"Buscar matéria, turma ou educador...":route==="alunos"?"Buscar participante, responsável ou contato...":route==="pessoas"?"Buscar pessoa, e-mail, contato ou categoria...":`Buscar em ${routeLabel}...`;
   input.setAttribute("aria-label",`Buscar em ${routeLabel}`);
   const setPanel=open=>{panel.hidden=!open;toggle.setAttribute("aria-expanded",String(open));if(open)panel.querySelector("select,input")?.focus({preventScroll:true});};
   setPanel(false);
   const table=document.querySelector("#app .table-wrap table");
   let genericFilter=null;
-  const queryFilterCount=()=>[...params().keys()].filter(key=>!["new","edit"].includes(key)).length;
+  const queryFilterCount=()=>[...params().keys()].filter(key=>!["new","edit","person"].includes(key)).length;
   const updateFilterCount=()=>{
     const filters=queryFilterCount()+(genericFilter?1:0);
     if(count){count.textContent=String(filters);count.hidden=!filters;}
@@ -898,13 +982,19 @@ async function unitsPage() {
 }
 
 async function peoplePage() {
-  const people=await request(`/api/v1/units/${currentUnit}/people?category=${encodeURIComponent(params().get("category")||"")}`);
+  const people=await request(`/api/v1/units/${currentUnit}/people`);
   const selected=people.find(item=>item.id===Number(params().get("person")));
-  const rows=people.map(person=>`<tr><td>${esc(person.category)}</td><td>${esc(personLabel(person))}</td><td>${esc(person.email||"—")}</td><td>${esc(person.phone||"—")}</td><td><a href="#${person.category==="Aluno"?`alunos?student=${person.id}`:`pessoas?person=${person.id}&edit=1`}">Abrir ficha</a> <button type="button" data-person-roles="${person.id}">Papéis</button></td></tr>`).join("");
-  const actions=`<div class="actions page-heading-actions people-heading-actions"><button type="button" class="icon-action" data-toggle-person-form aria-label="Cadastrar ou complementar pessoa" title="Cadastrar ou complementar" aria-expanded="${selected?"true":"false"}" aria-controls="person-form">${icons.plus}</button><button type="button" class="icon-action" data-print-people aria-label="Imprimir lista de pessoas e responsáveis" title="Imprimir">${icons.print}</button></div>`;
-  return pageTitle("Pessoas e responsáveis", actions)+`<p>Para incluir um participante, use <a href="#alunos?new=1">Novo participante</a>. Use o ícone + para cadastrar ou complementar os demais vínculos.</p><label>Filtrar por categoria<select id="people-category-filter"><option value="">Todas</option>${personRoleOptions.map(item=>`<option ${params().get("category")===item?"selected":""}>${item}</option>`).join("")}</select></label>
-    ${table(["Categoria","Pessoa / nascimento","E-mail","Contato","Ações"],rows)}
-    <form class="panel" id="person-form" data-person="${selected?.id||""}" ${selected?"":"hidden"}><label>Categoria *<select name="category" required>${personRoleOptions.filter(item=>item!=="Aluno").map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,value(selected?.name))}${input("email","E-mail","email",false,value(selected?.email))}${input("phone","Contato","tel",false,value(selected?.phone))}${input("birth","Nascimento","date",false,value(selected?.birth))}<span id="education-field">${input("education","Formação do educador","text",false,value(selected?.education))}</span>${photoField("photo","Foto da pessoa",selected,currentUnit)}<button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button></form>`;
+  const category=params().get("category")||"",contact=params().get("contact")||"",birth=params().get("birth")||"",email=params().get("email")||"",photo=params().get("photo")||"";
+  const matchMissing=(filter,value)=>!filter||(filter==="com"?Boolean(value):!Boolean(value));
+  const visible=people.filter(person=>{
+    const hasContact=Boolean(person.phone||person.email);
+    return (!category||person.category===category)&&matchMissing(contact,hasContact)&&matchMissing(birth,person.birth)&&matchMissing(email,person.email)&&matchMissing(photo,person.hasPhoto);
+  });
+  const rows=visible.map(person=>`<tr><td>${esc(person.category)}</td><td>${esc(person.name)}</td><td>${esc(person.phone||"—")}</td><td class="row-actions"><a class="icon-action" href="#${person.category==="Aluno"?`alunos?student=${person.id}`:`pessoas?person=${person.id}&edit=1`}" aria-label="Abrir ficha de ${esc(person.name)}" title="Abrir ficha">${icons.profile}</a><button type="button" class="icon-action" data-change-role="${person.id}" data-name="${esc(person.name)}" data-category="${esc(person.category||"Outro")}" aria-label="Alterar papel de ${esc(person.name)}" title="Alterar papel">${icons.roles}</button></td></tr>`).join("");
+  const actions=`<div class="actions page-heading-actions people-heading-actions"><button type="button" class="icon-action" data-toggle-person-form aria-label="Cadastrar ou complementar pessoa" title="Cadastrar ou complementar" aria-expanded="false" aria-controls="person-form">${icons.plus}</button><button type="button" class="icon-action" data-print-people aria-label="Imprimir lista de pessoas e responsáveis" title="Imprimir">${icons.print}</button></div>`;
+  const filterForm=`<form class="panel filter-panel" id="people-filter"><label>Categoria<select name="category"><option value="">Todas</option>${personRoleOptions.map(item=>`<option ${category===item?"selected":""}>${item}</option>`).join("")}</select></label><label>Contato<select name="contact"><option value="">Todos</option><option value="com" ${contact==="com"?"selected":""}>Com contato</option><option value="sem" ${contact==="sem"?"selected":""}>Sem contato</option></select></label><label>Nascimento<select name="birth"><option value="">Todos</option><option value="com" ${birth==="com"?"selected":""}>Informado</option><option value="sem" ${birth==="sem"?"selected":""}>Pendente</option></select></label><label>E-mail<select name="email"><option value="">Todos</option><option value="com" ${email==="com"?"selected":""}>Com e-mail</option><option value="sem" ${email==="sem"?"selected":""}>Sem e-mail</option></select></label><label>Foto<select name="photo"><option value="">Todas</option><option value="com" ${photo==="com"?"selected":""}>Com foto</option><option value="sem" ${photo==="sem"?"selected":""}>Sem foto</option></select></label><button>Aplicar filtros</button></form>`;
+  const dialog=`<dialog id="person-dialog" class="person-dialog"><div class="enrollment-action-head"><div><strong>${selected?"Editar pessoa":"Cadastrar pessoa"}</strong><small>${selected?"Atualize os dados do vínculo.":"Cadastre um responsável, educador ou outro vínculo."}</small></div><button type="button" class="icon-action" data-close-person aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="stacked-form application-quick-form" id="person-form" data-person="${selected?.id||""}"><div class="form-grid"><label>Categoria *<select name="category" required>${personRoleOptions.filter(item=>item!=="Aluno").map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,value(selected?.name))}${input("phone","Contato","tel",true,value(selected?.phone))}${input("birth","Nascimento","date",true,value(selected?.birth))}${input("email","E-mail","email",false,value(selected?.email))}<span id="education-field">${input("education","Formação do educador","text",false,value(selected?.education))}</span></div>${fileField("photo","Foto da pessoa",{required:false,accept:"image/*",help:selected?.hasPhoto?"Envie um arquivo apenas para substituir a foto atual.":"Opcional. Formatos de imagem."})}<div class="actions"><button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button><button type="button" class="button-secondary" data-close-person>Cancelar</button></div></form></dialog>`;
+  return pageTitle("Pessoas e responsáveis", actions)+filterForm+table(["Categoria","Pessoa","Contato","Ações"],rows)+dialog;
 }
 
 function guardianFields(prefix, label, guardian = {}) {
@@ -946,8 +1036,8 @@ function studentFields(detail = null) {
     ${input("rgIssuedOn","Emissão do RG","date",false,value(student.rgIssuedOn))}
     ${input("nationality","Nacionalidade","text",false,value(student.nationality||""))}
     ${input("birthPlace","Naturalidade","text",false,value(student.birthPlace))}
-    ${input("gender","Gênero","text",false,value(student.gender))}
-    ${input("raceColor","Raça/cor","text",false,value(student.raceColor))}
+    <label>Gênero<select name="gender"><option value="">Selecione</option><option ${student.gender==="Masculino"?"selected":""}>Masculino</option><option ${student.gender==="Feminino"?"selected":""}>Feminino</option></select></label>
+    <input type="hidden" name="raceColor" value="${esc(student.raceColor||"")}">
     ${input("phone","Telefone do aluno","tel",false,value(student.phone))}
     ${input("email","E-mail do aluno","email",false,value(student.email))}
     ${input("currentSchool","Escola onde estuda","text",false,value(student.currentSchool))}
@@ -1049,6 +1139,110 @@ async function studentsPage() {
   return pageTitle(studentId?"Editar participante":"Novo participante")+`<p>Campos com * são obrigatórios. As demais informações podem ser complementadas depois.</p><form class="stacked-form" id="student-form" data-student="${studentId||""}">${studentFields(detail)}<div class="actions"><button>Salvar participante</button><a href="#alunos${studentId?`?student=${studentId}`:""}">Voltar</a></div></form>`;
 }
 
+
+const onlyDigits = value => String(value ?? "").replace(/\D/g, "");
+const searchKey = value => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const formatCpf = value => { const digits=onlyDigits(value); return digits.length===11?`${digits.slice(0,3)}.${digits.slice(3,6)}.${digits.slice(6,9)}-${digits.slice(9)}`:String(value??""); };
+const applicationField = (label,value) => `<div><dt>${esc(label)}</dt><dd>${esc(String(value??"").trim()||"—")}</dd></div>`;
+const applicationBlock = (title,rows) => `<section class="application-detail-block"><h4>${esc(title)}</h4><dl>${rows.map(([label,value])=>applicationField(label,value)).join("")}</dl></section>`;
+const applicationGuardianBlock = (title,guardian) => applicationBlock(title,guardian?[["Nome",guardian.name],["Vínculo",guardian.relationship],["CPF",guardian.cpf],["Telefone",guardian.phone],["E-mail",guardian.email],["Ocupação",guardian.occupation],["Local de trabalho",guardian.workplace]]:[["Nome",""]]);
+
+function renderApplicationStudentPreview(detail) {
+  const student=detail.student||{};
+  const guardians=detail.guardians||[];
+  const mother=guardians.find(item=>item.relationship==="Mãe");
+  const father=guardians.find(item=>item.relationship==="Pai");
+  const others=guardians.filter(item=>!["Mãe","Pai"].includes(item.relationship));
+  const pending=[];
+  const check=(label,value)=>{if(!String(value??"").trim())pending.push(label);};
+  check("CPF",student.cpf);check("RG",student.rgNumber);check("Órgão emissor",student.rgIssuer);check("UF do RG",student.rgState);
+  check("Emissão do RG",student.rgIssuedOn);check("Data de nascimento",student.birth);check("Nacionalidade",student.nationality);
+  check("Naturalidade",student.birthPlace);check("Gênero",student.gender);check("E-mail",student.email);check("Telefone",student.phone);
+  check("Escola atual",student.currentSchool);check("Escola anterior",student.previousSchool);
+  if(!student.hasPhoto)pending.push("Foto");
+  if(!student.postalCode&&!student.street&&!student.city)pending.push("Endereço");
+  check("Contato de emergência",student.emergencyContactName);check("Telefone de emergência",student.emergencyContactPhone);
+  if(!mother)pending.push("Mãe");if(!father)pending.push("Pai");if(!others.length)pending.push("Outro responsável");
+  const warning=pending.length
+    ? `<p class="notice application-pending" role="status"><strong>Informações pendentes:</strong> ${pending.map(esc).join(", ")}. Complete os dados na ficha do aluno.</p>`
+    : `<p class="notice application-ok" role="status">Cadastro localizado com os dados consultados preenchidos.</p>`;
+  return `<div class="application-match-head">${avatar(student,currentUnit,"avatar-large")}<div><strong>Cadastro localizado</strong><span>${esc(student.name)}${student.cpf?` · CPF ${esc(formatCpf(student.cpf))}`:""}</span><small>Dados vindos do cadastro existente. Os detalhes complementares são editados na ficha do aluno.</small></div></div>
+    ${warning}
+    <div class="application-detail-grid">
+      ${applicationBlock("Aluno",[["Nome",student.name],["CPF",formatCpf(student.cpf)],["RG",student.rgNumber],["Órgão emissor",student.rgIssuer],["UF do RG",student.rgState],["Emissão do RG",student.rgIssuedOn?formatDate(student.rgIssuedOn):""],["Nascimento",student.birth?formatDate(student.birth):""],["Nacionalidade",student.nationality],["Naturalidade",student.birthPlace],["Gênero",student.gender],["E-mail",student.email],["Telefone",student.phone],["Escola atual",student.currentSchool],["Escola anterior",student.previousSchool]])}
+      ${applicationBlock("Endereço",[["CEP",student.postalCode],["Rua",student.street],["Número",student.houseNumber],["Complemento",student.complement],["Bairro",student.district],["Cidade",student.city],["UF",student.state]])}
+      ${applicationBlock("Saúde e emergência",[["Contato de emergência",student.emergencyContactName],["Telefone de emergência",student.emergencyContactPhone],["Tipo sanguíneo",student.bloodType],["Alergias",student.allergies],["Medicamentos",student.medications],["Deficiências",student.disabilities],["Necessidades específicas",student.specialNeeds]])}
+      ${applicationGuardianBlock("Mãe",mother)}
+      ${applicationGuardianBlock("Pai",father)}
+      ${others.length?others.map(item=>applicationGuardianBlock(`Outro responsável · ${item.relationship}`,item)).join(""):applicationGuardianBlock("Outro responsável",null)}
+    </div>`;
+}
+
+function clearApplicationStudent(form) {
+  applicationLookupToken+=1;
+  applicationSelectedStudent=null;
+  if(form.elements.studentId)form.elements.studentId.value="";
+  const match=form.querySelector("#application-match");
+  if(match){match.hidden=true;match.innerHTML="";}
+}
+
+function renderApplicationStudentOptions(results) {
+  const nameOptions=document.querySelector("#application-student-name-options");
+  const cpfOptions=document.querySelector("#application-student-cpf-options");
+  if(nameOptions)nameOptions.innerHTML=results.map(item=>`<option value="${esc(item.name)}">${esc(item.cpf?formatCpf(item.cpf):item.birth||"")}</option>`).join("");
+  if(cpfOptions)cpfOptions.innerHTML=results.filter(item=>item.cpf).map(item=>`<option value="${esc(formatCpf(item.cpf))}">${esc(item.name)}</option>`).join("");
+  const status=document.querySelector("#application-search-status");
+  if(status)status.textContent=results.length?`${results.length} cadastro(s) encontrado(s). Escolha uma opção ou pressione Enter/Tab.`:"";
+}
+
+async function searchApplicationStudents(term) {
+  if(!String(term??"").trim())return [];
+  try{return await request(`/api/v1/units/${currentUnit}/students?query=${encodeURIComponent(term)}`);}catch{return [];}
+}
+
+async function loadApplicationStudent(form,id,token,term,field) {
+  try{
+    const detail=await request(`/api/v1/units/${currentUnit}/students/${id}`);
+    if(token!==undefined&&token!==applicationLookupToken)return;
+    if(!form.closest("dialog")?.open)return;
+    if(field==="cpf"&&onlyDigits(form.elements.cpf.value)!==onlyDigits(term))return;
+    if(field==="name"&&searchKey(form.elements.name.value)!==searchKey(term))return;
+    applicationSelectedStudent=detail;
+    form.elements.studentId.value=detail.student.id;
+    form.elements.name.value=detail.student.name;
+    form.elements.cpf.value=detail.student.cpf?formatCpf(detail.student.cpf):"";
+    const match=form.querySelector("#application-match");
+    if(match){match.innerHTML=renderApplicationStudentPreview(detail);match.hidden=false;}
+    const status=form.querySelector("#application-search-status");
+    if(status)status.textContent="";
+    toast("Cadastro localizado. Confira as pendências antes de enviar.");
+  }catch(error){reportError(error);}
+}
+
+async function lookupApplicationStudent(form,field) {
+  if(!form.closest("dialog")?.open)return;
+  const term=field==="cpf"?onlyDigits(form.elements.cpf.value):form.elements.name.value.trim();
+  if(!term)return;
+  const token=++applicationLookupToken;
+  const results=await searchApplicationStudents(term);
+  if(token!==applicationLookupToken||!form.closest("dialog")?.open)return;
+  applicationStudentResults=results;
+  renderApplicationStudentOptions(results);
+  const exact=results.find(item=>field==="cpf"?onlyDigits(item.cpf)===onlyDigits(term):searchKey(item.name)===searchKey(term));
+  const found=exact||(results.length===1?results[0]:null);
+  if(found)await loadApplicationStudent(form,found.id,token,term,field);
+}
+
+function updateApplicationClasses(form) {
+  const year=Number(form.elements.year.value);
+  const list=(window.applicationClasses||[]).filter(item=>item.year===year);
+  form.elements.desiredClass.innerHTML=options(list,null,"Selecione");
+  const notice=form.querySelector("#application-class-notice");
+  if(notice){notice.hidden=list.length>0;notice.textContent=list.length?"":`Nenhuma turma cadastrada para ${form.elements.year.selectedOptions[0]?.textContent||"este ano"}. Escolha outro ano ou cadastre uma turma antes de continuar.`;}
+  const submit=form.querySelector("button");
+  if(submit)submit.disabled=!list.length;
+}
+
 async function applicationsPage() {
   const [applications,years,classes]=await Promise.all([request(`/api/v1/units/${currentUnit}/enrollment-applications`),request(`/api/v1/units/${currentUnit}/academic/years`),request(`/api/v1/units/${currentUnit}/academic/classes`)]);
   window.applicationClasses=classes;
@@ -1067,9 +1261,18 @@ async function applicationsPage() {
   const rows=visible.map(item=>`<tr><td>${item.student||item.createdStudent?`<a href="#alunos?student=${item.student||item.createdStudent}">${esc(item.studentName)}</a>`:esc(item.studentName)}</td><td>${esc(item.kind)}</td><td>${esc(item.yearName)}</td><td>${esc(item.guardianName)}</td><td>${esc(item.guardianPhone)}</td><td>${esc(item.origin)}</td><td>${esc(item.status)}</td><td class="row-actions">${applicationActions(item)}</td></tr>`).join("");
   const canCreate=hasPermission("enrollment.create")&&!studentFilter;
   const actions=canCreate?`<div class="actions page-heading-actions"><button type="button" class="icon-action" data-new-application aria-label="Nova inscrição" title="Nova inscrição">${icons.plus}</button></div>`:"";
-  const dialog=canCreate?`<dialog id="application-dialog"><div class="enrollment-action-head"><div><strong>Nova inscrição</strong><small>Pré-matrícula para um novo participante</small></div><button type="button" class="icon-action" data-close-application aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="stacked-form" id="application-form">
-      <fieldset><legend>Processo solicitado</legend><div class="form-grid"><label>Ano letivo<select name="year" required>${options(years)}</select></label><label>Turma pretendida<select name="desiredClass">${options(classes)}</select></label><label>Tipo<select name="kind"><option>Nova matrícula</option><option>Rematrícula</option></select></label>${input("origin","Origem","text",true,'value="Portal de pré-matrícula"')}</div></fieldset>
-      ${studentFields()}<div class="actions"><button>Enviar inscrição</button></div></form></dialog>`:"";
+  const currentYear=new Date().getFullYear();
+  const defaultYear=years.find(item=>Number(item.name)===currentYear+1)||years.find(item=>Number(item.name)===currentYear)||years[0];
+  const defaultYearId=defaultYear?.id||"";
+  const defaultClasses=classes.filter(item=>item.year===defaultYearId);
+  const classNotice=defaultClasses.length?"":`<p class="notice" id="application-class-notice">Nenhuma turma cadastrada para ${esc(defaultYear?.name||"este ano")}. Escolha outro ano ou cadastre uma turma antes de continuar.</p>`;
+  const dialog=canCreate?`<dialog id="application-dialog"><div class="enrollment-action-head"><div><strong>Nova inscrição</strong></div><button type="button" class="icon-action" data-close-application aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="stacked-form application-quick-form" id="application-form">
+      <div class="application-process-grid"><label>Ano letivo *<select name="year" required>${options(years,defaultYearId)}</select></label><label>Turma pretendida *<select name="desiredClass" required>${options(defaultClasses,null,"Selecione")}</select></label><label>Tipo *<select name="kind" required><option>Nova matrícula</option><option>Rematrícula</option></select></label>${input("origin","Origem","text",false,'value="Portal de pré-matrícula"')}</div>
+      ${classNotice}
+      <div class="application-student-grid"><label>Nome do aluno *<input name="name" required autocomplete="off" list="application-student-name-options" placeholder="Digite o nome"><datalist id="application-student-name-options"></datalist></label><label>CPF (opcional)<input name="cpf" inputmode="numeric" autocomplete="off" list="application-student-cpf-options" placeholder="000.000.000-00"><datalist id="application-student-cpf-options"></datalist></label><input type="hidden" name="studentId"></div>
+      <p class="application-search-status" id="application-search-status" role="status"></p>
+      <section class="application-match" id="application-match" hidden></section>
+      <div class="actions"><button>Enviar inscrição</button></div></form></dialog>`:"";
   return pageTitle(studentFilter?"Pré-matrículas do aluno":"Pré-matrículas online", actions)+table(["Aluno","Tipo","Ano","Responsável","Telefone","Origem","Situação","Ações"],rows,{sortable:["Aluno","Tipo","Ano","Responsável","Situação"]})+dialog;
 }
 
@@ -1269,7 +1472,7 @@ async function resultsPage() {
   const visible=subjectFilter?results.filter(item=>Number(item.subject)===subjectFilter):results;
   const rows=visible.map(item=>`<tr><td>${esc(item.student_name)}</td><td>${esc(item.subject_name)}</td><td>${item.mean??"—"}</td><td>${item.attendance==null?"—":item.attendance+"%"}</td><td>${esc(item.status)}</td></tr>`).join("");
   const subjectOptions=subjects.map(item=>`<option value="${item.id}" ${subjectFilter===item.id?"selected":""}>${esc(item.name)}</option>`).join("");
-  return pageTitle("Resultados")+`<form class="panel filter-panel" id="results-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><label>Matéria<select name="subject"><option value="">Todas as matérias</option>${subjectOptions}</select></label><button>Consultar</button><button type="button" class="button-light" onclick="print()">Imprimir</button></form><p>Resultados parciais não indicam aprovação. A classificação final depende de todas as etapas registradas e encerradas.</p>${visible.length?table(["Participante","Matéria","Média","Frequência","Resultado"],rows):'<p class="notice">Não há resultados para esta seleção. Verifique se a turma possui matérias com notas e inscrições ativas; os lançamentos são feitos no diário de cada matéria.</p>'}`;
+  return pageTitle("Resultados")+`<form class="panel filter-panel" id="results-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><label>Matéria<select name="subject"><option value="">Todas as matérias</option>${subjectOptions}</select></label><button>Consultar</button><button type="button" class="button-light" data-print-report>Imprimir</button></form><p>Resultados parciais não indicam aprovação. A classificação final depende de todas as etapas registradas e encerradas.</p>${visible.length?table(["Participante","Matéria","Média","Frequência","Resultado"],rows):'<p class="notice">Não há resultados para esta seleção. Verifique se a turma possui matérias com notas e inscrições ativas; os lançamentos são feitos no diário de cada matéria.</p>'}`;
 }
 
 async function booksPage() {
@@ -1413,10 +1616,15 @@ async function bind(route) {
   const guardianForm=$("#guardian-link-form");
   if(guardianForm)guardianForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(guardianForm));await request(`/api/v1/units/${currentUnit}/students/${guardianForm.dataset.student}/guardians`,{method:"PUT",body:JSON.stringify({...raw,person:Number(raw.person),priority:Number(raw.priority),legalResponsible:raw.legalResponsible==="on",authorizedPickup:raw.authorizedPickup==="on",livesWithStudent:raw.livesWithStudent==="on"})});saved(guardianForm);toast("Vínculo salvo.");await render();}catch(error){reportError(error);}};
   app.querySelectorAll("[data-change-role]").forEach(button=>button.onclick=()=>openRoleDialog(button));
-  app.querySelector("[data-print-participants]")?.addEventListener("click",()=>window.print());
-  app.querySelector("[data-print-people]")?.addEventListener("click",()=>window.print());
+  app.querySelector("[data-print-participants]")?.addEventListener("click",openPrintDialog);
+  app.querySelector("[data-print-people]")?.addEventListener("click",openPrintDialog);
   const personForm=$("#person-form");
-  if(personForm)personForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(personForm));const photo=raw.photo;delete raw.photo;const person=await request(`/api/v1/units/${currentUnit}/people${personForm.dataset.person?`/${personForm.dataset.person}`:""}`,{method:personForm.dataset.person?"PUT":"POST",body:JSON.stringify({...raw,birth:raw.birth||null})});await uploadPhoto(`/api/v1/units/${currentUnit}/people/${person.id}/photo`,photo);saved(personForm);toast("Pessoa salva.");await render();}catch(error){reportError(error);}};
+  const personDialog=$("#person-dialog");
+  if(personForm){
+    app.querySelectorAll("[data-close-person]").forEach(button=>button.onclick=()=>personDialog?.close());
+    if(params().has("person")&&personDialog&&!personDialog.open)personDialog.showModal();
+    personForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(personForm));const photo=raw.photo;delete raw.photo;const person=await request(`/api/v1/units/${currentUnit}/people${personForm.dataset.person?`/${personForm.dataset.person}`:""}`,{method:personForm.dataset.person?"PUT":"POST",body:JSON.stringify({...raw,birth:raw.birth||null})});await uploadPhoto(`/api/v1/units/${currentUnit}/people/${person.id}/photo`,photo);saved(personForm);toast("Pessoa salva.");history.replaceState(null,"","#pessoas");await render();}catch(error){reportError(error);}};
+  }
   submitJson("#year-form",`/api/v1/units/${currentUnit}/academic/years`,value=>({...value,periods:Number(value.periods),minGrade:Number(value.minGrade),minAttendance:Number(value.minAttendance)}));
   submitJson("#class-form",`/api/v1/units/${currentUnit}/academic/classes`,value=>({...value,year:Number(value.year),capacity:Number(value.capacity)}));
   submitJson("#subject-form",`/api/v1/units/${currentUnit}/academic/subjects`,value=>({...value,schoolClass:Number(value.schoolClass),teacher:value.teacher?Number(value.teacher):null}));
@@ -1471,9 +1679,35 @@ async function bind(route) {
   }catch(error){reportError(error);}};
   const preEnrollmentForm=$("#pre-enrollment-form"); if(preEnrollmentForm)preEnrollmentForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(preEnrollmentForm));const application=await request(`/api/v1/units/${currentUnit}/students/${preEnrollmentForm.dataset.student}/pre-enrollment`,{method:"POST",body:JSON.stringify({year:Number(raw.year),desiredClass:raw.desiredClass?Number(raw.desiredClass):null,notes:raw.notes||""})});saved(preEnrollmentForm);toast(`Pré-matrícula registrada para ${application.yearName||"o próximo ano"}.`);await render();}catch(error){reportError(error);}};
   const applicationDialog=$("#application-dialog");
-  app.querySelector("[data-new-application]")?.addEventListener("click",()=>applicationDialog?.showModal());
-  app.querySelector("[data-close-application]")?.addEventListener("click",()=>applicationDialog?.close());
-  const applicationForm=$("#application-form"); if(applicationForm)applicationForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(applicationForm));await request(`/api/v1/units/${currentUnit}/enrollment-applications`,{method:"POST",body:JSON.stringify({year:Number(raw.year),desiredClass:raw.desiredClass?Number(raw.desiredClass):null,kind:raw.kind,origin:raw.origin,student:buildStudentPayload(raw)})});saved(applicationForm);applicationDialog?.close();toast("Inscrição recebida.");await render();}catch(error){reportError(error);}};
+  const applicationForm=$("#application-form");
+  if(applicationForm){
+    const nameInput=applicationForm.elements.name;
+    const cpfInput=applicationForm.elements.cpf;
+    const refresh=field=>{
+      if(applicationSelectedStudent)clearApplicationStudent(applicationForm);
+      clearTimeout(applicationSearchTimer);
+      const term=field==="cpf"?onlyDigits(cpfInput.value):nameInput.value.trim();
+      if(!term){applicationStudentResults=[];renderApplicationStudentOptions([]);return;}
+      applicationSearchTimer=setTimeout(async()=>{applicationStudentResults=await searchApplicationStudents(term);renderApplicationStudentOptions(applicationStudentResults);},220);
+    };
+    const lookup=field=>{clearTimeout(applicationSearchTimer);lookupApplicationStudent(applicationForm,field);};
+    nameInput.addEventListener("input",()=>refresh("name"));
+    cpfInput.addEventListener("input",()=>refresh("cpf"));
+    nameInput.addEventListener("change",()=>lookup("name"));
+    cpfInput.addEventListener("change",()=>lookup("cpf"));
+    nameInput.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();lookup("name");}else if(event.key==="Tab")lookup("name");});
+    cpfInput.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();lookup("cpf");}else if(event.key==="Tab")lookup("cpf");});
+    applicationForm.elements.year.onchange=()=>updateApplicationClasses(applicationForm);
+    app.querySelector("[data-new-application]")?.addEventListener("click",()=>{
+      applicationForm.reset();applicationLookupToken+=1;applicationSelectedStudent=null;applicationStudentResults=[];renderApplicationStudentOptions([]);
+      const match=applicationForm.querySelector("#application-match");if(match){match.hidden=true;match.innerHTML="";}
+      updateApplicationClasses(applicationForm);applicationDialog?.showModal();
+    });
+    app.querySelector("[data-close-application]")?.addEventListener("click",()=>applicationDialog?.close());
+    applicationDialog?.addEventListener("close",()=>{clearApplicationStudent(applicationForm);applicationStudentResults=[];renderApplicationStudentOptions([]);});
+    applicationForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(applicationForm));const payload={year:Number(raw.year),desiredClass:Number(raw.desiredClass),kind:raw.kind,origin:raw.origin||"",student:{name:raw.name,cpf:raw.cpf}};if(applicationSelectedStudent)payload.studentId=applicationSelectedStudent.student.id;await request(`/api/v1/units/${currentUnit}/enrollment-applications`,{method:"POST",body:JSON.stringify(payload)});saved(applicationForm);applicationDialog?.close();toast("Inscrição recebida.");await render();}catch(error){reportError(error);}};
+    updateApplicationClasses(applicationForm);
+  }
   const documentForm=$("#document-form"); if(documentForm)documentForm.onsubmit=async event=>{event.preventDefault();try{const raw=new FormData(documentForm);const student=Number(documentForm.dataset.student);if(!student || Number($("#student-document-filter select").value)!==student)throw new Error("Confirme o participante antes de anexar.");const file=raw.get("file");if(file?.size>10*1024*1024)throw new Error("O limite é 10 MB por arquivo.");const multipart=new FormData();multipart.append("data",new Blob([JSON.stringify({documentType:raw.get("documentType"),displayName:raw.get("displayName"),status:raw.get("status"),returnedOn:null,notes:raw.get("notes")||"",enrollment:null})],{type:"application/json"}));multipart.append("file",raw.get("file"));await request(`/api/v1/units/${currentUnit}/students/${student}/documents`,{method:"POST",body:multipart});saved(documentForm);toast("Documento salvo.");await render();}catch(error){reportError(error);}};
   const uniformForm=$("#uniform-form"); if(uniformForm)uniformForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformForm));await request(`/api/v1/units/${currentUnit}/students/${Number(raw.student)}/uniforms`,{method:"POST",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity),enrollment:null,notes:raw.notes||"",stockItem:raw.stockItem?Number(raw.stockItem):null})});saved(uniformForm);toast("Solicitação de uniforme registrada.");await render();}catch(error){reportError(error);}};
   const settingsForm=$("#enrollment-settings-form"); if(settingsForm)settingsForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(settingsForm));await request(`/api/v1/units/${currentUnit}/enrollment-settings/${settingsForm.dataset.year}`,{method:"PUT",body:JSON.stringify({portalEnabled:raw.portalEnabled==="on",reenrollmentEnabled:raw.reenrollmentEnabled==="on",financialStageRequired:false,documentsRequiredBeforeApproval:raw.documentsRequiredBeforeApproval==="on",instructions:raw.instructions||"",terms:raw.terms||""})});saved(settingsForm);toast("Configurações salvas.");await render();}catch(error){reportError(error);}};
@@ -1494,11 +1728,12 @@ async function bind(route) {
   routeForm("#enrollment-history-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `matriculas${query?`?${query}`:""}`;});
   routeForm("#subject-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `disciplinas${query?`?${query}`:""}`;});
   routeForm("#student-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `alunos${query?`?${query}`:""}`;});
+  routeForm("#people-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `pessoas${query?`?${query}`:""}`;});
   routeForm("#history-year-filter",form=>`historico-unidade?year=${form.get("year")}`);
   const marksForm=$("#marks-form"); if(marksForm)marksForm.onsubmit=async event=>{event.preventDefault();const form=new FormData(marksForm);const marks=[...marksForm.querySelectorAll('[name^="grade_"]')].map(input=>{const id=input.name.split("_")[1];return{enrollment:Number(id),grade:Number(form.get(`grade_${id}`)),lessons:Number(form.get(`lessons_${id}`)),absences:Number(form.get(`absences_${id}`))};});try{await request(`/api/v1/units/${currentUnit}/classes/${marksForm.dataset.class}/diary`,{method:"PUT",body:JSON.stringify({subject:Number(marksForm.dataset.subject),period:Number(marksForm.dataset.period),marks})});saved(marksForm);toast("Diário salvo.");await render();}catch(error){reportError(error);}};
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}
   document.querySelectorAll("[data-return-loan]").forEach(button=>button.onclick=async()=>{try{await request(`/api/v1/units/${currentUnit}/library/loans/${button.dataset.returnLoan}/return`,{method:"POST"});toast("Devolução registrada.");await render();}catch(error){reportError(error);}});
-  app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=()=>window.print());
+  app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=openPrintDialog);
   document.querySelectorAll("[data-application-status]").forEach(button=>button.onclick=async()=>{try{const notes=prompt("Observação da análise:","");if(notes===null)return;await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.applicationStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,reviewNotes:notes})});toast("Inscrição atualizada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-pre-enrollment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Registrar a pré-matrícula de ${button.dataset.year} para este participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.preEnrollment}/pre-enrollment`,{method:"POST",body:"{}"});toast("Pré-matrícula registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!confirm("Encerrar o ano letivo? As matrículas ativas serão marcadas como Concluídas e continuarão no histórico."))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
@@ -1885,6 +2120,7 @@ async function render() {
   clearTimeout(pendingFormTimer);
   if (pending && location.hash !== pending.hash) history.replaceState(null, "", pending.hash);
   const route=(location.hash.slice(1)||"inicio").split("?")[0];
+  if(lastPrintRoute!==route){lastPrintSettings=null;lastPrintRoute=route;}
   if(!auth && !loginChallenge) restoreLoginChallenge();
   if(!auth && loginChallenge && route!=="verificar" && route!=="solicitar-acesso"){
     history.replaceState(null,"","#verificar");activeHash="#verificar";return render();
@@ -1918,6 +2154,8 @@ async function render() {
     const html=await (renderers[route]||dashboard)();
     if(version!==renderVersion)return;
     app.innerHTML=html;
+    app.insertAdjacentHTML("afterbegin",'<div id="print-meta" class="print-only"></div>');
+    updatePrintMeta();
     await bind(route);
     bindAccess(route);
     enhancePage(route);
@@ -1995,7 +2233,6 @@ function enhancePage(route) {
       fieldset.before(section);section.append(summary,fieldset);
     });
     form.addEventListener("invalid",event=>{const section=event.target.closest("details");if(section)section.open=true;},true);
-    const note=document.createElement("p");note.textContent="Saúde: um campo vazio significa não informado; não significa ausência de condição. Dados escolares são opcionais e podem ser preenchidos quando pertinentes ao acompanhamento.";form.prepend(note);
   }
   app.oninput = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
   app.onchange = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
@@ -2049,7 +2286,6 @@ function enhancePage(route) {
     const update=()=>{const distribution=purpose.value==="Distribuição";$("#distribution-fields").hidden=!distribution;person.required=distribution&&type.value==="Pessoa";reference.required=distribution&&type.value!=="Pessoa";$("#distribution-person").hidden=type.value!=="Pessoa";$("#distribution-reference").hidden=type.value==="Pessoa";if(distribution)movement.elements.direction.value="Saída";};
     type.onchange=update;purpose.onchange=update;update();
   }
-  const categoryFilter=$("#people-category-filter");if(categoryFilter)categoryFilter.onchange=()=>{location.hash=`pessoas?category=${encodeURIComponent(categoryFilter.value)}`;};
   const categoryField=$('#person-form [name="category"]');
   if(categoryField){const update=()=>{$("#education-field").hidden=categoryField.value!=="Professor";};categoryField.onchange=update;update();}
   const diaryClass=$('#diary-filter [name="class"]');
