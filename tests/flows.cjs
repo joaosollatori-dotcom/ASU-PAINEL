@@ -74,10 +74,12 @@ test('link mágico confirma a sessão e abre o painel',async()=>{
   const write=writes.find(item=>item.path.endsWith('/auth/magic'));assert.ok(write);
   assert.equal(JSON.parse(write.body).accessToken,'test-access');assert.deepEqual(errors,[]);
 });
-test('topbar exibe o módulo atual e remove o selo de API',async()=>{
+test('topbar universal mantém busca, filtros e unidade em todas as páginas',async()=>{
   await open('matriculas');
   assert.equal(await page.locator('#module-title').isHidden(),true);
   assert.equal(await page.locator('#advanced-search').isVisible(),true);
+  assert.equal(await page.locator('.quick-action').count(),0);
+  assert.equal(await page.locator('#unit-picker').isVisible(),true);
   assert.equal(await page.locator('.page-heading .page-heading-actions a').count(),2);
   const titleBox=await page.locator('.page-heading h1').boundingBox();
   const actionsBox=await page.locator('.page-heading-actions').boundingBox();
@@ -86,11 +88,32 @@ test('topbar exibe o módulo atual e remove o selo de API',async()=>{
   assert.doesNotMatch(await page.locator('.topbar-heading').innerText(),/Unidade A/);
   assert.equal(await page.locator('.school-switch label').count(),0);
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).scrollbarWidth),'none');
+  assert.doesNotMatch(await page.locator('#app').innerText(),/O histórico é preservado/);
   await go('alunos');
-  assert.equal(await page.locator('#module-title').innerText(),'Participantes');
-  assert.equal(await page.locator('#advanced-search').isHidden(),true);
+  assert.equal(await page.locator('#module-title').isHidden(),true);
+  assert.equal(await page.locator('#advanced-search').isVisible(),true);
+  assert.match(await page.locator('#advanced-search-input').getAttribute('placeholder'),/Participantes/);
+  assert.equal(await page.locator('#app .list-search').count(),0);
+  await go('unidades');
+  await page.locator('#advanced-search-toggle').click();
+  await page.locator('#advanced-search-panel').waitFor({state:'visible'});
+  assert.equal(await page.locator('#universal-table-filter').count(),1);
+  await page.locator('#universal-table-filter [name="column"]').selectOption('1');
+  await page.locator('#universal-table-filter [name="contains"]').fill('Unidade B');
+  await page.locator('#advanced-filter-submit').click();
+  assert.equal(await page.locator('#app .table-wrap tbody tr:visible').count(),1);
+  assert.equal(await page.locator('#advanced-filter-count').innerText(),'1');
+  assert.equal(await page.locator('#unit-picker').isVisible(),true);
   assert.equal(await page.locator('.mode-badge').count(),0);
+  await page.setViewportSize({width:390,height:844});
+  await go('inicio');
+  const searchBox=await page.locator('#advanced-search').boundingBox();
+  const unitBox=await page.locator('#unit-picker').boundingBox();
+  assert.ok(unitBox.x>=searchBox.x+searchBox.width,'a unidade deve permanecer visível ao lado da busca');
+  assert.equal(await page.locator('#unit-picker').isVisible(),true);
+  await page.setViewportSize({width:1280,height:720});
 });
+
 test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),0);assert.equal(await page.locator('#student-document-filter select').inputValue(),'');});
 test('troca de unidade limpa participante e indicadores usam unidade',async()=>{
   await open('alunos?student=2');await page.locator('#unit-picker').selectOption('2');await page.waitForFunction(()=>!location.hash.includes('student='));await page.locator('#app h1').filter({hasText:'Participantes'}).waitFor();
@@ -294,6 +317,7 @@ test('gerar convite não registra envio por email ou WhatsApp',async()=>{
  assert.equal(writes.filter(write=>write.path.endsWith('/sent')).length,0);assert.equal(writes.filter(write=>write.path.endsWith('/reenrollment-invitations')).length,1);
 });
 test('matrículas remove formulários inline e abre nova inscrição em modal',async()=>{
+ await page.route('**/api/v1/units/1/students',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([...people,{id:9,unit:1,name:'Professor Fictício',category:'Professor'}])}));
  await open('matriculas');
  assert.equal(await page.locator('#enrollment-form').count(),0);
  assert.equal(await page.locator('#app').getByText('Operações de matrícula').count(),0);
@@ -305,6 +329,9 @@ test('matrículas remove formulários inline e abre nova inscrição em modal',a
  await heading.getByRole('button',{name:'Nova matrícula'}).click();
  const card=page.locator('#enrollment-create-card');await card.waitFor();
  assert.equal(await card.evaluate(element=>element.tagName),'DIALOG');
+ const studentOptions=await card.locator('[name="student"] option').allTextContents();
+ assert.equal(studentOptions.some(text=>/Professor Fictício/.test(text)),false);
+ assert.ok(studentOptions.some(text=>/Nome igual/.test(text)));
  await card.locator('[name="student"]').selectOption('1');
  await card.locator('[name="schoolClass"]').selectOption('20');
  await card.locator('[name="origin"]').fill('Matrícula presencial');

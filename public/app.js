@@ -523,7 +523,8 @@ function openEnrollmentCreateCard(studentId, classId) {
   dialog.className="enrollment-modal";
   dialog.setAttribute("aria-label","Nova matrícula");
   const available=(ctx.classes||[]).filter(item=>item.available>0);
-  dialog.innerHTML=`<div class="enrollment-action-head"><div><strong>Nova matrícula</strong><small>Vincule um participante a uma turma</small></div><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="enrollment-action-form" id="enrollment-create-form"><label>Aluno<select name="student" required>${personOptions(ctx.students||[],Number(studentId))}</select></label><label>Turma<select name="schoolClass" required>${options(available.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(classId))}</select></label><label>Origem<input name="origin" value="Matrícula presencial" required></label><div class="enrollment-modal-actions"><button type="button" class="button-secondary" data-close-enrollment>Cancelar</button><button type="submit">Registrar matrícula</button></div></form>`;
+  const eligibleStudents=(ctx.students||[]).filter(person=>person.category==="Aluno");
+  dialog.innerHTML=`<div class="enrollment-action-head"><div><strong>Nova matrícula</strong><small>Vincule um participante a uma turma</small></div><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="enrollment-action-form" id="enrollment-create-form"><label>Aluno<select name="student" required>${personOptions(eligibleStudents,Number(studentId))}</select></label><label>Turma<select name="schoolClass" required>${options(available.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(classId))}</select></label><label>Origem<input name="origin" value="Matrícula presencial" required></label><div class="enrollment-modal-actions"><button type="button" class="button-secondary" data-close-enrollment>Cancelar</button><button type="submit">Registrar matrícula</button></div></form>`;
   document.body.append(dialog);
   dialog.querySelectorAll("[data-close-enrollment]").forEach(button=>button.onclick=()=>dialog.close());
   dialog.onclick=event=>{if(event.target===dialog)dialog.close();};
@@ -538,38 +539,80 @@ function openEnrollmentCreateCard(studentId, classId) {
 function setupAdvancedSearch(route) {
   const widget=$("#advanced-search"), title=$("#module-title"), toggle=$("#advanced-search-toggle"), panel=$("#advanced-search-panel"), input=$("#advanced-search-input"), slot=$("#advanced-filter-slot"), actions=$("#advanced-filter-actions"), close=$("#advanced-search-close"), reset=$("#advanced-filter-reset"), count=$("#advanced-filter-count"), status=$("#advanced-search-status");
   if(!widget||!title||!toggle||!panel||!input||!slot)return;
-  const active=route==="matriculas"||route==="disciplinas";
+  const active=Boolean(auth)&&!["rematricula","verificar","solicitar-acesso"].includes(route);
   title.hidden=active;
   widget.hidden=!active;
+  const specificSelector=route==="matriculas"?"#enrollment-history-filter":route==="disciplinas"?"#subject-filter":null;
+  const specificForm=specificSelector?($("#app "+specificSelector)||$(specificSelector)):null;
+  const previousSubmits=[...(actions?.querySelectorAll("[data-filter-submit]")||[])];
+  previousSubmits.forEach(button=>button.remove());
+  slot.replaceChildren();
+  if(!active)return;
   const panelTitle=panel.querySelector(".advanced-search-head strong");
-  if(panelTitle)panelTitle.textContent=route==="disciplinas"?"Filtros de matérias":"Filtros avançados";
-  input.placeholder=route==="disciplinas"?"Buscar matéria, turma ou educador...":"Buscar aluno, turma ou origem...";
-  input.setAttribute("aria-label",route==="disciplinas"?"Buscar matérias":"Buscar na lista");
+  if(panelTitle)panelTitle.textContent=route==="disciplinas"?"Filtros de matérias":route==="matriculas"?"Filtros de matrículas":"Filtros avançados";
+  const routeLabel=routeTitles[route]||"nesta página";
+  input.placeholder=route==="matriculas"?"Buscar aluno, turma ou origem...":route==="disciplinas"?"Buscar matéria, turma ou educador...":`Buscar em ${routeLabel}...`;
+  input.setAttribute("aria-label",`Buscar em ${routeLabel}`);
   const setPanel=open=>{panel.hidden=!open;toggle.setAttribute("aria-expanded",String(open));if(open)panel.querySelector("select,input")?.focus({preventScroll:true});};
   setPanel(false);
-  const previousSubmit=actions?.querySelector("[data-filter-submit]");
-  if(!active){previousSubmit?.remove();slot.replaceChildren();return;}
-  const formSelector=route==="disciplinas"?"#subject-filter":"#enrollment-history-filter";
-  const form=$("#app "+formSelector) || $(formSelector);
-  if(form&&form.parentElement!==slot){slot.replaceChildren();slot.append(form);}
-  if(!form){previousSubmit?.remove();slot.replaceChildren();}
-  if(form){let submit=form.querySelector("button");if(submit&&previousSubmit&&submit!==previousSubmit)previousSubmit.remove();if(!submit)submit=previousSubmit;if(submit){submit.className="icon-action";submit.id="advanced-filter-submit";submit.dataset.filterSubmit="1";submit.innerHTML=icons.check;submit.setAttribute("aria-label","Aplicar filtros");submit.title="Aplicar filtros";if(actions){submit.setAttribute("form",form.id);actions.append(submit);}}}
-  const filterKeys=route==="disciplinas"?["class","teacher","format"]:["year","status","link"];
-  const filters=filterKeys.filter(key=>params().get(key)).length;
-  if(count){count.textContent=String(filters);count.hidden=!filters;}
-  input.value="";
+  const table=document.querySelector("#app .table-wrap table");
+  let genericFilter=null;
+  const queryFilterCount=()=>[...params().keys()].filter(key=>!["new","edit"].includes(key)).length;
+  const updateFilterCount=()=>{
+    const filters=queryFilterCount()+(genericFilter?1:0);
+    if(count){count.textContent=String(filters);count.hidden=!filters;}
+  };
   const applySearch=()=>{
     const term=input.value.toLocaleLowerCase("pt-BR").trim();let visible=0;
     for(const row of document.querySelectorAll("#app .table-wrap tbody tr")){
-      row.hidden=Boolean(term)&&!row.textContent.toLocaleLowerCase("pt-BR").includes(term);
+      const searchMatch=!term||row.textContent.toLocaleLowerCase("pt-BR").includes(term);
+      const genericMatch=!genericFilter||row.closest("table")!==genericFilter.table||String(row.cells[genericFilter.column]?.textContent||"").toLocaleLowerCase("pt-BR").includes(genericFilter.term);
+      row.hidden=!(searchMatch&&genericMatch);
       if(!row.hidden)visible++;
     }
-    if(status)status.textContent=term?(visible?`${visible} resultado(s) encontrado(s).`:"Nenhum resultado para esta busca."):"";
+    if(status)status.textContent=(term||genericFilter)?(visible?`${visible} resultado(s) encontrado(s).`:"Nenhum resultado para esta busca."):"";
   };
+  if(specificForm){
+    slot.append(specificForm);
+  }else if(table){
+    const headers=[...table.querySelectorAll("thead th")].map((header,index)=>({index,label:header.textContent.trim()})).filter(item=>item.label&&!["Ação","Ações"].includes(item.label));
+    if(headers.length){
+      const form=document.createElement("form");
+      form.className="panel filter-panel";
+      form.id="universal-table-filter";
+      form.innerHTML=`<label>Coluna<select name="column">${headers.map(item=>`<option value="${item.index}">${esc(item.label)}</option>`).join("")}</select></label><label>Contém<input name="contains" type="search" placeholder="Texto"></label><button>Aplicar</button>`;
+      form.onsubmit=event=>{
+        event.preventDefault();
+        const data=new FormData(form);
+        const column=Number(data.get("column"));
+        const term=String(data.get("contains")||"").toLocaleLowerCase("pt-BR").trim();
+        genericFilter=term?{table,column,term}:null;
+        updateFilterCount();
+        applySearch();
+      };
+      slot.append(form);
+    }
+  }
+  if(!slot.children.length)slot.innerHTML='<p class="notice">Nenhum filtro adicional nesta página.</p>';
+  [...slot.querySelectorAll("form")].forEach((form,index)=>{
+    if(!form.id)form.id=`advanced-filter-form-${index}`;
+    const submit=form.querySelector('button:not([type="button"])')||previousSubmits[index];
+    if(!submit)return;
+    submit.className="icon-action";
+    if(index===0)submit.id="advanced-filter-submit";
+    submit.dataset.filterSubmit="1";
+    submit.innerHTML=icons.check;
+    submit.setAttribute("aria-label","Aplicar filtros");
+    submit.title="Aplicar filtros";
+    submit.setAttribute("form",form.id);
+    actions?.append(submit);
+  });
+  updateFilterCount();
+  input.value="";
   input.oninput=applySearch;
   toggle.onclick=()=>setPanel(panel.hidden);
   close.onclick=()=>{setPanel(false);toggle.focus({preventScroll:true});};
-  reset.onclick=()=>{input.value="";applySearch();setPanel(false);const target=route==="disciplinas"?"disciplinas":"matriculas";if(location.hash!==`#${target}`)location.hash=target;};
+  reset.onclick=()=>{input.value="";genericFilter=null;updateFilterCount();applySearch();setPanel(false);if(location.hash!==`#${route}`)location.hash=route;};
   panel.onkeydown=event=>{if(event.key==="Escape"){event.preventDefault();close.click();}};
   if(window.__advancedSearchOutside)document.removeEventListener("click",window.__advancedSearchOutside);
   window.__advancedSearchOutside=event=>{if(!panel.hidden&&!widget.contains(event.target))setPanel(false);};
@@ -818,7 +861,7 @@ async function dashboard() {
     .map(([label,value,route])=>`<article class="metric"><span>${label}</span><strong>${value}</strong><a href="#${route}">Consultar</a></article>`).join("");
   const rows=data.units.map(unit=>`<tr><td>${esc(unit.name)}</td><td>${unit.students}</td><td>${unit.classes}</td><td>${unit.active_enrollments}</td><td>${unit.subjects_without_teacher}</td></tr>`).join("");
   const alerts=insights.length?`<section class="dashboard-block"><h2>Pontos de atenção</h2><div class="insight-grid">${insights.map(item=>`<a class="insight insight-${esc(item.severity)}" href="${esc(item.action)}"><span>${esc(item.title)}</span><strong>${item.count}</strong><small>${esc(item.description)}</small></a>`).join("")}</div></section>`:"";
-  return pageTitle("Visão geral")+`${previewMode?'<p class="notice preview-notice"><strong>Modo de visualização:</strong> os dados são demonstrativos e reiniciam ao atualizar a página.</p>':""}<p class="notice">Indicadores da unidade selecionada, em todos os períodos: participantes únicos cadastrados; turmas cadastradas; inscrições ativas (uma pessoa pode ter várias); atividades sem educador.</p><section class="overview">${cards}</section>${alerts}<section class="dashboard-block"><h2>Resumo por unidade</h2>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section>`;
+  return pageTitle("Visão geral")+`${previewMode?'<p class="notice preview-notice"><strong>Modo de visualização:</strong> os dados são demonstrativos e reiniciam ao atualizar a página.</p>':""}<section class="overview">${cards}</section>${alerts}<section class="dashboard-block"><h2>Resumo por unidade</h2>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section>`;
 }
 
 async function unitsPage() {
@@ -956,7 +999,7 @@ async function studentsPage() {
       : (preEnrollment ? `<a href="#prematriculas?student=${studentId}">Pré-matrícula ${nextYear}: ${esc(preEnrollment.status)}</a>` : "");
     return pageTitle(personLabel(student))+`<div class="student-hero">${avatar(student,currentUnit,"avatar-large")}<div><p>${esc(student.phone||"Contato não informado")} · ${esc(student.email||"E-mail não informado")}</p>${starsView(stars)}</div></div>`+`<div class="actions"><a href="#alunos?student=${studentId}&edit=1">Editar ficha</a><button type="button" class="link-button" data-change-role="${studentId}" data-name="${esc(student.name)}" data-category="${esc(student.category||"Aluno")}">Alterar papel</button><a href="#matriculas?student=${studentId}&new=1">Inscrever em atividade</a>${preEnrollmentAction}${hasPermission("enrollment.read")?`<a href="#prematriculas?student=${studentId}">Pré-matrículas (${activePreEnrollments.length})</a>`:""}<a href="#documentos-aluno?student=${studentId}">Documentos (${documents.length})</a><a href="#uniformes?student=${studentId}">Uniformes (${uniforms.length})</a><a href="#emprestimos?student=${studentId}">Empréstimos (${loans.filter(item=>item.student===studentId).length})</a></div>
       <p class="notice">Pré-matrícula: inclui o participante na lista do ano seguinte. A matrícula só é efetivada depois da escolha da turma na aba Pré-matrículas.</p>
-      <h2>Histórico de matrículas</h2><p>O histórico é preservado por ano. Para o próximo ano, é necessário fazer uma nova matrícula.</p>${table(["Ano","Turma","Situação"],studentEnrollments.map(item=>`<tr><td>${esc(item.yearName)}</td><td><a href="#turmas?class=${item.schoolClass}">${esc(item.className)}</a></td><td>${esc(item.status)}</td></tr>`).join(""))}
+      <h2>Histórico de matrículas</h2>${table(["Ano","Turma","Situação"],studentEnrollments.map(item=>`<tr><td>${esc(item.yearName)}</td><td><a href="#turmas?class=${item.schoolClass}">${esc(item.className)}</a></td><td>${esc(item.status)}</td></tr>`).join(""))}
       ${activePreEnrollments.length?`<h2>Pré-matrículas registradas</h2>${table(["Ano","Tipo","Situação"],activePreEnrollments.map(item=>`<tr><td>${esc(item.yearName)}</td><td>${esc(item.kind)}</td><td><span class="status">${esc(item.status)}</span></td></tr>`).join(""))}`:""}
       <h2>Responsáveis</h2><p>Vínculos declarados individualmente; não indicam composição ou convivência familiar.</p>${table(["Nome","Vínculo","Contato","Autorização para buscar"],detail.guardians.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.relationship)}</td><td>${esc(item.phone||item.email||"Não informado")}</td><td>${item.authorizedPickup?"Autorizado":"Sem autorização registrada"} <button type="button" data-edit-guardian="${item.id}">Revisar vínculo</button></td></tr>`).join(""))}<details><summary>Vincular ou revisar responsável</summary><p>Se necessário, cadastre a pessoa em Pessoas e responsáveis antes de vinculá-la.</p><form class="panel" id="guardian-link-form" data-student="${studentId}"><label>Pessoa *<select name="person" required>${personOptions(people.filter(item=>item.id!==studentId))}</select></label>${input("relationship","Vínculo (ex.: avó, tutor, mãe)")}${input("priority","Prioridade de contato","number",true,'min="1" value="1"')}<label><input type="checkbox" name="legalResponsible">Responsável legal</label><label><input type="checkbox" name="authorizedPickup">Autorizado a buscar (decisão explícita)</label><label><input type="checkbox" name="livesWithStudent">Mora com o participante</label><button>Salvar vínculo</button></form></details><a href="#alunos">Voltar à lista</a>`;
   }
@@ -1023,7 +1066,7 @@ async function studentDocumentsPage() {
 async function uniformsPage() {
   const [students,requests,items]=await Promise.all([request(`/api/v1/units/${currentUnit}/students`),request(`/api/v1/units/${currentUnit}/uniforms`),request(`/api/v1/units/${currentUnit}/stock/items`)]);
   const rows=requests.filter(item=>!params().get("student")||item.student===Number(params().get("student"))).map(item=>`<tr><td>${esc(item.studentName)}</td><td>${esc(item.item)}</td><td>${esc(item.size)}</td><td>${item.quantity}</td><td>${esc(item.requestedOn)}</td><td>${esc(item.deliveredOn||"—")}</td><td>${esc(item.returnedOn||"—")}</td><td><span class="status">${esc(item.status)}</span></td><td class="row-actions">${item.status!=="Entregue"&&item.status!=="Devolvido"?`<button type="button" class="link-button" data-uniform-status="${item.id}" data-status="Entregue">Entregar</button>`:""}${item.status==="Entregue"?`<button type="button" class="link-button" data-uniform-status="${item.id}" data-status="Devolvido">Devolver</button>`:""}</td></tr>`).join("");
-  return pageTitle("Uniformes")+`<p>Quando um material é selecionado, a entrega baixa o estoque e a devolução repõe o saldo. Escolha “Sem vínculo” se esse controle não se aplica à solicitação.</p>`+`<form class="panel" id="uniform-form"><label>Aluno<select name="student" required>${personOptions(students,Number(params().get("student")))}</select></label><label>Item<select name="item"><option>Camiseta</option><option>Calça</option><option>Short</option><option>Agasalho</option><option>Kit completo</option></select></label><label>Controle de estoque (opcional)<select name="stockItem">${options(items,undefined,"Sem vínculo ao estoque")}</select></label>${input("size","Tamanho")}${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}${input("notes","Observações","text",false)}<button>Registrar solicitação</button></form>${table(["Aluno","Item","Tamanho","Qtd.","Solicitado","Entregue","Devolvido","Situação","Ações"],rows)}`;
+  return pageTitle("Uniformes")+`<form class="panel" id="uniform-form"><label>Aluno<select name="student" required>${personOptions(students,Number(params().get("student")))}</select></label><label>Item<select name="item"><option>Camiseta</option><option>Calça</option><option>Short</option><option>Agasalho</option><option>Kit completo</option></select></label><label>Controle de estoque (opcional)<select name="stockItem">${options(items,undefined,"Sem vínculo ao estoque")}</select></label>${input("size","Tamanho")}${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}${input("notes","Observações","text",false)}<button>Registrar solicitação</button></form>${table(["Aluno","Item","Tamanho","Qtd.","Solicitado","Entregue","Devolvido","Situação","Ações"],rows)}`;
 }
 
 async function enrollmentSettingsPage() {
@@ -1070,7 +1113,7 @@ async function classesPage() {
     const deleteAction=canManage?`<button type="button" class="link-button danger" data-delete-class="${selected.id}" data-name="${esc(selected.name)}">Excluir turma</button>`:"";
     return pageTitle(selected.name)+`<p>${esc(selected.yearName)} · ${selected.occupied}/${selected.capacity} inscritos · ${selected.available} vagas${selected.course?` · ${esc(selected.course)}`:""}</p><div class="actions"><a href="#encontros?class=${selected.id}">Encontros e presença</a><a href="#matriculas?class=${selected.id}&new=1">Inscrever participante</a>${deleteAction}</div><h2>Matérias e educadores</h2><p>Cada matéria tem professor, notas, resultados e lista de presença próprios. A turma é o grupo de participantes, não uma matéria.</p>${subjectRows?table(["Matéria","Educador","Formato","Ações"],subjectRows):'<p class="notice">Esta turma ainda não tem matérias. Adicione a primeira abaixo.</p>'}${subjectForm}<h2>Participantes</h2>${table(["Pessoa","Situação"],enrollments.filter(item=>item.schoolClass===selected.id).map(item=>`<tr><td><a href="#alunos?student=${item.student}">${esc(item.studentName)} · cód. ${item.student}</a></td><td>${esc(item.status)}</td></tr>`).join(""))}<a href="#turmas">Voltar às turmas</a>`;
   }
-  return pageTitle("Turmas e vagas")+`<p>A turma é o grupo de participantes. Cadastre as matérias dentro da turma, cada uma com seu educador e acompanhamento. O nome da turma não pode se repetir no mesmo ano letivo.</p><form class="panel" id="class-form"><label>Ano letivo<select name="year" required>${options(years)}</select></label>${input("name","Turma")}${input("course","Curso / segmento","text",false)}${input("stage","Etapa de ensino","text",false)}${input("grade","Nível ou série","text",false)}${input("shift","Turno")}${input("capacity","Capacidade","number",true,'min="1"')}<label>Acompanhamento padrão *<select name="evaluationMode" required>${evaluationOptions("")}</select></label><button>Cadastrar turma</button></form>${table(["Turma","Ano","Curso","Nível","Turno","Ocupação","Vagas","Ações"],rows)}`;
+  return pageTitle("Turmas e vagas")+`<form class="panel" id="class-form"><label>Ano letivo<select name="year" required>${options(years)}</select></label>${input("name","Turma")}${input("course","Curso / segmento","text",false)}${input("stage","Etapa de ensino","text",false)}${input("grade","Nível ou série","text",false)}${input("shift","Turno")}${input("capacity","Capacidade","number",true,'min="1"')}<label>Acompanhamento padrão *<select name="evaluationMode" required>${evaluationOptions("")}</select></label><button>Cadastrar turma</button></form>${table(["Turma","Ano","Curso","Nível","Turno","Ocupação","Vagas","Ações"],rows)}`;
 }
 
 async function subjectsPage() {
@@ -1085,7 +1128,7 @@ async function subjectsPage() {
   const filterForm=`<form class="panel filter-panel" id="subject-filter"><label>Turma<select name="class"><option value="">Todas</option>${classes.map(item=>`<option value="${item.id}" ${classFilter===String(item.id)?"selected":""}>${esc(item.yearName)} / ${esc(item.name)}</option>`).join("")}</select></label><label>Educador<select name="teacher"><option value="">Todos</option><option value="none" ${teacherFilter==="none"?"selected":""}>Sem educador</option>${teachers.map(item=>`<option value="${item.id}" ${teacherFilter===String(item.id)?"selected":""}>${esc(item.name)}</option>`).join("")}</select></label><label>Formato<select name="format"><option value="">Todos</option>${formats.map(item=>`<option ${formatFilter===item?"selected":""}>${esc(item)}</option>`).join("")}</select></label><button>Filtrar matérias</button></form>`;
   const rows=visible.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.className)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Notas")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${item.schoolClass}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#encontros?class=${item.schoolClass}&subject=${item.id}" aria-label="Presença de ${esc(item.name)}" title="Presença">${icons.attendance}</a><a class="icon-action" href="#resultados?class=${item.schoolClass}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button>`:""}</td></tr>`).join("");
   const form=canManage?`<form class="panel" id="subject-form" hidden>${input("name","Matéria / aula")}<label>Turma<select name="schoolClass" required>${options(classes)}</select></label><label>Educador<select name="teacher">${options(teachers)}</select></label><label>Formato de acompanhamento<select name="evaluationMode">${evaluationOptions("")}</select></label><button>Cadastrar matéria</button></form>`:"";
-  return pageTitle("Matérias e educadores", canManage?`<div class="actions page-heading-actions"><button type="button" class="icon-action" data-toggle-subject-form aria-label="Cadastrar ou complementar matéria" title="Cadastrar ou complementar" aria-expanded="false" aria-controls="subject-form">${icons.plus}</button></div>`:"")+`<p>A mesma turma pode ter várias matérias, cada uma com educador, notas e chamada próprios.</p>${filterForm}${form}${table(["Matéria","Turma","Educador","Formato","Ações"],rows)}`;
+  return pageTitle("Matérias e educadores", canManage?`<div class="actions page-heading-actions"><button type="button" class="icon-action" data-toggle-subject-form aria-label="Cadastrar ou complementar matéria" title="Cadastrar ou complementar" aria-expanded="false" aria-controls="subject-form">${icons.plus}</button></div>`:"")+`${filterForm}${form}${table(["Matéria","Turma","Educador","Formato","Ações"],rows)}`;
 }
 
 async function enrollmentsPage() {
@@ -1100,10 +1143,11 @@ async function enrollmentsPage() {
   const historyYears=[...new Set(enrollments.map(item=>item.yearName))].filter(Boolean).sort();
   const active=enrollments.filter(item=>item.status==="Ativa"&&(!selectedStudent||item.student===selectedStudent));
   const allDestinationClasses=unitClasses.flatMap(group=>group.classes.map(item=>({...item,name:`${group.unit.name} — ${item.yearName} / ${item.name}`,unit:group.unit.id})));
-  window.enrollmentContext={active,classes,allDestinationClasses,units,students};
+  const studentPeople=students.filter(person=>person.category==="Aluno");
+  window.enrollmentContext={active,classes,allDestinationClasses,units,students:studentPeople};
   const showUnlinked=linkFilter==="sem";
   const activeStudentIds=new Set(enrollments.filter(item=>item.status==="Ativa").map(item=>item.student));
-  const unlinkedStudents=students.filter(student=>!activeStudentIds.has(student.id));
+  const unlinkedStudents=studentPeople.filter(student=>!activeStudentIds.has(student.id));
   const visible=showUnlinked?[]:enrollments.filter(item=>!selectedStudent||item.student===selectedStudent).filter(item=>!yearFilter||item.yearName===yearFilter).filter(item=>!statusFilter||item.status===statusFilter);
   const enrollmentAttributes=item=>`data-enrollment="${item.id}" data-student="${item.student}" data-class="${item.schoolClass}" data-year="${esc(item.yearName)}" data-class-name="${esc(item.className)}" data-name="${esc(item.studentName)}" data-origin="${esc(item.origin)}" data-status="${esc(item.status)}" data-documents="${esc(item.documentStatus)}"`;
   const enrollmentActions=item=>`<button type="button" class="icon-action" data-enrollment-actions="${item.id}" ${enrollmentAttributes(item)} ${item.status!=="Ativa"?"disabled":""} aria-label="Operações desta inscrição" title="Operações desta inscrição">${icons.actions}</button><button type="button" class="icon-action danger" data-enrollment-status="${item.id}" data-status="Cancelada" ${item.status!=="Ativa"?"disabled":""} aria-label="Cancelar matrícula" title="Cancelar matrícula">${icons.close}</button>${item.previous?`<button type="button" class="icon-action danger" data-undo-reenrollment="${item.id}" aria-label="Desfazer rematrícula" title="Desfazer rematrícula">${icons.undo}</button>`:""}`;
@@ -1114,9 +1158,9 @@ async function enrollmentsPage() {
     ? `<label>Vínculo<select name="link">${linkOptions}</select></label><button>Filtrar cadastros</button>`
     : `<label>Ano<select name="year"><option value="">Todos</option>${historyYears.map(year=>`<option ${yearFilter===year?"selected":""}>${esc(year)}</option>`).join("")}</select></label><label>Situação<select name="status"><option value="">Todas</option>${["Ativa","Cancelada","Transferida"].map(status=>`<option ${statusFilter===status?"selected":""}>${status}</option>`).join("")}</select></label><label>Vínculo<select name="link">${linkOptions}</select></label><button>Filtrar histórico</button>`;
   const unlinkedSection=showUnlinked
-    ? `<h2>Cadastros sem matrícula ativa</h2><p class="notice"><strong>${unlinkedStudents.length}</strong> cadastro(s) de aluno sem matrícula ativa vinculada. Matrículas canceladas ou transferidas não contam como vínculo ativo. Use “Matricular” para iniciar uma inscrição.</p>${table(["Participante","Nascimento","Contato","E-mail","Ações"],unlinkedRows)}`
+    ? `<h2>Cadastros sem matrícula ativa (${unlinkedStudents.length})</h2>${table(["Participante","Nascimento","Contato","E-mail","Ações"],unlinkedRows)}`
     : "";
-  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions"><button type="button" class="button-secondary" data-new-enrollment>Nova matrícula</button><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.pdf" aria-label="Baixar relatório em PDF" title="Baixar relatório em PDF">${icons.download}</a><a class="icon-action" href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`)+`<p>O histórico é preservado por ano. Para o próximo ano, faça uma nova matrícula ou marque a pré-matrícula na ficha do aluno.</p><form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
+  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions"><button type="button" class="button-secondary" data-new-enrollment>Nova matrícula</button><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.pdf" aria-label="Baixar relatório em PDF" title="Baixar relatório em PDF">${icons.download}</a><a class="icon-action" href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`)+`<form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
 }
 
 async function meetingsPage() {
@@ -1170,7 +1214,7 @@ async function resultsPage() {
   const visible=subjectFilter?results.filter(item=>Number(item.subject)===subjectFilter):results;
   const rows=visible.map(item=>`<tr><td>${esc(item.student_name)}</td><td>${esc(item.subject_name)}</td><td>${item.mean??"—"}</td><td>${item.attendance==null?"—":item.attendance+"%"}</td><td><span class="status">${esc(item.status)}</span></td></tr>`).join("");
   const subjectOptions=subjects.map(item=>`<option value="${item.id}" ${subjectFilter===item.id?"selected":""}>${esc(item.name)}</option>`).join("");
-  return pageTitle("Resultados")+`<p>Os resultados são calculados por matéria. Matérias sem modalidade de notas não aparecem nesta lista.</p><form class="panel filter-panel" id="results-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><label>Matéria<select name="subject"><option value="">Todas as matérias</option>${subjectOptions}</select></label><button>Consultar</button><button type="button" class="button-light" onclick="print()">Imprimir</button></form><p>Resultados parciais não indicam aprovação. A classificação final depende de todas as etapas registradas e encerradas.</p>${visible.length?table(["Participante","Matéria","Média","Frequência","Resultado"],rows):'<p class="notice">Não há resultados para esta seleção. Verifique se a turma possui matérias com notas e inscrições ativas; os lançamentos são feitos no diário de cada matéria.</p>'}`;
+  return pageTitle("Resultados")+`<form class="panel filter-panel" id="results-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><label>Matéria<select name="subject"><option value="">Todas as matérias</option>${subjectOptions}</select></label><button>Consultar</button><button type="button" class="button-light" onclick="print()">Imprimir</button></form><p>Resultados parciais não indicam aprovação. A classificação final depende de todas as etapas registradas e encerradas.</p>${visible.length?table(["Participante","Matéria","Média","Frequência","Resultado"],rows):'<p class="notice">Não há resultados para esta seleção. Verifique se a turma possui matérias com notas e inscrições ativas; os lançamentos são feitos no diário de cada matéria.</p>'}`;
 }
 
 async function booksPage() {
@@ -1206,7 +1250,7 @@ async function stockPage() {
   const [items,movements,people]=await Promise.all([request(`/api/v1/units/${currentUnit}/stock/items`),request(`/api/v1/units/${currentUnit}/stock/movements`),request(`/api/v1/units/${currentUnit}/people`)]);
   const cards=items.map(item=>`<article class="metric"><span>${esc(item.name)}</span><strong>${item.balance}</strong><small>${esc(item.measure)}</small></article>`).join("");
   const rows=movements.filter(move=>{const date=move.createdAt.slice(0,10);return (!params().get("from")||date>=params().get("from"))&&(!params().get("to")||date<=params().get("to"))&&(!params().get("direction")||(move.delta>0?"Entrada":"Saída")===params().get("direction"));}).map(move=>`<tr><td>${new Date(move.createdAt).toLocaleString("pt-BR")}</td><td>${esc(move.itemName)}</td><td>${move.delta>0?'Entrada':'Saída'}</td><td>${Math.abs(move.delta)} ${esc(items.find(item=>item.id===move.item)?.measure||"")}</td><td>${esc(move.note||"—")}</td><td>${esc(move.purpose||"Movimento")}</td><td>${esc(move.person?personLabel(people.find(person=>person.id===move.person)||{id:move.person,name:"Pessoa"}):move.recipientReference||"—")}</td></tr>`).join("");
-  return pageTitle("Estoque e entregas")+`<section class="overview stock-summary">${cards}</section><form class="panel" id="movement-form"><label>Material<select name="item" required>${options(items.map(item=>({...item,name:`${item.name} (${item.measure})`})))}</select></label><label>Movimento<select name="direction"><option>Entrada</option><option>Saída</option></select></label>${input("quantity","Quantidade","number",true,'min="0.001" step="0.001"')}<span id="movement-measure"></span><label>Finalidade<select name="purpose"><option>Movimento</option><option>Consumo interno</option><option>Ajuste</option><option>Distribuição</option></select></label><fieldset id="distribution-fields" hidden><legend>Destinatário da entrega</legend><label>Tipo<select name="recipientType"><option>Pessoa</option><option>Família</option><option>Grupo</option><option>Evento</option><option>Outro</option></select></label><label id="distribution-person">Pessoa<select name="person">${personOptions(people)}</select></label><label id="distribution-reference">Identificação da família, grupo ou evento<input name="recipientReference"></label></fieldset>${input("note","Finalidade ou observação","text",false)}<button>Registrar movimento</button><button type="button" id="inline-item">Cadastrar material aqui</button></form><form class="panel filter-panel" id="stock-filter">${input("from","Desde","date",false,value(params().get("from")))}${input("to","Até","date",false,value(params().get("to")))}<label>Movimento<select name="direction"><option value="">Todos</option>${["Entrada","Saída"].map(item=>`<option ${params().get("direction")===item?"selected":""}>${item}</option>`).join("")}</select></label><button>Filtrar histórico</button></form><p>Os saldos mostram todo o estoque; o filtro se aplica ao histórico abaixo.</p>${table(["Data","Material","Movimento","Quantidade","Observação","Finalidade","Destinatário"],rows)}`;
+  return pageTitle("Estoque e entregas")+`<section class="overview stock-summary">${cards}</section><form class="panel" id="movement-form"><label>Material<select name="item" required>${options(items.map(item=>({...item,name:`${item.name} (${item.measure})`})))}</select></label><label>Movimento<select name="direction"><option>Entrada</option><option>Saída</option></select></label>${input("quantity","Quantidade","number",true,'min="0.001" step="0.001"')}<span id="movement-measure"></span><label>Finalidade<select name="purpose"><option>Movimento</option><option>Consumo interno</option><option>Ajuste</option><option>Distribuição</option></select></label><fieldset id="distribution-fields" hidden><legend>Destinatário da entrega</legend><label>Tipo<select name="recipientType"><option>Pessoa</option><option>Família</option><option>Grupo</option><option>Evento</option><option>Outro</option></select></label><label id="distribution-person">Pessoa<select name="person">${personOptions(people)}</select></label><label id="distribution-reference">Identificação da família, grupo ou evento<input name="recipientReference"></label></fieldset>${input("note","Finalidade ou observação","text",false)}<button>Registrar movimento</button><button type="button" id="inline-item">Cadastrar material aqui</button></form><form class="panel filter-panel" id="stock-filter">${input("from","Desde","date",false,value(params().get("from")))}${input("to","Até","date",false,value(params().get("to")))}<label>Movimento<select name="direction"><option value="">Todos</option>${["Entrada","Saída"].map(item=>`<option ${params().get("direction")===item?"selected":""}>${item}</option>`).join("")}</select></label><button>Filtrar histórico</button></form>${table(["Data","Material","Movimento","Quantidade","Observação","Finalidade","Destinatário"],rows)}`;
 }
 
 function profilePage() {
@@ -1878,15 +1922,6 @@ function enhancePage(route) {
   }
   app.oninput = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
   app.onchange = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
-  /* Additional table filters use only already loaded records. */
-  if(route!=="matriculas"&&route!=="disciplinas") for(const wrap of app.querySelectorAll(".table-wrap")) {
-    const label=document.createElement("label");label.className="list-search";
-    const caption=document.createElement("span");caption.className="sr-only";caption.textContent="Buscar nesta lista";label.append(caption);
-    const search=document.createElement("input");search.type="search";search.placeholder="Buscar nesta lista";search.setAttribute("aria-label","Buscar nesta lista");label.append(search);wrap.before(label);
-    const status=document.createElement("p");status.className="list-result-message";status.setAttribute("role","status");wrap.after(status);
-    search.oninput=()=>{let visible=0;for(const row of wrap.querySelectorAll("tbody tr")){row.hidden=!row.textContent.toLocaleLowerCase("pt-BR").includes(search.value.toLocaleLowerCase("pt-BR"));if(!row.hidden)visible++;}status.textContent=visible?"":"Nenhum resultado para esta busca.";};
-  }
-
   if(route==="matriculas"){
     const {active,classes,allDestinationClasses}=window.enrollmentContext;
     for(const id of ["class-transfer-form","reenrollment-form","unit-transfer-form","invitation-form"]){
@@ -1976,11 +2011,6 @@ function enhancePage(route) {
     const original=form.onsubmit;if(!original)continue;
     form.onsubmit=async event=>{event.preventDefault();if(form.dataset.saving)return;form.dataset.saving="true";const buttons=[...form.querySelectorAll('button:not([type]),button[type="submit"]')];const states=buttons.map(button=>button.disabled);buttons.forEach(button=>button.disabled=true);try{await original(event);}finally{delete form.dataset.saving;buttons.forEach((button,index)=>button.disabled=states[index]);}};
   }
-  const action=$(".quick-action");
-  const actions={alunos:["alunos?new=1","Novo participante"],pessoas:["pessoas?new=1","Nova pessoa"],matriculas:["matriculas?new=1","Inscrever participante"],"historico-unidade":["matriculas?new=1","Registrar matrícula"],acervo:["acervo?new=1","Nova obra"],exemplares:["exemplares?new=1","Novo exemplar"],emprestimos:["emprestimos?new=1","Novo empréstimo"],materiais:["materiais?new=1","Novo material"],almoxarifado:["almoxarifado?new=1","Registrar movimento"]};
-  const chosen=actions[route]||["alunos?new=1","Novo participante"];
-  action.href="#"+chosen[0];
-  action.innerHTML=`<span class="quick-action-icon" aria-hidden="true">+</span><span class="quick-action-label">${esc(chosen[1])}</span>`;
 }
 
 $("#unit-picker").onchange=async event=>{
