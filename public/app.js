@@ -236,7 +236,10 @@ const icons = {
   attendance: actionIcon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 11h18"/><path d="m8 16 2 2 4-4"/>'),
   results: actionIcon('<path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/>'),
   edit: actionIcon('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13 6 5 5"/>'),
-  plus: actionIcon('<path d="M12 5v14M5 12h14"/>')
+  plus: actionIcon('<path d="M12 5v14M5 12h14"/>'),
+  profile: actionIcon('<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 12 0v2"/><path d="M17 8h5m-5 4h5m-5 4h3"/>'),
+  roles: actionIcon('<path d="M4 8h13m-3-3 3 3-3 3M20 16H7m3-3-3 3 3 3"/>'),
+  print: actionIcon('<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/>')
 };
 const authBrand = `<div class="auth-brand"><span class="brand-emblem"><img class="brand-logo" src="now-logo.png" alt=""><span class="brand-initial" aria-hidden="true">N</span></span><span class="auth-brand-copy"><strong class="auth-brand-name">Now</strong><small>Gestão de projetos sociais</small></span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}>${esc(item.name)}</option>`).join("")}`;
@@ -542,16 +545,16 @@ function setupAdvancedSearch(route) {
   const active=Boolean(auth)&&!["rematricula","verificar","solicitar-acesso"].includes(route);
   title.hidden=active;
   widget.hidden=!active;
-  const specificSelector=route==="matriculas"?"#enrollment-history-filter":route==="disciplinas"?"#subject-filter":null;
+  const specificSelector=route==="matriculas"?"#enrollment-history-filter":route==="disciplinas"?"#subject-filter":route==="alunos"?"#student-filter":null;
   const specificForm=specificSelector?($("#app "+specificSelector)||$(specificSelector)):null;
   const previousSubmits=[...(actions?.querySelectorAll("[data-filter-submit]")||[])];
   previousSubmits.forEach(button=>button.remove());
   slot.replaceChildren();
   if(!active)return;
   const panelTitle=panel.querySelector(".advanced-search-head strong");
-  if(panelTitle)panelTitle.textContent=route==="disciplinas"?"Filtros de matérias":route==="matriculas"?"Filtros de matrículas":"Filtros avançados";
+  if(panelTitle)panelTitle.textContent=route==="disciplinas"?"Filtros de matérias":route==="matriculas"?"Filtros de matrículas":route==="alunos"?"Filtros de participantes":"Filtros avançados";
   const routeLabel=routeTitles[route]||"nesta página";
-  input.placeholder=route==="matriculas"?"Buscar aluno, turma ou origem...":route==="disciplinas"?"Buscar matéria, turma ou educador...":`Buscar em ${routeLabel}...`;
+  input.placeholder=route==="matriculas"?"Buscar aluno, turma ou origem...":route==="disciplinas"?"Buscar matéria, turma ou educador...":route==="alunos"?"Buscar participante, responsável ou contato...":`Buscar em ${routeLabel}...`;
   input.setAttribute("aria-label",`Buscar em ${routeLabel}`);
   const setPanel=open=>{panel.hidden=!open;toggle.setAttribute("aria-expanded",String(open));if(open)panel.querySelector("select,input")?.focus({preventScroll:true});};
   setPanel(false);
@@ -971,8 +974,23 @@ async function studentsPage() {
   const studentId=Number(params().get("student")||0);
   const students=await request(`/api/v1/units/${currentUnit}/students`);
   const detail=studentId?await request(`/api/v1/units/${currentUnit}/students/${studentId}`):null;
-  const rows=students.map(item=>`<tr><td>${esc(personLabel(item))}</td><td>${item.age??"—"}</td><td>${esc(item.phone||"—")}</td><td>${esc(item.motherName||item.fatherName||"—")}</td><td class="row-actions"><a href="#alunos?student=${item.id}">Abrir ficha</a> <button type="button" class="link-button" data-change-role="${item.id}" data-name="${esc(item.name)}" data-category="${esc(item.category||"Aluno")}">Alterar papel</button></td></tr>`).join("");
-  if(!studentId&&!params().has("new"))return pageTitle("Participantes")+`<a class="button-secondary" href="#alunos?new=1">Novo participante</a>${table(["Participante / código / nascimento","Idade","Contato","Responsável","Ações"],rows)}`;
+  const ageFilter=params().get("age")||"";
+  const guardianFilter=params().get("guardian")||"";
+  const contactFilter=params().get("contact")||"";
+  const ageInRange=age=>{if(!ageFilter)return true;if(age==null)return false;const [min,max]=ageFilter.split("-");return Number(age)>=Number(min)&&(!max||Number(age)<=Number(max));};
+  const visibleStudents=students.filter(item=>{
+    const hasContact=Boolean(item.phone||item.email);
+    const guardianMatch=!guardianFilter||`${item.motherName||""} ${item.fatherName||""}`.toLocaleLowerCase("pt-BR").includes(guardianFilter.toLocaleLowerCase("pt-BR"));
+    const contactMatch=!contactFilter||(contactFilter==="com"?hasContact:contactFilter==="sem"?!hasContact:true);
+    return ageInRange(item.age)&&guardianMatch&&contactMatch;
+  });
+  const rows=visibleStudents.map(item=>`<tr><td>${esc(personLabel(item))}</td><td>${item.age??"—"}</td><td>${esc(item.phone||"—")}</td><td>${esc(item.motherName||item.fatherName||"—")}</td><td class="row-actions"><a class="icon-action" href="#alunos?student=${item.id}" aria-label="Abrir ficha de ${esc(item.name)}" title="Abrir ficha">${icons.profile}</a><button type="button" class="icon-action" data-change-role="${item.id}" data-name="${esc(item.name)}" data-category="${esc(item.category||"Aluno")}" aria-label="Alterar papel de ${esc(item.name)}" title="Alterar papel">${icons.roles}</button></td></tr>`).join("");
+  if(!studentId&&!params().has("new")){
+    const ageOptions=[["","Todas"],["0-5","0 a 5 anos"],["6-10","6 a 10 anos"],["11-14","11 a 14 anos"],["15-17","15 a 17 anos"],["18-","18 anos ou mais"]];
+    const filterForm=`<form class="panel filter-panel" id="student-filter"><label>Idade<select name="age">${ageOptions.map(([value,label])=>`<option value="${value}" ${ageFilter===value?"selected":""}>${label}</option>`).join("")}</select></label><label>Responsável<input name="guardian" value="${esc(guardianFilter)}" placeholder="Nome"></label><label>Contato<select name="contact"><option value="">Todos</option><option value="com" ${contactFilter==="com"?"selected":""}>Com contato</option><option value="sem" ${contactFilter==="sem"?"selected":""}>Sem contato</option></select></label><button>Filtrar participantes</button></form>`;
+    const actions=`<div class="actions page-heading-actions"><a class="icon-action" href="#alunos?new=1" aria-label="Novo participante" title="Novo participante">${icons.plus}</a><button type="button" class="icon-action" data-print-participants aria-label="Imprimir lista de participantes" title="Imprimir">${icons.print}</button></div>`;
+    return `<div class="page-heading page-heading-inline"><div><h1>Participantes</h1></div>${actions}</div>${filterForm}${table(["Participante / código / nascimento","Idade","Contato","Responsável","Ações"],rows)}`;
+  }
   if(detail&&!params().has("edit")) {
     const optional=(permission,path,fallback=[])=>hasPermission(permission)?request(path).catch(()=>fallback):Promise.resolve(fallback);
     const [enrollments,documents,uniforms,loans,people,applications]=await Promise.all([
@@ -1358,6 +1376,7 @@ async function bind(route) {
   const guardianForm=$("#guardian-link-form");
   if(guardianForm)guardianForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(guardianForm));await request(`/api/v1/units/${currentUnit}/students/${guardianForm.dataset.student}/guardians`,{method:"PUT",body:JSON.stringify({...raw,person:Number(raw.person),priority:Number(raw.priority),legalResponsible:raw.legalResponsible==="on",authorizedPickup:raw.authorizedPickup==="on",livesWithStudent:raw.livesWithStudent==="on"})});saved(guardianForm);toast("Vínculo salvo.");await render();}catch(error){reportError(error);}};
   app.querySelectorAll("[data-change-role]").forEach(button=>button.onclick=()=>openRoleDialog(button));
+  app.querySelector("[data-print-participants]")?.addEventListener("click",()=>window.print());
   const personForm=$("#person-form");
   if(personForm)personForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(personForm));const photo=raw.photo;delete raw.photo;const person=await request(`/api/v1/units/${currentUnit}/people${personForm.dataset.person?`/${personForm.dataset.person}`:""}`,{method:personForm.dataset.person?"PUT":"POST",body:JSON.stringify({...raw,birth:raw.birth||null})});await uploadPhoto(`/api/v1/units/${currentUnit}/people/${person.id}/photo`,photo);saved(personForm);toast("Pessoa salva.");await render();}catch(error){reportError(error);}};
   submitJson("#year-form",`/api/v1/units/${currentUnit}/academic/years`,value=>({...value,periods:Number(value.periods),minGrade:Number(value.minGrade),minAttendance:Number(value.minAttendance)}));
@@ -1433,6 +1452,7 @@ async function bind(route) {
   routeForm("#settings-year-filter",form=>`config-matriculas?year=${form.get("year")}`);
   routeForm("#enrollment-history-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `matriculas${query?`?${query}`:""}`;});
   routeForm("#subject-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `disciplinas${query?`?${query}`:""}`;});
+  routeForm("#student-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `alunos${query?`?${query}`:""}`;});
   routeForm("#history-year-filter",form=>`historico-unidade?year=${form.get("year")}`);
   const marksForm=$("#marks-form"); if(marksForm)marksForm.onsubmit=async event=>{event.preventDefault();const form=new FormData(marksForm);const marks=[...marksForm.querySelectorAll('[name^="grade_"]')].map(input=>{const id=input.name.split("_")[1];return{enrollment:Number(id),grade:Number(form.get(`grade_${id}`)),lessons:Number(form.get(`lessons_${id}`)),absences:Number(form.get(`absences_${id}`))};});try{await request(`/api/v1/units/${currentUnit}/classes/${marksForm.dataset.class}/diary`,{method:"PUT",body:JSON.stringify({subject:Number(marksForm.dataset.subject),period:Number(marksForm.dataset.period),marks})});saved(marksForm);toast("Diário salvo.");await render();}catch(error){reportError(error);}};
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}

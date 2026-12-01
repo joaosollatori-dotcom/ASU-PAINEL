@@ -92,7 +92,7 @@ test('topbar universal mantém busca, filtros e unidade em todas as páginas',as
   await go('alunos');
   assert.equal(await page.locator('#module-title').isHidden(),true);
   assert.equal(await page.locator('#advanced-search').isVisible(),true);
-  assert.match(await page.locator('#advanced-search-input').getAttribute('placeholder'),/Participantes/);
+  assert.match(await page.locator('#advanced-search-input').getAttribute('placeholder'),/participante/i);
   assert.equal(await page.locator('#app .list-search').count(),0);
   await go('unidades');
   await page.locator('#advanced-search-toggle').click();
@@ -114,6 +114,31 @@ test('topbar universal mantém busca, filtros e unidade em todas as páginas',as
   await page.setViewportSize({width:1280,height:720});
 });
 
+test('participantes usa tabela, ações em ícones e filtros na topbar',async()=>{
+  await open('alunos');
+  assert.equal(await page.locator('#module-title').isHidden(),true);
+  const heading=page.locator('.page-heading');
+  assert.match(await heading.innerText(),/Participantes/);
+  assert.equal(await heading.locator('a[href="#alunos?new=1"]').count(),1);
+  assert.equal(await heading.locator('[data-print-participants]').count(),1);
+  assert.equal(await page.locator('#app .table-wrap table').count(),1);
+  assert.equal(await page.locator('#app .table-wrap tbody tr').count(),2);
+  assert.equal(await page.locator('#app .row-actions a[href="#alunos?student=1"]').count(),1);
+  assert.equal(await page.locator('#app [data-change-role="1"]').count(),1);
+  assert.equal(await page.locator('#app #student-filter').count(),0);
+  await page.locator('#advanced-search-toggle').click();
+  await page.locator('#advanced-search-panel').waitFor({state:'visible'});
+  assert.equal(await page.locator('#student-filter').count(),1);
+  await page.locator('#student-filter [name="contact"]').selectOption('sem');
+  await page.locator('#advanced-filter-submit').click();
+  await page.waitForFunction(()=>location.hash.includes('contact=sem'));
+  assert.equal(await page.locator('#app .table-wrap tbody tr:visible').count(),2);
+  assert.equal(await page.locator('#advanced-filter-count').innerText(),'1');
+  await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
+  await page.locator('[data-print-participants]').click();
+  assert.equal(await page.evaluate(()=>window.__printed),1);
+  assert.deepEqual(errors,[]);
+});
 test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),0);assert.equal(await page.locator('#student-document-filter select').inputValue(),'');});
 test('troca de unidade limpa participante e indicadores usam unidade',async()=>{
   await open('alunos?student=2');await page.locator('#unit-picker').selectOption('2');await page.waitForFunction(()=>!location.hash.includes('student='));await page.locator('#app h1').filter({hasText:'Participantes'}).waitFor();
