@@ -20,43 +20,15 @@
       } catch {}
     })();
   </script>
-  <script>
-    (() => {
-      try {
-        document.documentElement.dataset.sidebar = localStorage.getItem("asu-sidebar") === "collapsed" ? "collapsed" : "expanded";
-      } catch {
-        document.documentElement.dataset.sidebar = "expanded";
-      }
-    })();
-  </script>
-  <link rel="stylesheet" href="style.css?v=now-20261130-22">
+  <link rel="stylesheet" href="style.css?v=now-20261130-24">
   <script src="preview-api.js?v=asu-hig-20261130-1" defer></script>
-  <script src="app.js?v=now-20261130-26" defer></script>
+  <script src="app.js?v=now-20261130-28" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#app">Pular para o conteúdo</a>
 
   <div class="premium-shell app-shell">
     <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
-      <div class="sidebar-head">
-        <a class="brand-lockup" href="#inicio" aria-label="Now — Gestão de projetos sociais — Início">
-          <span class="brand-emblem">
-            <img class="brand-logo" src="now-logo.png" alt="">
-            <span class="brand-initial" aria-hidden="true">N</span>
-          </span>
-          <span class="brand-product">
-            <strong>Now</strong>
-            <small>Gestão de projetos sociais</small>
-          </span>
-        </a>
-        <button type="button" class="sidebar-collapse" id="sidebar-collapse"
-                aria-label="Recolher menu" aria-controls="sidebar" aria-expanded="true" title="Recolher menu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m14 6-6 6 6 6"/>
-          </svg>
-        </button>
-      </div>
-
       <nav id="main-nav" aria-label="Menu principal"></nav>
 
       <div class="sidebar-footer" id="sidebar-footer">
@@ -93,6 +65,8 @@
         </div>
       </div>
     </aside>
+
+    <div class="nav-flyout" id="nav-flyout" role="menu" aria-label="Opções do menu" hidden></div>
 
     <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
 

@@ -43,7 +43,9 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - `wrangler.jsonc` precisa do `id` real do Hyperdrive.
 - O bundle usa `nodejs_compat` por causa do `postgres.js`.
 - Static Assets usam `not_found_handling: "none"`; o `notFound` do Worker entrega `index.html` para rotas SPA e JSON 404 para `/api/*`.
-- A suíte atual tem 18 testes de serviço e 39 testes de navegador.
+- A suíte atual tem 18 testes de serviço e 40 testes de navegador.
+- A topbar é flutuante como a sidebar. Em `matriculas` e `disciplinas`, o título da topbar é substituído pelo mecanismo de busca/filtros; em matérias, os filtros são Turma, Educador e Formato, e ações da tabela usam ícones.
+- A sidebar não recolhe nem exibe logo/produto: começa direto nas sanfonas. Ao passar o mouse ou focar um grupo, um menu flutuante (`#nav-flyout`) mostra os links filhos daquele grupo.
 - Em Matrículas, o filtro `#enrollment-history-filter` é movido para o widget `#advanced-search`; o botão de aplicar fica em `#advanced-filter-actions` e precisa ser reanexado a cada `syncShell`. Limpe `#advanced-filter-slot` no início de `render()` para o `bind` encontrar o formulário novo.
 - As ações de linha de matrícula são dois botões de ícone (operações e cancelar); a edição fica dentro de `#enrollment-action-card`, junto das operações da inscrição. O formulário inline de nova matrícula foi removido: o botão da página ou `?new=1` abre o modal `#enrollment-create-card`.
 - Relatórios de matrículas usam `GET /enrollments/report.pdf` e o gerador leve em `src/lib/pdf.ts`; não há mais exportação CSV. Os atalhos de relatório e histórico no cabeçalho são apenas ícones.

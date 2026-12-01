@@ -29,24 +29,6 @@ let restoringHash = false;
 const dirtyForms = new Set();
 const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
 const mobileMedia = window.matchMedia("(max-width: 960px)");
-const SIDEBAR_STORAGE_KEY = "asu-sidebar";
-const sidebarCollapsed = () => document.documentElement.dataset.sidebar === "collapsed";
-function applySidebarState(collapsed, { persist = false, focus = false } = {}) {
-  document.documentElement.dataset.sidebar = collapsed ? "collapsed" : "expanded";
-  const button = $("#sidebar-collapse");
-  if (button) {
-    button.setAttribute("aria-expanded", String(!collapsed));
-    button.setAttribute("aria-label", collapsed ? "Expandir menu" : "Recolher menu");
-    button.title = collapsed ? "Expandir menu" : "Recolher menu";
-  }
-  if (persist) {
-    try { localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? "collapsed" : "expanded"); } catch {}
-  }
-  if (focus) button?.focus({ preventScroll: true });
-}
-function toggleSidebar() {
-  applySidebarState(!sidebarCollapsed(), { persist: true, focus: true });
-}
 const params = () => new URLSearchParams(location.hash.split("?")[1] || "");
 const personLabel = person => `${person.name} — cód. ${person.id}${person.birth ? ` · ${formatDate(person.birth)}` : ""}`;
 const personOptions = (people, selected) => options(people.map(person => ({...person, name:personLabel(person)})), selected);
@@ -249,7 +231,12 @@ const icons = {
   reset: actionIcon('<path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M5.5 15a7 7 0 0 0 11.5 2.5M18.5 9A7 7 0 0 0 7 6.5"/>'),
   back: actionIcon('<path d="M19 12H5m6-6-6 6 6 6"/>'),
   download: actionIcon('<path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/>'),
-  history: actionIcon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>')
+  history: actionIcon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'),
+  notes: actionIcon('<path d="M9 5h6M9 3h6a2 2 0 0 1 2 2v16H7V5a2 2 0 0 1 2-2Z"/><path d="M9 11h6M9 15h4"/>'),
+  attendance: actionIcon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 11h18"/><path d="m8 16 2 2 4-4"/>'),
+  results: actionIcon('<path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/>'),
+  edit: actionIcon('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13 6 5 5"/>'),
+  plus: actionIcon('<path d="M12 5v14M5 12h14"/>')
 };
 const authBrand = `<div class="auth-brand"><span class="brand-emblem"><img class="brand-logo" src="now-logo.png" alt=""><span class="brand-initial" aria-hidden="true">N</span></span><span class="auth-brand-copy"><strong class="auth-brand-name">Now</strong><small>Gestão de projetos sociais</small></span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}>${esc(item.name)}</option>`).join("")}`;
@@ -404,6 +391,19 @@ document.addEventListener("click",event=>{
   sortTable(table,columnIndex,direction);
 });
 
+document.addEventListener("click",event=>{
+  const button=event.target.closest("[data-toggle-subject-form]");
+  if(!button)return;
+  const form=$("#subject-form");
+  if(!form)return;
+  form.hidden=!form.hidden;
+  button.setAttribute("aria-expanded",String(!form.hidden));
+  if(!form.hidden){
+    form.scrollIntoView({block:"nearest",behavior:"smooth"});
+    form.querySelector("input,select")?.focus({preventScroll:true});
+  }
+});
+
 function closeEnrollmentCard() {
   ["#enrollment-action-card","#enrollment-create-card"].forEach(selector=>$(selector)?.remove());
   if(window.enrollmentCardOutside){document.removeEventListener("click",window.enrollmentCardOutside,true);window.enrollmentCardOutside=null;}
@@ -538,18 +538,24 @@ function openEnrollmentCreateCard(studentId, classId) {
 function setupAdvancedSearch(route) {
   const widget=$("#advanced-search"), title=$("#module-title"), toggle=$("#advanced-search-toggle"), panel=$("#advanced-search-panel"), input=$("#advanced-search-input"), slot=$("#advanced-filter-slot"), actions=$("#advanced-filter-actions"), close=$("#advanced-search-close"), reset=$("#advanced-filter-reset"), count=$("#advanced-filter-count"), status=$("#advanced-search-status");
   if(!widget||!title||!toggle||!panel||!input||!slot)return;
-  const active=route==="matriculas";
+  const active=route==="matriculas"||route==="disciplinas";
   title.hidden=active;
   widget.hidden=!active;
+  const panelTitle=panel.querySelector(".advanced-search-head strong");
+  if(panelTitle)panelTitle.textContent=route==="disciplinas"?"Filtros de matérias":"Filtros avançados";
+  input.placeholder=route==="disciplinas"?"Buscar matéria, turma ou educador...":"Buscar aluno, turma ou origem...";
+  input.setAttribute("aria-label",route==="disciplinas"?"Buscar matérias":"Buscar na lista");
   const setPanel=open=>{panel.hidden=!open;toggle.setAttribute("aria-expanded",String(open));if(open)panel.querySelector("select,input")?.focus({preventScroll:true});};
   setPanel(false);
   const previousSubmit=actions?.querySelector("[data-filter-submit]");
   if(!active){previousSubmit?.remove();slot.replaceChildren();return;}
-  const form=$("#app #enrollment-history-filter") || $("#enrollment-history-filter");
+  const formSelector=route==="disciplinas"?"#subject-filter":"#enrollment-history-filter";
+  const form=$("#app "+formSelector) || $(formSelector);
   if(form&&form.parentElement!==slot){slot.replaceChildren();slot.append(form);}
   if(!form){previousSubmit?.remove();slot.replaceChildren();}
   if(form){let submit=form.querySelector("button");if(submit&&previousSubmit&&submit!==previousSubmit)previousSubmit.remove();if(!submit)submit=previousSubmit;if(submit){submit.className="icon-action";submit.id="advanced-filter-submit";submit.dataset.filterSubmit="1";submit.innerHTML=icons.check;submit.setAttribute("aria-label","Aplicar filtros");submit.title="Aplicar filtros";if(actions){submit.setAttribute("form",form.id);actions.append(submit);}}}
-  const filters=["year","status","link"].filter(key=>params().get(key)).length;
+  const filterKeys=route==="disciplinas"?["class","teacher","format"]:["year","status","link"];
+  const filters=filterKeys.filter(key=>params().get(key)).length;
   if(count){count.textContent=String(filters);count.hidden=!filters;}
   input.value="";
   const applySearch=()=>{
@@ -563,7 +569,7 @@ function setupAdvancedSearch(route) {
   input.oninput=applySearch;
   toggle.onclick=()=>setPanel(panel.hidden);
   close.onclick=()=>{setPanel(false);toggle.focus({preventScroll:true});};
-  reset.onclick=()=>{input.value="";applySearch();setPanel(false);if(location.hash!=="#matriculas")location.hash="matriculas";};
+  reset.onclick=()=>{input.value="";applySearch();setPanel(false);const target=route==="disciplinas"?"disciplinas":"matriculas";if(location.hash!==`#${target}`)location.hash=target;};
   panel.onkeydown=event=>{if(event.key==="Escape"){event.preventDefault();close.click();}};
   if(window.__advancedSearchOutside)document.removeEventListener("click",window.__advancedSearchOutside);
   window.__advancedSearchOutside=event=>{if(!panel.hidden&&!widget.contains(event.target))setPanel(false);};
@@ -648,7 +654,6 @@ function initShell() {
     pendingFormTimer = setTimeout(() => { pendingFormView = null; }, 30000);
   }, true);
   applyTheme(localStorage.getItem("asu-theme") || "system");
-  applySidebarState(sidebarCollapsed());
   setNavOpen(false);
 
   $("#theme-toggle")?.addEventListener("click", () => {
@@ -661,8 +666,10 @@ function initShell() {
   });
 
   $("#mobile-menu-button")?.addEventListener("click", () => setNavOpen(!document.body.classList.contains("nav-open")));
-  $("#sidebar-collapse")?.addEventListener("click", toggleSidebar);
   $("#sidebar-backdrop")?.addEventListener("click", () => setNavOpen(false));
+  window.addEventListener("scroll", hideNavFlyout, true);
+  window.addEventListener("resize", hideNavFlyout);
+  document.addEventListener("click", event=>{if(!event.target.closest(".nav-toggle")&&!event.target.closest("#nav-flyout"))hideNavFlyout();});
   $("#main-nav")?.addEventListener("click", event => { if (event.target.closest("a")) setNavOpen(false); });
   $("#account-button")?.addEventListener("click", event => { event.stopPropagation(); toggleAccountMenu(); });
   $("#account-logout")?.addEventListener("click", logout);
@@ -706,6 +713,42 @@ let navState = null;
 try { navState=JSON.parse(localStorage.getItem("asu-navigation")||"null"); } catch {}
 function saveNavState() { try { localStorage.setItem("asu-navigation",JSON.stringify(navState)); } catch {} }
 const navIconIndex = {"Projeto":0,"Atendimento":1,"Inscrições":2,"Atividades":3,"Biblioteca":4,"Estoque e distribuição":5,"Configuração":6,"Acessos":7};
+const navHref = key => `#${key}${["alunos","documentos-aluno","uniformes","matriculas","emprestimos"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}`;
+let navFlyoutGroups = [];
+let navFlyoutTimer = null;
+let navFlyoutGroup = null;
+function hideNavFlyout() {
+  clearTimeout(navFlyoutTimer);
+  navFlyoutTimer = null;
+  navFlyoutGroup = null;
+  const flyout=$("#nav-flyout");
+  if (flyout) flyout.hidden = true;
+}
+function scheduleNavFlyoutHide() {
+  clearTimeout(navFlyoutTimer);
+  navFlyoutTimer = setTimeout(hideNavFlyout, 140);
+}
+function showNavFlyout(button, index) {
+  if (mobileMedia.matches) return;
+  const flyout=$("#nav-flyout"), data=navFlyoutGroups[index];
+  if (!flyout || !data) return;
+  const [group, links]=data;
+  clearTimeout(navFlyoutTimer);
+  if (navFlyoutGroup !== index) {
+    flyout.innerHTML=`<div class="nav-flyout-head">${esc(group)}</div>${links.map(([key,label])=>`<a href="${navHref(key)}" role="menuitem" ${currentRouteKey()===key?'aria-current="page"':""}><span>${esc(label)}</span>${currentRouteKey()===key?'<span class="nav-current-dot" aria-hidden="true"></span>':""}</a>`).join("")}`;
+    navFlyoutGroup=index;
+  }
+  flyout.hidden=false;
+  const rect=button.getBoundingClientRect();
+  const sidebar=$("#sidebar")?.getBoundingClientRect();
+  const width=flyout.offsetWidth, height=flyout.offsetHeight;
+  let left=(sidebar?.right||rect.right)+8;
+  if (left+width>window.innerWidth-12) left=Math.max(12,rect.left-width-8);
+  let top=rect.top-6;
+  if (top+height>window.innerHeight-12) top=Math.max(12,window.innerHeight-height-12);
+  flyout.style.left=`${left}px`;
+  flyout.style.top=`${top}px`;
+}
 function renderNav(route) {
   const groups=Object.entries(navGroups)
     .map(([group,links])=>[group,links.filter(([key])=>hasPermission(routePermission[key]))])
@@ -714,6 +757,8 @@ function renderNav(route) {
   if(!navState || navState.route!==route)navState={route,expanded:activeGroup<0?0:activeGroup};
   const nav=$("#main-nav");
   const scrollTop=nav.scrollTop;
+  navFlyoutGroups=groups;
+  hideNavFlyout();
   nav.innerHTML=groups.map(([group,links],index)=>{
     const open=navState.expanded===index;
     const icon=navIcons[navIconIndex[group]] || navIcons[0];
@@ -722,21 +767,32 @@ function renderNav(route) {
         <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span>
         <span class="nav-group-name">${esc(group)}</span><svg class="nav-chevron" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button></h2>
-      <div class="nav-panel ${open?"is-open":""}" id="nav-panel-${index}" role="region" aria-labelledby="nav-toggle-${index}" ${open?"":"inert"}><div class="nav-links">${links.map(([key,label])=>`<a href="#${key}${["alunos","documentos-aluno","uniformes","matriculas","emprestimos"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}" ${route===key?'aria-current="page"':""}><span>${esc(label)}</span>${route===key?'<span class="nav-current-dot" aria-hidden="true"></span>':""}</a>`).join("")}</div></div>
+      <div class="nav-panel ${open?"is-open":""}" id="nav-panel-${index}" role="region" aria-labelledby="nav-toggle-${index}" ${open?"":"inert"}><div class="nav-links">${links.map(([key,label])=>`<a href="${navHref(key)}" ${route===key?'aria-current="page"':""}><span>${esc(label)}</span>${route===key?'<span class="nav-current-dot" aria-hidden="true"></span>':""}</a>`).join("")}</div></div>
     </section>`;
   }).join("");
   nav.scrollTop=scrollTop;
-  nav.querySelectorAll(".nav-toggle").forEach((button,index)=>button.onclick=()=>{
-    const wasCollapsed=sidebarCollapsed()&&!mobileMedia.matches;
-    if(wasCollapsed)applySidebarState(false,{persist:true});
-    navState.expanded=wasCollapsed?index:(navState.expanded===index?null:index);
-    nav.querySelectorAll(".nav-toggle").forEach((toggle,position)=>{
-      const open=navState.expanded===position;
-      toggle.setAttribute("aria-expanded",String(open));
-      const panel=$("#"+toggle.getAttribute("aria-controls"));panel.classList.toggle("is-open",open);panel.inert=!open;
-    });
-    saveNavState();
+  nav.querySelectorAll(".nav-toggle").forEach((button,index)=>{
+    button.onclick=()=>{
+      navState.expanded=navState.expanded===index?null:index;
+      nav.querySelectorAll(".nav-toggle").forEach((toggle,position)=>{
+        const open=navState.expanded===position;
+        toggle.setAttribute("aria-expanded",String(open));
+        const panel=$("#"+toggle.getAttribute("aria-controls"));panel.classList.toggle("is-open",open);panel.inert=!open;
+      });
+      saveNavState();
+    };
+    button.addEventListener("pointerenter",()=>showNavFlyout(button,index));
+    button.addEventListener("pointerleave",scheduleNavFlyoutHide);
+    button.addEventListener("focus",()=>showNavFlyout(button,index));
+    button.addEventListener("blur",scheduleNavFlyoutHide);
   });
+  const flyout=$("#nav-flyout");
+  if (flyout && !flyout.dataset.bound) {
+    flyout.dataset.bound="true";
+    flyout.addEventListener("pointerenter",()=>clearTimeout(navFlyoutTimer));
+    flyout.addEventListener("pointerleave",scheduleNavFlyoutHide);
+    flyout.addEventListener("click",event=>{if(event.target.closest("a"))hideNavFlyout();});
+  }
   saveNavState();
 }
 
@@ -1009,7 +1065,7 @@ async function classesPage() {
   if(selected){
     const [enrollments,subjects,teachers]=await Promise.all([request(`/api/v1/units/${currentUnit}/enrollments`),request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${selected.id}`),request(`/api/v1/units/${currentUnit}/people?category=Professor`)]);
     window.academicRows=subjects;
-    const subjectRows=subjects.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Notas")}</td><td class="row-actions"><a href="#diario?class=${selected.id}&subject=${item.id}">Notas</a><a href="#encontros?class=${selected.id}&subject=${item.id}">Presença</a><a href="#resultados?class=${selected.id}&subject=${item.id}">Resultados</a>${canManage?`<button type="button" data-edit-academic="${item.id}" data-resource="subjects">Editar matéria</button>`:""}</td></tr>`).join("");
+    const subjectRows=subjects.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Notas")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${selected.id}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#encontros?class=${selected.id}&subject=${item.id}" aria-label="Presença de ${esc(item.name)}" title="Presença">${icons.attendance}</a><a class="icon-action" href="#resultados?class=${selected.id}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button>`:""}</td></tr>`).join("");
     const subjectForm=canManage?`<form class="panel" id="class-subject-form" data-class="${selected.id}"><label>Matéria / aula *<input name="name" required placeholder="Ex.: Matemática"></label><label>Educador<select name="teacher">${options(teachers)}</select></label><label>Formato de acompanhamento<select name="evaluationMode">${evaluationOptions(selected.evaluationMode)}</select></label><button>Adicionar matéria</button></form>`:"";
     const deleteAction=canManage?`<button type="button" class="link-button danger" data-delete-class="${selected.id}" data-name="${esc(selected.name)}">Excluir turma</button>`:"";
     return pageTitle(selected.name)+`<p>${esc(selected.yearName)} · ${selected.occupied}/${selected.capacity} inscritos · ${selected.available} vagas${selected.course?` · ${esc(selected.course)}`:""}</p><div class="actions"><a href="#encontros?class=${selected.id}">Encontros e presença</a><a href="#matriculas?class=${selected.id}&new=1">Inscrever participante</a>${deleteAction}</div><h2>Matérias e educadores</h2><p>Cada matéria tem professor, notas, resultados e lista de presença próprios. A turma é o grupo de participantes, não uma matéria.</p>${subjectRows?table(["Matéria","Educador","Formato","Ações"],subjectRows):'<p class="notice">Esta turma ainda não tem matérias. Adicione a primeira abaixo.</p>'}${subjectForm}<h2>Participantes</h2>${table(["Pessoa","Situação"],enrollments.filter(item=>item.schoolClass===selected.id).map(item=>`<tr><td><a href="#alunos?student=${item.student}">${esc(item.studentName)} · cód. ${item.student}</a></td><td>${esc(item.status)}</td></tr>`).join(""))}<a href="#turmas">Voltar às turmas</a>`;
@@ -1021,9 +1077,15 @@ async function subjectsPage() {
   const [subjects,classes,teachers]=await Promise.all([request(`/api/v1/units/${currentUnit}/academic/subjects`),request(`/api/v1/units/${currentUnit}/academic/classes`),request(`/api/v1/units/${currentUnit}/people?category=Professor`)]);
   const canManage=hasPermission("academic.manage");
   window.academicRows=subjects;
-  const rows=subjects.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.className)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Notas")}</td><td class="row-actions"><a href="#diario?class=${item.schoolClass}&subject=${item.id}">Notas</a><a href="#encontros?class=${item.schoolClass}&subject=${item.id}">Presença</a><a href="#resultados?class=${item.schoolClass}&subject=${item.id}">Resultados</a>${canManage?`<button type="button" data-edit-academic="${item.id}" data-resource="subjects">Editar</button>`:""}</td></tr>`).join("");
-  const form=canManage?`<form class="panel" id="subject-form">${input("name","Matéria / aula")}<label>Turma<select name="schoolClass" required>${options(classes)}</select></label><label>Educador<select name="teacher">${options(teachers)}</select></label><label>Formato de acompanhamento<select name="evaluationMode">${evaluationOptions("")}</select></label><button>Cadastrar matéria</button></form>`:"";
-  return pageTitle("Matérias e educadores")+`<p>A mesma turma pode ter várias matérias, cada uma com educador, notas e chamada próprios.</p>${form}${table(["Matéria","Turma","Educador","Formato","Ações"],rows)}`;
+  const classFilter=params().get("class")||"";
+  const teacherFilter=params().get("teacher")||"";
+  const formatFilter=params().get("format")||"";
+  const visible=subjects.filter(item=>(!classFilter||String(item.schoolClass)===classFilter)&&(!teacherFilter||(teacherFilter==="none"?!item.teacher:String(item.teacher)===teacherFilter))&&(!formatFilter||(item.evaluationMode||"Notas")===formatFilter));
+  const formats=[...new Set(["Notas","Frequência","Descritivo","Sem classificação",...subjects.map(item=>item.evaluationMode||"Notas")])];
+  const filterForm=`<form class="panel filter-panel" id="subject-filter"><label>Turma<select name="class"><option value="">Todas</option>${classes.map(item=>`<option value="${item.id}" ${classFilter===String(item.id)?"selected":""}>${esc(item.yearName)} / ${esc(item.name)}</option>`).join("")}</select></label><label>Educador<select name="teacher"><option value="">Todos</option><option value="none" ${teacherFilter==="none"?"selected":""}>Sem educador</option>${teachers.map(item=>`<option value="${item.id}" ${teacherFilter===String(item.id)?"selected":""}>${esc(item.name)}</option>`).join("")}</select></label><label>Formato<select name="format"><option value="">Todos</option>${formats.map(item=>`<option ${formatFilter===item?"selected":""}>${esc(item)}</option>`).join("")}</select></label><button>Filtrar matérias</button></form>`;
+  const rows=visible.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.className)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Notas")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${item.schoolClass}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#encontros?class=${item.schoolClass}&subject=${item.id}" aria-label="Presença de ${esc(item.name)}" title="Presença">${icons.attendance}</a><a class="icon-action" href="#resultados?class=${item.schoolClass}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button>`:""}</td></tr>`).join("");
+  const form=canManage?`<form class="panel" id="subject-form" hidden>${input("name","Matéria / aula")}<label>Turma<select name="schoolClass" required>${options(classes)}</select></label><label>Educador<select name="teacher">${options(teachers)}</select></label><label>Formato de acompanhamento<select name="evaluationMode">${evaluationOptions("")}</select></label><button>Cadastrar matéria</button></form>`:"";
+  return pageTitle("Matérias e educadores", canManage?`<div class="actions page-heading-actions"><button type="button" class="icon-action" data-toggle-subject-form aria-label="Cadastrar ou complementar matéria" title="Cadastrar ou complementar" aria-expanded="false" aria-controls="subject-form">${icons.plus}</button></div>`:"")+`<p>A mesma turma pode ter várias matérias, cada uma com educador, notas e chamada próprios.</p>${filterForm}${form}${table(["Matéria","Turma","Educador","Formato","Ações"],rows)}`;
 }
 
 async function enrollmentsPage() {
@@ -1326,6 +1388,7 @@ async function bind(route) {
   routeForm("#student-document-filter",form=>`documentos-aluno?student=${form.get("student")}`);
   routeForm("#settings-year-filter",form=>`config-matriculas?year=${form.get("year")}`);
   routeForm("#enrollment-history-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `matriculas${query?`?${query}`:""}`;});
+  routeForm("#subject-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `disciplinas${query?`?${query}`:""}`;});
   routeForm("#history-year-filter",form=>`historico-unidade?year=${form.get("year")}`);
   const marksForm=$("#marks-form"); if(marksForm)marksForm.onsubmit=async event=>{event.preventDefault();const form=new FormData(marksForm);const marks=[...marksForm.querySelectorAll('[name^="grade_"]')].map(input=>{const id=input.name.split("_")[1];return{enrollment:Number(id),grade:Number(form.get(`grade_${id}`)),lessons:Number(form.get(`lessons_${id}`)),absences:Number(form.get(`absences_${id}`))};});try{await request(`/api/v1/units/${currentUnit}/classes/${marksForm.dataset.class}/diary`,{method:"PUT",body:JSON.stringify({subject:Number(marksForm.dataset.subject),period:Number(marksForm.dataset.period),marks})});saved(marksForm);toast("Diário salvo.");await render();}catch(error){reportError(error);}};
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}
@@ -1816,7 +1879,7 @@ function enhancePage(route) {
   app.oninput = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
   app.onchange = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
   /* Additional table filters use only already loaded records. */
-  if(route!=="matriculas") for(const wrap of app.querySelectorAll(".table-wrap")) {
+  if(route!=="matriculas"&&route!=="disciplinas") for(const wrap of app.querySelectorAll(".table-wrap")) {
     const label=document.createElement("label");label.className="list-search";
     const caption=document.createElement("span");caption.className="sr-only";caption.textContent="Buscar nesta lista";label.append(caption);
     const search=document.createElement("input");search.type="search";search.placeholder="Buscar nesta lista";search.setAttribute("aria-label","Buscar nesta lista");label.append(search);wrap.before(label);
@@ -1890,7 +1953,7 @@ function enhancePage(route) {
       }
     }
   }
-  for(const form of app.querySelectorAll("#unit-form,#person-form,#year-form,#class-form,#subject-form,#book-form,#copy-form,#item-form,#application-form")) {
+  for(const form of app.querySelectorAll("#unit-form,#person-form,#year-form,#class-form,#book-form,#copy-form,#item-form,#application-form")) {
     const block=document.createElement("details");block.open=params().has("new")||params().has("edit");
     const title=document.createElement("summary");title.textContent="Cadastrar / complementar";
     form.before(block);block.append(title,form);

@@ -159,6 +159,50 @@ test('ordena tabelas por texto e número, mas não por situação ou ações',as
   assert.deepEqual(await column(3),['Grupo C','Grupo B','Grupo A']);
   assert.equal(await table.locator('th[aria-sort="descending"]').count(),1);
 });
+test('matérias e educadores usa filtros na topbar, ações em ícones e ordenação',async()=>{
+  await page.route('**/api/v1/units/1/academic/subjects',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:1,unit:1,schoolClass:20,className:'Grupo A',name:'Matemática',teacher:1,teacherName:'Ana Professora',evaluationMode:'Notas'},
+    {id:2,unit:1,schoolClass:21,className:'Grupo B',name:'Arte',teacher:2,teacherName:'Bruno Educador',evaluationMode:'Descritivo'},
+    {id:3,unit:1,schoolClass:20,className:'Grupo A',name:'Ciências',teacher:null,teacherName:'',evaluationMode:'Frequência'}
+  ])}));
+  await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:20,unit:1,year:10,yearName:'2026',name:'Grupo A',evaluationMode:'Notas'},
+    {id:21,unit:1,year:10,yearName:'2026',name:'Grupo B',evaluationMode:'Descritivo'}
+  ])}));
+  await page.route(/\/api\/v1\/units\/1\/people\?category=Professor$/,route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:1,unit:1,name:'Ana Professora',category:'Professor'},
+    {id:2,unit:1,name:'Bruno Educador',category:'Professor'}
+  ])}));
+  await open('disciplinas');
+  assert.equal(await page.locator('#module-title').isHidden(),true);
+  assert.equal(await page.locator('#advanced-search').isVisible(),true);
+  assert.equal(await page.locator('#app .list-search').count(),0);
+  assert.equal(await page.locator('#subject-form').isHidden(),true);
+  assert.equal(await page.getByRole('button',{name:'Cadastrar ou complementar matéria'}).count(),1);
+  const table=page.locator('#app table').first();
+  assert.equal(await table.locator('tbody tr').count(),3);
+  assert.equal(await table.locator('.row-actions a.icon-action').count(),9);
+  assert.equal(await table.locator('.row-actions button.icon-action').count(),3);
+  for(let index=0;index<4;index+=1)assert.equal(await table.locator(`[data-table-sort="${index}"]`).count(),1);
+  assert.equal(await table.locator('[data-table-sort="4"]').count(),0);
+  const column=async index=>(await table.locator(`tbody tr td:nth-child(${index})`).allTextContents()).map(value=>value.trim());
+  await table.locator('[data-table-sort="0"]').click();
+  assert.deepEqual(await column(1),['Arte','Ciências','Matemática']);
+  await page.locator('#advanced-search-toggle').click();
+  await page.locator('#advanced-search-panel').waitFor({state:'visible'});
+  assert.equal(await page.locator('#subject-filter [name="class"]').count(),1);
+  assert.equal(await page.locator('#subject-filter [name="teacher"]').count(),1);
+  assert.equal(await page.locator('#subject-filter [name="format"]').count(),1);
+  await page.locator('#subject-filter [name="class"]').selectOption('20');
+  await page.locator('#advanced-filter-submit').click();
+  await page.waitForFunction(()=>location.hash.includes('class=20'));
+  await page.waitForFunction(()=>document.querySelectorAll('#app table tbody tr').length===2);
+  assert.equal(await page.locator('#advanced-filter-count').innerText(),'1');
+  assert.deepEqual((await column(1)).sort(),['Ciências','Matemática']);
+  await page.locator('[data-toggle-subject-form]').click();
+  assert.equal(await page.locator('#subject-form').isVisible(),true);
+  assert.equal(await page.locator('#subject-form').getAttribute('hidden'),null);
+});
 test('matrículas filtram cadastros sem matrícula ativa',async()=>{
   await page.route('**/api/v1/units/1/enrollments',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
     {...enrollment,id:31,student:1,status:'Cancelada'},
@@ -395,41 +439,36 @@ test('sidebar abre sanfonas por teclado e acompanha a página ativa',async()=>{
  await page.reload();await page.locator('#app h1').filter({hasText:'Obras'}).waitFor();assert.equal(await page.getByRole('button',{name:'Biblioteca',exact:true}).getAttribute('aria-expanded'),'true');
    assert.equal(writes.length,0);
 });
-test('sidebar flutuante recolhe, persiste e expande ao abrir um grupo',async()=>{
+test('sidebar fixa sem logo abre menu flutuante ao passar o mouse nos ícones',async()=>{
   await open('inicio');
-  const toggle=page.locator('#sidebar-collapse');
-  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
-  const emblem=await page.locator('.brand-emblem').boundingBox();
-  const control=await toggle.boundingBox();
-  assert.ok(emblem.width>150,'o card da logo deve ocupar a largura disponível');
-  assert.match(await page.title(),/Now/);
-  assert.equal(await page.locator('#sidebar .brand-logo').getAttribute('src'),'now-logo.png');
-  assert.equal((await page.locator('#sidebar .brand-product strong').innerText()).trim(),'Now');
-  assert.equal(await page.locator('#sidebar .brand-product').isVisible(),true);
+  assert.equal(await page.locator('#sidebar-collapse').count(),0);
+  assert.equal(await page.locator('#sidebar .brand-emblem').count(),0);
+  assert.equal(await page.locator('#sidebar .brand-product').count(),0);
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.sidebar),undefined);
+  const sidebar=await page.locator('#sidebar').boundingBox();
+  const firstToggle=await page.locator('#main-nav .nav-toggle').first().boundingBox();
+  assert.equal(Math.round(sidebar.width),280);
+  assert.ok(firstToggle.y-sidebar.y<40,'as sanfonas devem ocupar o topo liberado pela logo');
   assert.equal(await page.locator('#sidebar-footer #theme-toggle').count(),1);
   assert.equal(await page.locator('#sidebar-footer #account-button').count(),1);
   const themeBox=await page.locator('#theme-toggle').boundingBox();
   const accountBox=await page.locator('#account-button').boundingBox();
   assert.ok(themeBox.y<accountBox.y,'tema e perfil devem ficar um acima do outro');
-  assert.ok(Math.abs(emblem.x-control.x)<1&&Math.abs(emblem.y-control.y)<1,'o botão deve sobrepor o card da logo');
-  assert.equal(await toggle.evaluate(element=>getComputedStyle(element).opacity),'0');
-  await toggle.hover();
+  const project=page.getByRole('button',{name:'Projeto',exact:true});
+  await project.hover();
+  await page.locator('#nav-flyout').waitFor({state:'visible'});
+  assert.match(await page.locator('#nav-flyout .nav-flyout-head').innerText(),/projeto/i);
+  assert.deepEqual(await page.locator('#nav-flyout a').allTextContents(),['Visão geral','Unidades']);
+  const flyoutBox=await page.locator('#nav-flyout').boundingBox();
+  assert.ok(flyoutBox.x>=sidebar.x+sidebar.width,'o menu flutuante deve abrir ao lado da sidebar');
+  await page.mouse.move(1000,700);
   await page.waitForTimeout(220);
-  assert.equal(await toggle.evaluate(element=>getComputedStyle(element).opacity),'1');
-  await toggle.click();
-  assert.equal(await page.evaluate(()=>document.documentElement.dataset.sidebar),'collapsed');
-  assert.equal(await page.evaluate(()=>localStorage.getItem('asu-sidebar')),'collapsed');
-  assert.equal(await page.locator('#sidebar .brand-copy').count(),0);
-  assert.equal(await page.locator('#sidebar .brand-product').isVisible(),false);
-  assert.equal(await page.locator('#sidebar .brand-initial').isVisible(),true);
+  assert.equal(await page.locator('#nav-flyout').isHidden(),true);
+  await project.hover();
+  await page.locator('#nav-flyout a[href="#unidades"]').click();
+  await page.locator('#app h1').filter({hasText:'Unidades'}).waitFor();
+  assert.equal(await page.locator('#nav-flyout').isHidden(),true);
   assert.equal(await page.locator('#sidebar').getAttribute('inert'),null);
-  await page.reload();
-  await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
-  assert.equal(await page.evaluate(()=>document.documentElement.dataset.sidebar),'collapsed');
-  assert.equal(await page.locator('#sidebar-collapse').getAttribute('aria-expanded'),'false');
-  await page.locator('#main-nav .nav-toggle').first().click();
-  assert.equal(await page.evaluate(()=>document.documentElement.dataset.sidebar),'expanded');
-  assert.equal(await page.locator('#main-nav .nav-toggle').first().getAttribute('aria-expanded'),'true');
   assert.deepEqual(errors,[]);
 });
 
