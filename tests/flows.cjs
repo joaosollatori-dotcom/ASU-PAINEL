@@ -756,6 +756,7 @@ test('ficha oferece pré-matrícula para o ano seguinte',async()=>{
 test('histórico da unidade encerra o ano e lança participantes',async()=>{
   await open('historico-unidade');
   assert.match(await page.locator('#app h1').innerText(),/Histórico/);
+  assert.doesNotMatch(await page.locator('#app').innerText(),/O histórico guarda as matrículas por ano/);
   assert.match(await page.locator('#app').innerText(),/2026/);
   const report=page.getByRole('button',{name:'Imprimir relatório do ano'});
   assert.equal(await report.count(),1);

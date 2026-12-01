@@ -1303,8 +1303,7 @@ async function unitHistoryPage() {
   const bulk=yearClasses.length
     ? `<form class="panel" id="history-bulk-form" data-year="${yearId}"><label>Turma do ano *<select name="schoolClass" required>${options(yearClasses.map(item=>({...item,name:`${item.name} — ${item.course}`})))}</select></label><label>Participantes sem matrícula neste ano *<select name="students" multiple size="8" required>${availableStudents.map(item=>`<option value="${item.id}">${esc(personLabel(item))}</option>`).join("")}</select></label><button>Registrar no histórico</button></form>`
     : `<p class="notice">Não há turma cadastrada em ${esc(selectedYear?.name||"")}. <a href="#turmas?new=1">Cadastre uma turma</a> para lançar participantes no histórico.</p>`;
-  return pageTitle("Histórico")+`<p>O histórico guarda as matrículas por ano. Ao encerrar o ano, as matrículas ativas passam para <strong>Concluída</strong> e o participante precisa de nova matrícula no ano seguinte.</p>
-    <form class="panel filter-panel" id="history-year-filter"><label>Ano letivo<select name="year">${options(years,yearId)}</select></label><button>Abrir</button></form>
+  return pageTitle("Histórico")+`<form class="panel filter-panel" id="history-year-filter"><label>Ano letivo<select name="year">${options(years,yearId)}</select></label><button>Abrir</button></form>
     <section class="overview">${cards}</section>
     <div class="actions">${previewMode?"":`<button type="button" class="icon-action" data-print-report aria-label="Imprimir relatório do ano" title="Imprimir relatório do ano">${icons.print}</button>`}<button type="button" class="link-button danger" data-close-year="${yearId}" ${active.length?"":"disabled"}>Encerrar ano letivo (${active.length} ativas)</button></div>
     ${table(["Participante","Turma","Origem","Situação","Data"],rows)}
