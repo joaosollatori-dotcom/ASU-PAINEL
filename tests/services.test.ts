@@ -352,4 +352,8 @@ test('exigências documentais', async () => {
   }
   const approved = await updateApplicationStatus(db, 1, application.id, 'Deferida', 'Documentos dispensados');
   assert.equal(approved.status, 'Deferida');
+  const rejected = await updateApplicationStatus(db, 1, application.id, 'Indeferida', 'Revisão solicitada');
+  assert.equal(rejected.status, 'Indeferida');
+  const reopened = await updateApplicationStatus(db, 1, application.id, 'Deferida', 'Documentos conferidos');
+  assert.equal(reopened.status, 'Deferida');
 });

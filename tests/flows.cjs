@@ -513,11 +513,17 @@ test('pré-matrículas usa +, ações em ícones e ordenação seletiva',async()
  await table.locator('[data-table-sort="6"]').click();
  assert.deepEqual(await column(7),['Recebida','Deferida','Convertida']);
 });
-test('inscrição indeferida vira arquivada e só aparece no filtro',async()=>{
+test('inscrição indeferida vira arquivada e pode voltar a deferida',async()=>{
  preEnrollmentsFixture=[
   {id:93,year:10,student:1,studentName:'Arquivada',kind:'Nova matrícula',yearName:'2026',guardianName:'Resp A',guardianPhone:'',origin:'Portal',status:'Indeferida'},
   {id:94,year:11,student:2,studentName:'Deferida',kind:'Rematrícula',yearName:'2027',guardianName:'Resp B',guardianPhone:'',origin:'Portal',status:'Deferida'}
  ];
+ await page.route('**/enrollment-applications/*/status',async route=>{
+  const body=JSON.parse(route.request().postData());
+  const item=preEnrollmentsFixture.find(entry=>entry.id===Number(route.request().url().split('/').at(-2)));
+  item.status=body.status;
+  await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(item)});
+ });
  await open('prematriculas');
  assert.doesNotMatch(await page.locator('#app table tbody').innerText(),/Arquivada/);
  assert.equal(await page.locator('#app table tbody tr:visible').count(),1);
@@ -527,8 +533,21 @@ test('inscrição indeferida vira arquivada e só aparece no filtro',async()=>{
  await page.locator('#application-filter [name="status"]').selectOption('Indeferida');
  await page.locator('#advanced-filter-submit').click();
  await page.waitForFunction(()=>location.hash.includes('status=Indeferida'));
+ await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('aria-busy'));
  assert.match(await page.locator('#app table tbody').innerText(),/Arquivada/);
  assert.equal(await page.locator('#app table tbody tr:visible').count(),1);
+ const reopen=page.getByRole('button',{name:'Tornar inscrição de Arquivada deferida'});
+ assert.equal(await reopen.count(),1);
+ page.once('dialog',dialog=>dialog.accept('documentos conferidos'));
+ await reopen.click();
+ await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Inscrição deferida'));
+ await page.waitForFunction(()=>location.hash.includes('status=Deferida'));
+ await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('aria-busy'));
+ const row=page.locator('#app table tbody tr').filter({hasText:'Arquivada'});
+ await row.waitFor();
+ assert.match(await row.innerText(),/Deferida/);
+ assert.equal(await row.getByRole('button',{name:'Tornar inscrição de Arquivada deferida'}).count(),0);
+ assert.equal(await row.getByRole('button',{name:'Escolher turma e inscrever Arquivada'}).count(),1);
 });
 test('deferir remove as decisões da linha',async()=>{
  preEnrollmentsFixture=[{id:95,year:10,student:1,studentName:'Pendente',kind:'Nova matrícula',yearName:'2026',guardianName:'Resp A',guardianPhone:'',origin:'Portal',status:'Recebida'}];
@@ -541,7 +560,7 @@ test('deferir remove as decisões da linha',async()=>{
  await open('prematriculas');
  page.once('dialog',dialog=>dialog.accept('ok'));
  await page.locator('[data-application-status][data-status="Deferida"]').click();
- await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Inscrição atualizada'));
+ await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Inscrição deferida'));
  assert.match(await page.locator('#app table tbody').innerText(),/Deferida/);
  assert.equal(await page.locator('[data-application-status]').count(),0);
  assert.equal(await page.locator('[data-convert-application]').count(),1);
