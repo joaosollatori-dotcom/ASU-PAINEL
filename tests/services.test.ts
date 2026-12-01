@@ -7,13 +7,13 @@ import { drizzle } from 'drizzle-orm/pglite';
 import type { Database } from '../src/db/client';
 import { createYear, createClass, createSubject, classes, subjects } from '../src/services/academic';
 import { createStudent, requireStudent, search as searchStudents, stars } from '../src/services/students';
-import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportCsv, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
+import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportPdf, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
 import { closePeriod, diary, results, saveDiary } from '../src/services/grades';
 import { attendance, create as createMeeting, saveAttendance } from '../src/services/meetings';
 import { createItem, items, move } from '../src/services/stock';
 import { createBook, createCopy, giveBack, loan } from '../src/services/library';
 import { documents, replaceFile, upload, versions } from '../src/services/student-operations';
-import { addApplicationDocument, createApplication, convertApplication, preEnroll, saveSettings, updateApplicationStatus, createInvitation, acceptInvitation } from '../src/services/enrollment-operations';
+import { addApplicationDocument, acceptInvitation, convertApplication, createApplication, createInvitation, createPhase, phases, preEnroll, saveSettings, updateApplicationStatus } from '../src/services/enrollment-operations';
 import { create as createEvent, list as listEvents } from '../src/services/events';
 import { create as createGallery, list as listGallery } from '../src/services/gallery';
 import { create as createLessonPlan } from '../src/services/lesson-plans';
@@ -21,9 +21,10 @@ import { insights } from '../src/services/intelligence';
 import { createUnit, dashboard } from '../src/services/network';
 import { contextFor, users, profiles, permissionCatalog, auditLog, invitations, profilePermissions, userPermissions, me, requestAccess, createInvitation as createAccessInvitation } from '../src/auth/access-service';
 import type { AppConfig } from '../src/env';
-import { createPerson, search as searchPeople, updatePerson } from '../src/services/people';
+import { addRoles, changeRole, createPerson, roles, search as searchPeople, updatePerson } from '../src/services/people';
 import { developmentContext } from '../src/auth/context';
 import { createRequiredDocument, expectations, requiredDocuments, saveExpectation } from '../src/services/student-operations';
+import { unwrapDatabaseError } from '../src/lib/errors';
 
 const root = path.join(import.meta.dirname, '..');
 let db: Database;
@@ -156,7 +157,9 @@ test('transferência, rematrícula, encerramento e histórico', async () => {
   const enrollment = await createEnrollment(db, 1, student.student.id, first.id, 'Presencial');
   const moved = await transferClass(db, 1, enrollment.id, second.id);
   assert.equal(moved.schoolClass, second.id);
-  assert.match(await reportCsv(db, 1, '', year.id), /Davi Teste/);
+  const report = await reportPdf(db, 1, '', year.id);
+  assert.equal(new TextDecoder().decode(report.slice(0, 4)), '%PDF');
+  assert.ok(report.length > 500);
   const next = await createYear(db, 1, { name: '2034', periods: 4, minGrade: 6, minAttendance: 75 });
   const target = await createClass(db, 1, { year: next.id, name: 'Grupo E', shift: 'Manhã', capacity: 10, evaluationMode: 'Notas' });
   const reenrolled = await reenroll(db, 1, enrollment.id, target.id);
@@ -176,6 +179,20 @@ test('transferência, rematrícula, encerramento e histórico', async () => {
   const transferred = await transferUnit(db, 1, transferable.id, unit2.id, class2.id);
   assert.equal(transferred.unit, unit2.id);
   assert.equal(transferred.studentName, 'Eva Teste');
+});
+
+test('fases de matrícula: cria e bloqueia nome ou ordem duplicados', async () => {
+  const year = await createYear(db, 1, { name: '2030', periods: 4, minGrade: 6, minAttendance: 75 });
+  const created = await createPhase(db, 1, year.id, { name: 'Inscrição', phaseType: 'Cadastro', position: 1, required: true, active: true });
+  assert.equal(created.position, 1);
+  assert.equal((await phases(db, 1, year.id)).length, 1);
+  await assert.rejects(() => createPhase(db, 1, year.id, { name: 'Outra', phaseType: 'Documentos', position: 1 }), /ordem/);
+  await assert.rejects(() => createPhase(db, 1, year.id, { name: 'inscrição', phaseType: 'Documentos', position: 2 }), /nome/);
+});
+
+test('erros do banco são encontrados dentro de causas encadeadas', () => {
+  const error = new Error('Failed query', { cause: { code: '23505', constraint: 'enrollment_phases_unit_year_position_key', message: 'duplicate key' } });
+  assert.deepEqual(unwrapDatabaseError(error), { code: '23505', constraint: 'enrollment_phases_unit_year_position_key', message: 'duplicate key' });
 });
 
 test('pré-matrícula de aluno existente', async () => {
@@ -248,11 +265,21 @@ test('administração de acessos e auditoria', async () => {
   assert.ok(Array.isArray(await auditLog(db, context, 10)));
 });
 
-test('pessoas: cadastro, busca e edição', async () => {
+test('pessoas: cadastro, busca, edição e troca de papel', async () => {
   const person = await createPerson(db, 1, { category: 'Funcionário', name: 'Zé Servidor', email: 'ze@asu.local' });
   assert.equal((await searchPeople(db, 1, 'Zé', '', '')).length, 1);
   const updated = await updatePerson(db, 1, person.id, { category: 'Funcionário', name: 'Zé Servidor', email: 'ze@asu.local', phone: '1133334444' });
   assert.equal(updated.phone, '1133334444');
+  assert.ok((await addRoles(db, 1, person.id, ['Voluntário'])).includes('Voluntário'));
+  const professor = await changeRole(db, 1, person.id, 'Professor');
+  assert.equal(professor.category, 'Professor');
+  assert.ok((await roles(db, 1, person.id)).includes('Professor'));
+  assert.equal((await searchPeople(db, 1, 'Zé', 'Professor', '')).length, 1);
+  const candidate = await createStudent(db, 1, { name: 'Rita Papel', birth: '2012-01-01', mother: { name: 'Mãe Rita', phone: '11911112222' } });
+  const changed = await changeRole(db, 1, candidate.student.id, 'Voluntário');
+  assert.equal(changed.category, 'Voluntário');
+  assert.equal((await searchStudents(db, 1, 'Rita')).length, 0);
+  assert.equal((await searchPeople(db, 1, 'Rita', 'Voluntário', '')).length, 1);
 });
 
 test('convite de acesso registra vínculo e auditoria', async () => {

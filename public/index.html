@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Painel de gestão do projeto social ASU">
+  <meta name="description" content="Now — Gestão de projetos sociais">
   <meta name="asu-api-url" content="https://asu-painel.joaosollatori.workers.dev">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
-  <title>Painel ASU</title>
+  <title>Now — Gestão de projetos sociais</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <script>
     (() => {
@@ -20,54 +20,53 @@
       } catch {}
     })();
   </script>
-  <script>
-    (() => {
-      try {
-        document.documentElement.dataset.sidebar = localStorage.getItem("asu-sidebar") === "collapsed" ? "collapsed" : "expanded";
-      } catch {
-        document.documentElement.dataset.sidebar = "expanded";
-      }
-    })();
-  </script>
-  <link rel="stylesheet" href="style.css?v=asu-20261130-7">
+  <link rel="stylesheet" href="style.css?v=now-20261130-33">
   <script src="preview-api.js?v=asu-hig-20261130-1" defer></script>
-  <script src="app.js?v=asu-20261130-9" defer></script>
+  <script src="app.js?v=now-20261130-36" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#app">Pular para o conteúdo</a>
 
   <div class="premium-shell app-shell">
     <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
-      <div class="sidebar-head">
-        <a class="brand-lockup" href="#inicio" aria-label="Painel ASU — Início">
-          <span class="brand-emblem" aria-hidden="true">ASU</span>
-          <span class="brand-copy"><strong>Painel ASU</strong><small>Projeto social</small></span>
-        </a>
-        <button type="button" class="sidebar-collapse" id="sidebar-collapse"
-                aria-label="Recolher menu" aria-controls="sidebar" aria-expanded="true" title="Recolher menu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m14 6-6 6 6 6"/>
-          </svg>
-        </button>
-      </div>
-
-      <div class="sidebar-context">
-        <span>Projeto social ASU</span>
-        <strong>Ambiente administrativo</strong>
-      </div>
-
       <nav id="main-nav" aria-label="Menu principal"></nav>
 
       <div class="sidebar-footer" id="sidebar-footer">
-        <span class="user-avatar" id="sidebar-avatar" aria-hidden="true">AS</span>
-        <span class="sidebar-user">
-          <strong id="sidebar-user-name">Administrador</strong>
-          <small id="sidebar-user-role">Acesso à rede</small>
-          <button type="button" class="link-button sidebar-logout" id="logout-button">Sair</button>
-        </span>
-        <span class="online-indicator" title="Sistema conectado" aria-label="Sistema conectado"></span>
+        <button type="button" class="sidebar-tool theme-toggle" id="theme-toggle"
+                aria-label="Mudar aparência" title="Aparência: sistema">
+          <span class="sidebar-tool-icon" id="theme-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+          </span>
+          <span class="sidebar-tool-label">Tema</span>
+        </button>
+        <div class="account-menu">
+          <button type="button" class="sidebar-tool account-button" id="account-button"
+                  aria-label="Abrir conta" aria-haspopup="true" aria-expanded="false" aria-controls="account-menu">
+            <span class="user-avatar" id="account-avatar" aria-hidden="true">AS</span>
+            <span class="sidebar-tool-label">Perfil</span>
+          </button>
+          <div class="account-popover" id="account-menu" role="menu" aria-label="Conta" hidden>
+            <div class="account-popover-header">
+              <span class="user-avatar" id="account-menu-avatar" aria-hidden="true">AS</span>
+              <span>
+                <strong id="account-menu-name">Administrador</strong>
+                <small id="account-menu-email">Acesso à rede</small>
+              </span>
+            </div>
+            <p class="account-popover-meta" id="account-menu-profiles">Perfil de acesso</p>
+            <div class="account-popover-actions">
+              <a class="menu-item" href="#perfil" role="menuitem" onclick="closeAccountMenu()">Meu perfil</a>
+              <button type="button" class="menu-item danger" id="account-logout" role="menuitem">Sair da conta</button>
+            </div>
+          </div>
+        </div>
       </div>
     </aside>
+
+    <div class="nav-flyout" id="nav-flyout" role="menu" aria-label="Opções do menu" hidden></div>
 
     <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
 
@@ -81,50 +80,39 @@
             </svg>
           </button>
           <div class="topbar-heading">
-            <span class="eyebrow">Rede ASU</span>
-            <strong class="current-school" id="current-school">ASU - Mutuns</strong>
+            <strong class="current-school" id="module-title">Now</strong>
+            <div class="advanced-search" id="advanced-search" hidden>
+              <svg class="advanced-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"></circle>
+                <path d="m20 20-4-4"></path>
+              </svg>
+              <input type="search" id="advanced-search-input" placeholder="Buscar aluno, turma ou origem..." aria-label="Buscar na lista" autocomplete="off">
+              <button type="button" class="advanced-search-toggle" id="advanced-search-toggle" aria-label="Abrir filtros avançados" aria-expanded="false" aria-controls="advanced-search-panel" title="Filtros avançados">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 6h16M7 12h10m-7 6h4"></path>
+                </svg>
+                <span class="advanced-filter-count" id="advanced-filter-count" hidden></span>
+              </button>
+              <div class="advanced-search-panel" id="advanced-search-panel" role="region" aria-label="Filtros avançados" hidden>
+                <div class="advanced-search-head">
+                  <strong>Filtros avançados</strong>
+                  <button type="button" class="icon-action" id="advanced-search-close" aria-label="Fechar filtros" title="Fechar filtros"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+                </div>
+                <div class="advanced-filter-slot" id="advanced-filter-slot"></div>
+                <div class="advanced-filter-actions" id="advanced-filter-actions">
+                  <button type="button" class="icon-action advanced-filter-reset" id="advanced-filter-reset" aria-label="Limpar busca e filtros" title="Limpar busca e filtros"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M5.5 15a7 7 0 0 0 11.5 2.5M18.5 9A7 7 0 0 0 7 6.5"/></svg></button>
+                </div>
+                <span class="sr-only" id="advanced-search-status" role="status"></span>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="topbar-actions">
-          <a class="quick-action" href="#alunos?new=1">
-            <span class="quick-action-icon" aria-hidden="true">+</span>
-            <span class="quick-action-label">Novo participante</span>
-          </a>
-
           <div class="school-switch">
-            <label for="unit-picker">Unidade</label>
             <select id="unit-picker" aria-label="Selecionar unidade"></select>
           </div>
 
-          <button type="button" class="icon-button theme-toggle" id="theme-toggle"
-                  aria-label="Mudar aparência" title="Aparência: sistema">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="4"/>
-              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-            </svg>
-          </button>
-
-          <div class="account-menu">
-            <button type="button" class="account-button" id="account-button"
-                    aria-label="Abrir conta" aria-haspopup="true" aria-expanded="false" aria-controls="account-menu">
-              <span class="user-avatar" id="account-avatar" aria-hidden="true">AS</span>
-            </button>
-            <div class="account-popover" id="account-menu" role="menu" aria-label="Conta" hidden>
-              <div class="account-popover-header">
-                <span class="user-avatar" id="account-menu-avatar" aria-hidden="true">AS</span>
-                <span>
-                  <strong id="account-menu-name">Administrador</strong>
-                  <small id="account-menu-email">Acesso à rede</small>
-                </span>
-              </div>
-              <p class="account-popover-meta" id="account-menu-profiles">Perfil de acesso</p>
-              <div class="account-popover-actions">
-                <a class="menu-item" href="#perfil" role="menuitem" onclick="closeAccountMenu()">Meu perfil</a>
-                <button type="button" class="menu-item danger" id="account-logout" role="menuitem">Sair da conta</button>
-              </div>
-            </div>
-          </div>
         </div>
       </header>
 

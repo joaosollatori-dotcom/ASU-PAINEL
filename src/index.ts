@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { AppEnv } from './types';
 import { config } from './env';
-import { HttpError } from './lib/errors';
+import { HttpError, unwrapDatabaseError } from './lib/errors';
 import {
   accessUnitMiddleware,
   authMiddleware,
@@ -75,25 +75,30 @@ app.onError((error, c) => {
       error.status as 400,
     );
   }
-  const code = (error as { code?: string }).code;
-  if (code === '23505' || code === '23503' || code === '23514') {
-    console.warn('Violação de integridade:', error.message);
+  const databaseError = unwrapDatabaseError(error);
+  if (databaseError.code === '23505' || databaseError.code === '23503' || databaseError.code === '23514') {
+    console.warn('Violação de integridade:', databaseError.code, databaseError.constraint, databaseError.message);
+    const message = databaseError.code === '23505'
+      ? databaseError.constraint === 'enrollment_phases_unit_year_position_key'
+        ? 'Já existe uma fase nesta ordem no ano letivo. Escolha outra ordem.'
+        : databaseError.constraint === 'enrollment_phases_unit_year_name_key'
+          ? 'Já existe uma fase com este nome no ano letivo.'
+          : 'Já existe um registro com estes dados. Verifique os campos únicos.'
+      : databaseError.code === '23503'
+        ? 'A operação depende de um vínculo que não existe. Revise a seleção.'
+        : 'Um valor informado não atende às regras do cadastro.';
     return c.json(
       {
         timestamp: new Date().toISOString(),
         status: 409,
-        message: 'Já existe um registro com estes dados ou alguma informação relacionada é inválida.',
+        message,
         details: {},
       },
       409,
     );
   }
   console.error(error);
-  const cause = (error as { cause?: { code?: string; message?: string } | string }).cause;
-  if (cause) {
-    if (typeof cause === 'string') console.error('Causa:', cause);
-    else console.error(`Causa (${cause.code ?? 'sem código'}):`, cause.message ?? cause);
-  }
+  if (databaseError.message) console.error(`Causa (${databaseError.code ?? 'sem código'}):`, databaseError.message);
   return c.json(
     {
       timestamp: new Date().toISOString(),

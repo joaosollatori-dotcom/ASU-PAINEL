@@ -7,6 +7,7 @@ export interface StudentSummary {
   id: number;
   unit: number;
   name: string;
+  category: string;
   birth: string;
   age: number | null;
   cpf: string;
@@ -23,6 +24,7 @@ export interface Student {
   id: number;
   unit: number;
   name: string;
+  category: string;
   email: string;
   phone: string;
   birth: string;
@@ -153,7 +155,7 @@ export async function search(db: Database, unit: number, queryText: string): Pro
   const term = `%${clean(queryText).toLowerCase()}%`;
   const queryDigits = digits(queryText);
   const rows = await query<Record<string, unknown>>(db, sql`
-    SELECT p.id, p.unit, p.name, coalesce(p.birth, '') birth,
+    SELECT p.id, p.unit, p.name, p.category, coalesce(p.birth, '') birth,
       CASE WHEN p.birth ~ '^\\d{4}-\\d{2}-\\d{2}$'
            THEN extract(year from age(current_date, p.birth::date))::integer END age,
       coalesce(sp.cpf, '') cpf, coalesce(sp.rg_number, '') "rgNumber",
@@ -181,6 +183,7 @@ export async function search(db: Database, unit: number, queryText: string): Pro
     id: Number(entry.id),
     unit: Number(entry.unit),
     name: String(entry.name ?? ''),
+    category: String(entry.category ?? ''),
     birth: String(entry.birth ?? ''),
     age: entry.age == null ? null : Number(entry.age),
     cpf: String(entry.cpf ?? ''),
@@ -236,7 +239,7 @@ function round(value: number | null): number | null {
 
 export async function requireStudent(db: Database, unit: number, studentId: number): Promise<StudentDetail> {
   const found = await row<Record<string, unknown>>(db, sql`
-    SELECT p.id, p.unit, p.name, coalesce(p.email, '') email, coalesce(p.phone, '') phone,
+    SELECT p.id, p.unit, p.name, p.category, coalesce(p.email, '') email, coalesce(p.phone, '') phone,
       coalesce(p.birth, '') birth,
       CASE WHEN p.birth ~ '^\\d{4}-\\d{2}-\\d{2}$'
            THEN extract(year from age(current_date, p.birth::date))::integer END age,
@@ -267,6 +270,7 @@ function toStudent(entry: Record<string, unknown>): Student {
     id: Number(entry.id),
     unit: Number(entry.unit),
     name: String(entry.name ?? ''),
+    category: String(entry.category ?? ''),
     email: String(entry.email ?? ''),
     phone: String(entry.phone ?? ''),
     birth: String(entry.birth ?? ''),

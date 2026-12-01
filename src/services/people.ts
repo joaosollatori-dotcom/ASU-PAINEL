@@ -3,6 +3,8 @@ import { BusinessError, NotFoundError } from '../lib/errors';
 import { clean } from '../lib/values';
 import { requireUnit } from './network';
 
+export const PERSON_ROLES = ['Aluno', 'Responsável', 'Professor', 'Voluntário', 'Funcionário', 'Fornecedor', 'Outro'] as const;
+
 export interface Person {
   id: number;
   unit: number;
@@ -109,11 +111,22 @@ export async function roles(db: Database, unit: number, id: number): Promise<str
   return [...result];
 }
 
+async function changeRoleImpl(db: Database, unit: number, id: number, role: string): Promise<Person> {
+  const person = await requirePerson(db, unit, id);
+  if (!PERSON_ROLES.includes(role as (typeof PERSON_ROLES)[number])) throw new BusinessError('Papel inválido.');
+  if (role === 'Aluno' && person.birth.trim() === '') throw new BusinessError('Complete o nascimento antes de vincular como participante.');
+  if (person.category !== role) {
+    await db.execute(sql`UPDATE people SET category = ${role} WHERE unit = ${unit} AND id = ${id}`);
+    await db.execute(sql`DELETE FROM person_roles WHERE person = ${id} AND role IN (${person.category}, ${role})`);
+  }
+  return requirePerson(db, unit, id);
+}
+
 async function addRolesImpl(db: Database, unit: number, id: number, input: string[] | null | undefined): Promise<string[]> {
   const person = await requirePerson(db, unit, id);
   if (!input) throw new BusinessError('Selecione os papéis.');
   for (const role of input) {
-    if (!['Aluno', 'Responsável', 'Professor', 'Funcionário', 'Fornecedor'].includes(role)) throw new BusinessError('Papel inválido.');
+    if (!PERSON_ROLES.includes(role as (typeof PERSON_ROLES)[number])) throw new BusinessError('Papel inválido.');
     if (role === 'Aluno' && person.birth.trim() === '') throw new BusinessError('Complete o nascimento antes de vincular como participante.');
     await db.execute(sql`INSERT INTO person_roles(person, role) VALUES (${id}, ${role}) ON CONFLICT DO NOTHING`);
   }
@@ -175,3 +188,4 @@ async function readPhoto(file: File | null): Promise<{ data: Uint8Array; mimeTyp
 export const createPerson = withTransaction(createPersonImpl);
 export const updatePerson = withTransaction(updatePersonImpl);
 export const addRoles = withTransaction(addRolesImpl);
+export const changeRole = withTransaction(changeRoleImpl);

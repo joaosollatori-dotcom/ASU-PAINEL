@@ -377,6 +377,10 @@ export const rolesInputSchema = z.object({
   roles: z.array(z.string()).nullish(),
 });
 
+export const roleInputSchema = z.object({
+  role: z.string().min(1, 'Informe o papel.'),
+});
+
 export const responsibilityInputSchema = z.object({
   person: z.coerce.number().int(),
   relationship: z.string().min(1, 'Informe o vínculo.'),

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../types';
 import { requirePermission } from '../auth/middleware';
-import { csvResponse, fileResponse, noContent } from '../lib/http';
+import { fileResponse, noContent } from '../lib/http';
 import {
   documentInputSchema,
   enrollmentInputSchema,
@@ -26,7 +26,7 @@ import {
   recordHistory,
   reenroll,
   reenrollments,
-  reportCsv,
+  reportPdf,
   requireEnrollment,
   setStatus,
   transferClass,
@@ -84,9 +84,9 @@ enrollment.get('/api/v1/units/:unitId/enrollments/reenrollments', requirePermiss
   c.json(await reenrollments(c.get('db'), Number(c.req.param('unitId')))),
 );
 
-enrollment.get('/api/v1/units/:unitId/enrollments/report.csv', requirePermission('reports.read'), async (c) => {
+enrollment.get('/api/v1/units/:unitId/enrollments/report.pdf', requirePermission('reports.read'), async (c) => {
   const year = c.req.query('year');
-  return csvResponse(c, await reportCsv(c.get('db'), Number(c.req.param('unitId')), c.req.query('status') ?? '', year ? Number(year) : null), 'matriculas.csv');
+  return fileResponse(c, await reportPdf(c.get('db'), Number(c.req.param('unitId')), c.req.query('status') ?? '', year ? Number(year) : null), 'application/pdf', 'matriculas.pdf');
 });
 
 enrollment.post('/api/v1/units/:unitId/enrollments', requirePermission('enrollment.update'), async (c) => {

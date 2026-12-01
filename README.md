@@ -1,6 +1,6 @@
-# Painel ASU
+# Now — Gestão de projetos sociais
 
-Plataforma web de atendimento do projeto social para **ASU - Mutuns** e **ASU - R. de Palha**. O backend roda 100% no **Cloudflare Workers** (V8 Isolates), sem cold start de servidor e sem hospedagem paga, preservando o frontend estático que já existia.
+Plataforma web de gestão dos projetos sociais da **Associação Somos Um**, usada pelas unidades **ASU - Mutuns** e **ASU - R. de Palha**. O backend roda 100% no **Cloudflare Workers** (V8 Isolates), sem cold start de servidor e sem hospedagem paga, preservando o frontend estático que já existia.
 
 O desenvolvimento segue [DDD e engenharia de requisitos orientada a valor](docs/DDD_E_REQUISITOS.md).
 
