@@ -408,9 +408,9 @@ document.addEventListener("click",event=>{
 });
 
 document.addEventListener("click",event=>{
-  const button=event.target.closest("[data-toggle-subject-form]");
+  const button=event.target.closest("[data-toggle-subject-form],[data-toggle-person-form]");
   if(!button)return;
-  const form=$("#subject-form");
+  const form=$("#"+(button.hasAttribute("data-toggle-subject-form")?"subject-form":"person-form"));
   if(!form)return;
   form.hidden=!form.hidden;
   button.setAttribute("aria-expanded",String(!form.hidden));
@@ -891,9 +891,10 @@ async function peoplePage() {
   const people=await request(`/api/v1/units/${currentUnit}/people?category=${encodeURIComponent(params().get("category")||"")}`);
   const selected=people.find(item=>item.id===Number(params().get("person")));
   const rows=people.map(person=>`<tr><td>${esc(person.category)}</td><td>${esc(personLabel(person))}</td><td>${esc(person.email||"—")}</td><td>${esc(person.phone||"—")}</td><td><a href="#${person.category==="Aluno"?`alunos?student=${person.id}`:`pessoas?person=${person.id}&edit=1`}">Abrir ficha</a> <button type="button" data-person-roles="${person.id}">Papéis</button></td></tr>`).join("");
-  return pageTitle("Pessoas e responsáveis")+`<p>Para incluir um participante, use <a href="#alunos?new=1">Novo participante</a>. O cadastro abaixo reúne os demais vínculos.</p><label>Filtrar por categoria<select id="people-category-filter"><option value="">Todas</option>${personRoleOptions.map(item=>`<option ${params().get("category")===item?"selected":""}>${item}</option>`).join("")}</select></label>
+  const actions=`<div class="actions page-heading-actions people-heading-actions"><button type="button" class="icon-action" data-toggle-person-form aria-label="Cadastrar ou complementar pessoa" title="Cadastrar ou complementar" aria-expanded="${selected?"true":"false"}" aria-controls="person-form">${icons.plus}</button><button type="button" class="icon-action" data-print-people aria-label="Imprimir lista de pessoas e responsáveis" title="Imprimir">${icons.print}</button></div>`;
+  return pageTitle("Pessoas e responsáveis", actions)+`<p>Para incluir um participante, use <a href="#alunos?new=1">Novo participante</a>. Use o ícone + para cadastrar ou complementar os demais vínculos.</p><label>Filtrar por categoria<select id="people-category-filter"><option value="">Todas</option>${personRoleOptions.map(item=>`<option ${params().get("category")===item?"selected":""}>${item}</option>`).join("")}</select></label>
     ${table(["Categoria","Pessoa / nascimento","E-mail","Contato","Ações"],rows)}
-    <form class="panel" id="person-form" data-person="${selected?.id||""}"><label>Categoria *<select name="category" required>${personRoleOptions.filter(item=>item!=="Aluno").map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,value(selected?.name))}${input("email","E-mail","email",false,value(selected?.email))}${input("phone","Contato","tel",false,value(selected?.phone))}${input("birth","Nascimento","date",false,value(selected?.birth))}<span id="education-field">${input("education","Formação do educador","text",false,value(selected?.education))}</span>${photoField("photo","Foto da pessoa",selected,currentUnit)}<button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button></form>`;
+    <form class="panel" id="person-form" data-person="${selected?.id||""}" ${selected?"":"hidden"}><label>Categoria *<select name="category" required>${personRoleOptions.filter(item=>item!=="Aluno").map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,value(selected?.name))}${input("email","E-mail","email",false,value(selected?.email))}${input("phone","Contato","tel",false,value(selected?.phone))}${input("birth","Nascimento","date",false,value(selected?.birth))}<span id="education-field">${input("education","Formação do educador","text",false,value(selected?.education))}</span>${photoField("photo","Foto da pessoa",selected,currentUnit)}<button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button></form>`;
 }
 
 function guardianFields(prefix, label, guardian = {}) {
@@ -1403,6 +1404,7 @@ async function bind(route) {
   if(guardianForm)guardianForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(guardianForm));await request(`/api/v1/units/${currentUnit}/students/${guardianForm.dataset.student}/guardians`,{method:"PUT",body:JSON.stringify({...raw,person:Number(raw.person),priority:Number(raw.priority),legalResponsible:raw.legalResponsible==="on",authorizedPickup:raw.authorizedPickup==="on",livesWithStudent:raw.livesWithStudent==="on"})});saved(guardianForm);toast("Vínculo salvo.");await render();}catch(error){reportError(error);}};
   app.querySelectorAll("[data-change-role]").forEach(button=>button.onclick=()=>openRoleDialog(button));
   app.querySelector("[data-print-participants]")?.addEventListener("click",()=>window.print());
+  app.querySelector("[data-print-people]")?.addEventListener("click",()=>window.print());
   const personForm=$("#person-form");
   if(personForm)personForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(personForm));const photo=raw.photo;delete raw.photo;const person=await request(`/api/v1/units/${currentUnit}/people${personForm.dataset.person?`/${personForm.dataset.person}`:""}`,{method:personForm.dataset.person?"PUT":"POST",body:JSON.stringify({...raw,birth:raw.birth||null})});await uploadPhoto(`/api/v1/units/${currentUnit}/people/${person.id}/photo`,photo);saved(personForm);toast("Pessoa salva.");await render();}catch(error){reportError(error);}};
   submitJson("#year-form",`/api/v1/units/${currentUnit}/academic/years`,value=>({...value,periods:Number(value.periods),minGrade:Number(value.minGrade),minAttendance:Number(value.minAttendance)}));
@@ -2053,7 +2055,7 @@ function enhancePage(route) {
       }
     }
   }
-  for(const form of app.querySelectorAll("#unit-form,#person-form,#year-form,#class-form,#book-form,#copy-form,#item-form,#application-form")) {
+  for(const form of app.querySelectorAll("#unit-form,#year-form,#class-form,#book-form,#copy-form,#item-form,#application-form")) {
     if(form.closest("dialog"))continue;
     const block=document.createElement("details");block.open=params().has("new")||params().has("edit");
     const title=document.createElement("summary");title.textContent="Cadastrar / complementar";

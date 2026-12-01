@@ -158,6 +158,24 @@ test('participantes usa tabela, ações em ícones e filtros na topbar',async()=
   assert.equal(await page.evaluate(()=>window.__printed),1);
   assert.deepEqual(errors,[]);
 });
+test('pessoas e responsáveis usa + e imprimir no título',async()=>{
+  await open('pessoas');
+  const heading=page.locator('.page-heading');
+  assert.match(await heading.innerText(),/Pessoas e responsáveis/);
+  assert.equal(await heading.getByRole('button',{name:'Cadastrar ou complementar pessoa'}).count(),1);
+  assert.equal(await heading.getByRole('button',{name:'Imprimir lista de pessoas e responsáveis'}).count(),1);
+  const titleBox=await heading.locator('h1').boundingBox();
+  const actionsBox=await heading.locator('.people-heading-actions').boundingBox();
+  assert.ok(actionsBox.x>titleBox.x&&actionsBox.y<titleBox.y+titleBox.height,'ações devem ficar na mesma linha do título');
+  assert.equal(await page.locator('#person-form').isVisible(),false);
+  assert.equal(await page.locator('details > summary').filter({hasText:'Cadastrar / complementar'}).count(),0);
+  await heading.getByRole('button',{name:'Cadastrar ou complementar pessoa'}).click();
+  assert.equal(await page.locator('#person-form').isVisible(),true);
+  await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
+  await heading.getByRole('button',{name:'Imprimir lista de pessoas e responsáveis'}).click();
+  assert.equal(await page.evaluate(()=>window.__printed),1);
+  assert.deepEqual(errors,[]);
+});
 test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),0);assert.equal(await page.locator('#student-document-filter select').inputValue(),'');});
 test('troca de unidade limpa participante e indicadores usam unidade',async()=>{
   await open('alunos?student=2');await page.locator('#unit-picker').selectOption('2');await page.waitForFunction(()=>!location.hash.includes('student='));await page.locator('#app h1').filter({hasText:'Participantes'}).waitFor();
