@@ -52,6 +52,8 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - No Histórico, imprimir, lançar participantes e encerrar o ano ficam no cabeçalho como ícones; o formulário de lançamento abre pela ação `data-open-history-bulk`.
 - A Configuração de matrículas usa cartões de status clicáveis, switches, listas de fases/documentos e formulários recolhíveis; os atalhos `data-settings-jump` rolam até a seção correspondente.
 - Cabeçalhos com ações mantêm título e botões na mesma linha; `pageTitle` aceita um terceiro argumento com o título curto exibido até 720px (ex.: “Matrículas e histórico” → “Matrículas”).
+- Em Documentos, a seleção de aluno é uma tabela com ação de abrir a ficha documental; o cabeçalho tem impressão e a página selecionada oferece “Trocar aluno”.
+- Em Histórico, o “+” abre o modal `#history-bulk-dialog` com o formulário de lançamento; o antigo `details` no fim da página foi removido.
 - Toda tabela gerada por `table()` tem cabeçalhos clicáveis; o primeiro clique ordena A-Z e o segundo Z-A, detectando números e datas automaticamente. As colunas Situação, Ação e Ações não são ordenáveis. A ordenação é feita no DOM e preserva os handlers das linhas.
 - O papel principal de uma pessoa pode ser alterado em Participantes (lista ou ficha) por `PUT /people/:id/role`; sair de Aluno remove o cadastro da lista de participantes sem apagar ficha, matrículas ou documentos. Os papéis disponíveis incluem Voluntário e Outro.
 - A nova matrícula considera apenas pessoas com `category === "Aluno"`, mesmo que a API de alunos traga outros vínculos; educadores e demais papéis não aparecem no seletor nem na lista de sem matrícula.

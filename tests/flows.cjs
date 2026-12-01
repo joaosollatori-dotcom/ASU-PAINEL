@@ -64,10 +64,15 @@ async function confirmPrint(){const dialog=page.locator('dialog.print-dialog');a
 async function go(hash){await page.evaluate(value=>location.hash=value,hash);await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('aria-busy'));await page.waitForTimeout(80);assert.deepEqual(errors,[]);}
 test('ficha mantém pessoa nos documentos e distingue homônimos',async()=>{
   await open('alunos?student=2');await page.locator('#app a[href="#documentos-aluno?student=2"]').click();await page.locator('#document-form').waitFor();
-  assert.equal(await page.locator('#document-form').getAttribute('data-student'),'2');assert.equal(await page.locator('#student-document-filter select').inputValue(),'2');
+  assert.equal(await page.locator('#document-form').getAttribute('data-student'),'2');
+  assert.equal(await page.locator('#student-document-filter').count(),0);
+  assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);
   assert.match(await page.locator('#app h1').innerText(),/04\/03\/2011/);
-  const options=await page.locator('#student-document-filter option').allTextContents();assert.notEqual(options[1],options[2]);
-  await page.locator('#student-document-filter select').selectOption('1');await page.waitForFunction(()=>document.querySelector('#document-form')?.dataset.student==='1');
+  await page.locator('.page-heading-actions a[aria-label="Trocar aluno"]').click();
+  await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('aria-busy'));
+  assert.equal(await page.locator('#app a[href^="#documentos-aluno?student="]').count(),2);
+  await page.locator('#app a[href="#documentos-aluno?student=1"]').click();
+  await page.waitForFunction(()=>document.querySelector('#document-form')?.dataset.student==='1');
   assert.match(await page.locator('#app h1').innerText(),/02\/01\/2010/);
 });
 test('link mágico confirma a sessão e abre o painel',async()=>{
@@ -230,7 +235,7 @@ test('impressão permite personalizar metadados, formato e colunas',async()=>{
   assert.match(await page.locator('#print-style').textContent(),/#ff0000/);
   assert.deepEqual(errors,[]);
 });
-test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),0);assert.equal(await page.locator('#student-document-filter select').inputValue(),'');});
+test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),0);assert.equal(await page.locator('#student-document-filter').count(),0);assert.equal(await page.locator('#app tbody tr').count(),2);assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);});
 test('troca de unidade limpa participante e indicadores usam unidade',async()=>{
   await open('alunos?student=2');await page.locator('#unit-picker').selectOption('2');await page.waitForFunction(()=>!location.hash.includes('student='));await page.locator('#app h1').filter({hasText:'Participantes'}).waitFor();
   assert.doesNotMatch(await page.locator('#app').innerText(),/Servidor indisponível/);
@@ -450,7 +455,7 @@ test('configuração de matrículas mostra resumo e permite editar o processo',a
   const documentWrite=writes.find(item=>item.path.endsWith('/required-documents'));assert.ok(documentWrite);assert.deepEqual(JSON.parse(documentWrite.body),{name:'RG',appliesTo:'Aluno',notes:'',required:true,active:true});
 });
 test('ações do título permanecem no mesmo eixo em qualquer largura',async()=>{
-  const cases=[['pessoas','Pessoas'],['alunos','Participantes'],['prematriculas','Pré-matrículas'],['matriculas','Matrículas'],['disciplinas','Matérias'],['historico-unidade','Histórico']];
+  const cases=[['pessoas','Pessoas'],['alunos','Participantes'],['prematriculas','Pré-matrículas'],['matriculas','Matrículas'],['disciplinas','Matérias'],['historico-unidade','Histórico'],['documentos-aluno','Documentos'],['documentos-aluno?student=2','Documentos']];
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:844});
     await open('inicio');
@@ -816,18 +821,23 @@ test('histórico da unidade encerra o ano e lança participantes',async()=>{
   await report.click();
   await confirmPrint();
   assert.equal(await page.evaluate(()=>window.__printed),1);
+  const scrollBefore=await page.evaluate(()=>window.scrollY);
   await page.getByRole('button',{name:'Lançar participantes no histórico de 2026'}).click();
-  assert.equal(await page.locator('#history-bulk-details').evaluate(details=>details.open),true);
-  await page.locator('#history-bulk-details summary').click();
+  const bulkDialog=page.locator('#history-bulk-dialog');
+  assert.equal(await bulkDialog.evaluate(dialog=>dialog.open),true);
+  assert.equal(await page.locator('#history-bulk-details').count(),0);
+  assert.equal(await page.evaluate(()=>window.scrollY),scrollBefore);
+  await bulkDialog.locator('[data-close-history-bulk]').first().click();
+  assert.equal(await bulkDialog.evaluate(dialog=>dialog.open),false);
   page.once('dialog',dialog=>dialog.accept());
   await page.locator('[data-close-year]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('concluída'));
   const close=writes.find(item=>item.path.endsWith('/enrollments/close-year'));
   assert.ok(close);assert.deepEqual(JSON.parse(close.body),{year:10});
-  await page.locator('details').filter({has:page.locator('#history-bulk-form')}).locator('summary').click();
+  await page.getByRole('button',{name:'Lançar participantes no histórico de 2026'}).click();
   await page.locator('#history-bulk-form [name="schoolClass"]').selectOption('20');
   await page.locator('#history-bulk-form [name="students"]').selectOption(['1']);
-  await page.locator('#history-bulk-form button').click();
+  await page.locator('#history-bulk-form button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('lançada'));
   const bulk=writes.find(item=>item.path.endsWith('/enrollments/history'));
   assert.ok(bulk);assert.deepEqual(JSON.parse(bulk.body),{year:10,schoolClass:20,students:[1]});
