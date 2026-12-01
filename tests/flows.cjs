@@ -417,6 +417,38 @@ test('todas as áreas abrem sem erro de execução',async()=>{
  }
  if(process.env.ASU_SCREENSHOT){await go('alunos?student=2');await page.screenshot({path:process.env.ASU_SCREENSHOT,fullPage:true});}
 });
+test('configuração de matrículas mostra resumo e permite editar o processo',async()=>{
+  const config={unit:1,year:10,portalEnabled:true,reenrollmentEnabled:true,financialStageRequired:false,documentsRequiredBeforeApproval:true,instructions:'Instruções atuais',terms:'Termos atuais',updatedAt:'2026-11-30T12:00:00Z'};
+  const phaseFixture=[{id:71,unit:1,year:10,name:'Cadastro',phaseType:'Cadastro',position:1,required:true,active:true},{id:72,unit:1,year:10,name:'Documentos',phaseType:'Documentos',position:2,required:true,active:true}];
+  const documentFixture=[{id:81,name:'Certidão de nascimento',appliesTo:'Aluno',required:true,active:true,notes:'Cópia legível'},{id:82,name:'Autorização de imagem',appliesTo:'Matrícula',required:false,active:false,notes:''}];
+  const settingsResponse=(fixture,route)=>{const req=route.request();if(req.method()!=='GET')writes.push({path:new URL(req.url()).pathname,body:req.postData()});return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(fixture)});};
+  await page.route('**/enrollment-settings/10/phases',route=>settingsResponse(phaseFixture,route));
+  await page.route('**/enrollment-settings/10',route=>settingsResponse(config,route));
+  await page.route('**/required-documents',route=>settingsResponse(documentFixture,route));
+  await open('config-matriculas');
+  assert.equal(await page.locator('.settings-stat').count(),4);
+  assert.equal(await page.locator('.settings-phase').count(),2);
+  assert.equal(await page.locator('.settings-document').count(),2);
+  assert.match(await page.locator('.settings-stat').first().innerText(),/Aberto/);
+  await page.locator('.settings-switch-row').filter({hasText:'Portal de pré-matrícula'}).click();
+  assert.equal(await page.locator('#enrollment-settings-form input[name="portalEnabled"]').isChecked(),false);
+  await page.getByRole('button',{name:'Salvar configurações'}).click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Configurações salvas'));
+  const saved=writes.find(item=>item.path.endsWith('/enrollment-settings/10'));assert.ok(saved);assert.equal(JSON.parse(saved.body).portalEnabled,false);
+  await page.getByRole('button',{name:'Nova fase'}).click();
+  assert.equal(await page.locator('#phase-form').isVisible(),true);
+  assert.equal(await page.locator('#phase-form [name="position"]').inputValue(),'3');
+  await page.locator('#phase-form [name="name"]').fill('Entrevista');
+  await page.locator('#phase-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Registro salvo'));
+  const phaseWrite=writes.find(item=>item.path.endsWith('/phases'));assert.ok(phaseWrite);assert.deepEqual(JSON.parse(phaseWrite.body),{name:'Entrevista',phaseType:'Cadastro',position:3,required:true,active:true});
+  await page.getByRole('button',{name:'Novo documento'}).click();
+  assert.equal(await page.locator('#required-document-form').isVisible(),true);
+  await page.locator('#required-document-form [name="name"]').fill('RG');
+  await page.locator('#required-document-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Registro salvo'));
+  const documentWrite=writes.find(item=>item.path.endsWith('/required-documents'));assert.ok(documentWrite);assert.deepEqual(JSON.parse(documentWrite.body),{name:'RG',appliesTo:'Aluno',notes:'',required:true,active:true});
+});
 test('cancelar análise de inscrição interrompe a operação',async()=>{
  await page.route('**/enrollment-applications',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:90,year:10,studentName:'Participante',kind:'Nova matrícula',yearName:'2026',guardianName:'Contato',guardianPhone:'',status:'Recebida'}])}));
  await open('prematriculas');page.once('dialog',dialog=>dialog.dismiss());await page.locator('[data-application-status]').first().click();assert.equal(writes.length,0);

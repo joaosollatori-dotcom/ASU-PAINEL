@@ -330,6 +330,8 @@ const icons = {
   roles: actionIcon('<path d="M4 8h13m-3-3 3 3-3 3M20 16H7m3-3-3 3 3 3"/>'),
   print: actionIcon('<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/>'),
   lock: actionIcon('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  globe: actionIcon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
+  layers: actionIcon('<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/><path d="m3 18 9 5 9-5"/>'),
   document: actionIcon('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6M8 13h8M8 17h6"/>')
 };
 const authBrand = `<div class="auth-brand"><span class="brand-emblem"><img class="brand-logo" src="now-logo.png" alt=""><span class="brand-initial" aria-hidden="true">N</span></span><span class="auth-brand-copy"><strong class="auth-brand-name">Now</strong><small>Gestão de projetos sociais</small></span></div>`;
@@ -1335,14 +1337,85 @@ async function uniformsPage() {
 async function enrollmentSettingsPage() {
   const years=await request(`/api/v1/units/${currentUnit}/academic/years`);
   const params=new URLSearchParams(location.hash.split("?")[1]||""); const yearId=Number(params.get("year")||years[0]?.id||0);
-  if(!yearId)return pageTitle("Configuração de matrículas")+'<p class="notice">Cadastre um ano letivo primeiro.</p>';
+  if(!yearId)return pageTitle("Configuração de matrículas")+'<section class="settings-page"><div class="settings-empty-state">Cadastre um ano letivo primeiro para configurar o processo de matrícula.</div></section>';
   const [settings,phases,required]=await Promise.all([request(`/api/v1/units/${currentUnit}/enrollment-settings/${yearId}`),request(`/api/v1/units/${currentUnit}/enrollment-settings/${yearId}/phases`),request(`/api/v1/units/${currentUnit}/required-documents`)]);
-  const phaseRows=phases.filter(item=>item.phaseType!=="Financeiro").map(item=>`<tr><td>${item.position}</td><td>${esc(item.name)}</td><td>${esc(item.phaseType)}</td><td>${item.required?"Sim":"Não"}</td><td>${item.active?"Ativa":"Inativa"}</td><td><button type="button" class="link-button danger" data-delete-phase="${item.id}">Excluir</button></td></tr>`).join("");
-  const documentRows=required.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.appliesTo)}</td><td>${item.required?"Obrigatório":"Opcional"}</td><td>${item.active?"Ativo":"Inativo"}</td><td><button type="button" data-edit-requirement="${item.id}" data-name="${esc(item.name)}" data-applies="${esc(item.appliesTo)}" data-required="${item.required}" data-active="${item.active}" data-notes="${esc(item.notes)}">Revisar exigência</button></td></tr>`).join("");
-  return pageTitle("Configuração de matrículas")+`<form class="panel filter-panel" id="settings-year-filter"><label>Ano letivo<select name="year">${options(years,yearId)}</select></label><button>Abrir</button></form>
-    <form class="stacked-form dashboard-block" id="enrollment-settings-form" data-year="${yearId}"><h2>Portal e processo</h2><div class="form-grid"><label class="check-field"><input name="portalEnabled" type="checkbox" ${checked(settings.portalEnabled)}> Portal de pré-matrícula aberto</label><label class="check-field"><input name="reenrollmentEnabled" type="checkbox" ${checked(settings.reenrollmentEnabled)}> Rematrícula online aberta</label><label class="check-field"><input name="documentsRequiredBeforeApproval" type="checkbox" ${checked(settings.documentsRequiredBeforeApproval)}> Exigir documentos antes do deferimento</label></div>${textarea("instructions","Instruções",settings.instructions||"")}${textarea("terms","Termos",settings.terms||"")}<button>Salvar configurações</button></form>
-    <section class="dashboard-block"><h2>Fases do processo</h2><form class="panel" id="phase-form" data-year="${yearId}">${input("name","Nome da fase")}<label>Tipo<select name="phaseType"><option>Cadastro</option><option>Documentos</option><option>Análise</option><option>Enturmação</option><option>Conclusão</option></select></label>${input("position","Ordem","number",true,'min="1" max="99"')}<label class="check-field"><input name="required" type="checkbox" checked> Obrigatória</label><input type="hidden" name="active" value="true"><button>Adicionar fase</button></form>${table(["Ordem","Fase","Tipo","Obrigatória","Situação","Ações"],phaseRows)}</section>
-    <section class="dashboard-block"><h2>Documentos exigidos</h2><form class="panel" id="required-document-form">${input("name","Documento")}<label>Aplica-se a<select name="appliesTo"><option>Aluno</option><option>Responsável</option><option>Matrícula</option></select></label><label class="check-field"><input name="required" type="checkbox" checked> Obrigatório</label><input type="hidden" name="active" value="true">${input("notes","Observações","text",false)}<button>Adicionar documento</button></form>${table(["Documento","Aplicação","Exigência","Situação","Ações"],documentRows)}</section>`;
+  const config=settings||{};
+  const selectedYear=years.find(item=>item.id===yearId);
+  const visiblePhases=phases.filter(item=>item.phaseType!=="Financeiro").sort((a,b)=>a.position-b.position);
+  const activePhases=visiblePhases.filter(item=>item.active).length;
+  const activeDocuments=required.filter(item=>item.active).length;
+  const requiredDocuments=required.filter(item=>item.active&&item.required).length;
+  const nextPhase=visiblePhases.reduce((max,item)=>Math.max(max,item.position),0)+1;
+  const switchRow=(name,title,description,isChecked)=>`<label class="settings-switch-row"><span class="settings-switch-copy"><strong>${title}</strong><small>${description}</small></span><input type="checkbox" name="${name}" ${checked(isChecked)}><span class="settings-switch-track" aria-hidden="true"></span></label>`;
+  const statusCard=(icon,label,value,state,jump,detail)=>`<button type="button" class="settings-stat ${state}" data-settings-jump="${jump}"><span class="settings-stat-icon">${icon}</span><span class="settings-stat-copy"><small>${label}</small><strong>${value}</strong><span>${detail}</span></span><span class="settings-stat-dot" aria-hidden="true"></span></button>`;
+  const phaseRows=visiblePhases.map(item=>`<article class="settings-phase ${item.active?"":"is-inactive"}"><span class="settings-phase-order">${String(item.position).padStart(2,"0")}</span><div class="settings-phase-copy"><strong>${esc(item.name)}</strong><span>${esc(item.phaseType)}${item.required?" · obrigatória":""}</span></div><span class="settings-chip ${item.required?"is-required":"is-muted"}">${item.required?"Obrigatória":"Opcional"}</span><span class="settings-chip ${item.active?"is-success":"is-muted"}">${item.active?"Ativa":"Inativa"}</span><button type="button" class="icon-action danger" data-delete-phase="${item.id}" aria-label="Excluir fase ${esc(item.name)}" title="Excluir fase">${icons.close}</button></article>`).join("");
+  const documentRows=required.map(item=>`<article class="settings-document ${item.active?"":"is-inactive"}"><span class="settings-doc-icon">${icons.document}</span><div class="settings-doc-copy"><strong>${esc(item.name)}</strong><span>${esc(item.appliesTo)}${item.notes?` · ${esc(item.notes)}`:""}</span></div><div class="settings-doc-badges"><span class="settings-chip ${item.required?"is-required":"is-muted"}">${item.required?"Obrigatório":"Opcional"}</span><span class="settings-chip ${item.active?"is-success":"is-muted"}">${item.active?"Ativo":"Inativo"}</span></div><button type="button" class="icon-action" data-edit-requirement="${item.id}" data-name="${esc(item.name)}" data-applies="${esc(item.appliesTo)}" data-required="${item.required}" data-active="${item.active}" data-notes="${esc(item.notes)}" aria-label="Revisar exigência ${esc(item.name)}" title="Revisar exigência">${icons.edit}</button></article>`).join("");
+  const health=[[config.portalEnabled||config.reenrollmentEnabled,"Portal ou rematrícula habilitados"],[activePhases>0,"Pelo menos uma fase ativa"],[requiredDocuments>0,"Documentos obrigatórios definidos"],[config.documentsRequiredBeforeApproval,"Documentos exigidos antes do deferimento"]].map(([ok,label])=>`<div class="settings-check ${ok?"is-ok":""}"><span class="settings-check-dot" aria-hidden="true"></span><span>${label}</span></div>`).join("");
+  return pageTitle("Configuração de matrículas")+`<div class="settings-page">
+    <section class="settings-toolbar">
+      <form class="settings-year-picker" id="settings-year-filter"><label><span>Ano letivo</span><select name="year">${options(years,yearId)}</select></label><button type="submit" class="settings-year-button">Abrir</button></form>
+      <div class="settings-toolbar-meta"><span class="settings-live-dot ${config.portalEnabled?"is-on":"is-off"}" aria-hidden="true"></span><span>${config.portalEnabled?"Portal aberto":"Portal fechado"} em ${esc(selectedYear?.name||"")}</span><small>${config.updatedAt?`Atualizado em ${esc(formatDateTime(config.updatedAt))}`:"Ainda não salvo"}</small></div>
+    </section>
+    <section class="settings-stats" aria-label="Resumo da configuração">
+      ${statusCard(icons.globe,"Portal de pré-matrícula",config.portalEnabled?"Aberto":"Fechado",config.portalEnabled?"is-on":"is-off","settings-process","Inscrições online")}
+      ${statusCard(icons.reenroll,"Rematrícula online",config.reenrollmentEnabled?"Aberta":"Fechada",config.reenrollmentEnabled?"is-on":"is-off","settings-process","Link para responsáveis")}
+      ${statusCard(icons.document,"Documentos",`${requiredDocuments} obrigatório${requiredDocuments===1?"":"s"}`,requiredDocuments?"is-on":"is-off","settings-documents",`${activeDocuments} ativo${activeDocuments===1?"":"s"}`)}
+      ${statusCard(icons.layers,"Fases do processo",`${activePhases} ativa${activePhases===1?"":"s"}`,activePhases?"is-on":"is-off","settings-phases",`de ${visiblePhases.length} cadastrada${visiblePhases.length===1?"":"s"}`)}
+    </section>
+    <div class="settings-layout">
+      <div class="settings-main">
+        <form class="settings-card settings-card--process" id="enrollment-settings-form" data-settings-section="settings-process" data-year="${yearId}">
+          <header class="settings-card-head"><span class="settings-card-icon">${icons.globe}</span><div><h2>Portal e processo</h2><p>Defina quando as inscrições ficam disponíveis e o que o responsável vê antes de enviar.</p></div></header>
+          <div class="settings-card-body">
+            <div class="settings-switch-list">
+              ${switchRow("portalEnabled","Portal de pré-matrícula","Permite novas inscrições pelo formulário público.",config.portalEnabled)}
+              ${switchRow("reenrollmentEnabled","Rematrícula online","Libera o link de rematrícula para os responsáveis.",config.reenrollmentEnabled)}
+              ${switchRow("documentsRequiredBeforeApproval","Documentos antes do deferimento","Bloqueia o deferimento até os documentos obrigatórios serem entregues ou dispensados.",config.documentsRequiredBeforeApproval)}
+            </div>
+            <div class="settings-field-grid">
+              <label class="settings-field settings-field--wide"><span>Instruções para o responsável</span><textarea name="instructions" rows="3" placeholder="Explique o passo a passo, prazos e o que levar no dia da matrícula.">${esc(config.instructions||"")}</textarea><small>Texto exibido no portal de pré-matrícula.</small></label>
+              <label class="settings-field settings-field--wide"><span>Termos e autorizações</span><textarea name="terms" rows="3" placeholder="Descreva os termos aceitos no envio da inscrição.">${esc(config.terms||"")}</textarea><small>O responsável confirma este texto ao enviar.</small></label>
+            </div>
+          </div>
+          <footer class="settings-card-foot"><span>As alterações valem para ${esc(selectedYear?.name||"o ano selecionado")}.</span><button type="submit" class="settings-primary">Salvar configurações</button></footer>
+        </form>
+        <section class="settings-card" id="settings-phases">
+          <header class="settings-card-head"><span class="settings-card-icon">${icons.layers}</span><div><h2>Fases do processo</h2><p>Organize a ordem da análise e destaque as etapas obrigatórias.</p></div><div class="settings-card-tools"><span class="settings-count">${activePhases} ativa${activePhases===1?"":"s"}</span><button type="button" class="settings-add-button" data-toggle-settings-form="phase-form" aria-expanded="false" aria-controls="phase-form">${icons.plus}<span>Nova fase</span></button></div></header>
+          <div class="settings-card-body">
+            ${phaseRows?`<div class="settings-phase-list">${phaseRows}</div>`:`<div class="settings-empty-state"><strong>Nenhuma fase cadastrada</strong><span>Adicione a primeira etapa do processo.</span></div>`}
+            <form class="settings-inline-form" id="phase-form" data-year="${yearId}" hidden>
+              <div class="settings-inline-grid"><label class="settings-field"><span>Nome da fase *</span><input name="name" required autocomplete="off" placeholder="Ex.: Análise de documentos"></label><label class="settings-field"><span>Tipo</span><select name="phaseType"><option>Cadastro</option><option>Documentos</option><option>Análise</option><option>Enturmação</option><option>Conclusão</option></select></label><label class="settings-field"><span>Ordem *</span><input name="position" type="number" required min="1" max="99" value="${nextPhase}"></label></div>
+              <label class="settings-switch-row settings-switch-row--compact"><span class="settings-switch-copy"><strong>Obrigatória</strong><small>Precisa ser concluída para avançar.</small></span><input name="required" type="checkbox" checked><span class="settings-switch-track" aria-hidden="true"></span></label>
+              <input type="hidden" name="active" value="true">
+              <div class="settings-inline-actions"><button type="button" class="settings-secondary" data-close-settings-form="phase-form">Cancelar</button><button type="submit" class="settings-primary">Adicionar fase</button></div>
+            </form>
+          </div>
+        </section>
+        <section class="settings-card" id="settings-documents">
+          <header class="settings-card-head"><span class="settings-card-icon">${icons.document}</span><div><h2>Documentos exigidos</h2><p>Defina o que precisa ser apresentado e quem é responsável pelo envio.</p></div><div class="settings-card-tools"><span class="settings-count">${activeDocuments} ativo${activeDocuments===1?"":"s"}</span><button type="button" class="settings-add-button" data-toggle-settings-form="required-document-form" aria-expanded="false" aria-controls="required-document-form">${icons.plus}<span>Novo documento</span></button></div></header>
+          <div class="settings-card-body">
+            ${documentRows?`<div class="settings-document-list">${documentRows}</div>`:`<div class="settings-empty-state"><strong>Nenhum documento exigido</strong><span>Cadastre os documentos do processo.</span></div>`}
+            <form class="settings-inline-form" id="required-document-form" hidden>
+              <div class="settings-inline-grid"><label class="settings-field"><span>Documento *</span><input name="name" required autocomplete="off" placeholder="Ex.: Certidão de nascimento"></label><label class="settings-field"><span>Aplica-se a</span><select name="appliesTo"><option>Aluno</option><option>Responsável</option><option>Matrícula</option></select></label><label class="settings-field"><span>Observações</span><input name="notes" autocomplete="off" placeholder="Opcional"></label></div>
+              <label class="settings-switch-row settings-switch-row--compact"><span class="settings-switch-copy"><strong>Obrigatório</strong><small>Impede o deferimento enquanto estiver pendente.</small></span><input name="required" type="checkbox" checked><span class="settings-switch-track" aria-hidden="true"></span></label>
+              <input type="hidden" name="active" value="true">
+              <div class="settings-inline-actions"><button type="button" class="settings-secondary" data-close-settings-form="required-document-form">Cancelar</button><button type="submit" class="settings-primary">Adicionar documento</button></div>
+            </form>
+          </div>
+        </section>
+      </div>
+      <aside class="settings-aside">
+        <section class="settings-card settings-summary">
+          <header class="settings-card-head"><span class="settings-card-icon">${icons.results}</span><div><h2>Visão geral</h2><p>O que está pronto neste ano letivo.</p></div></header>
+          <div class="settings-card-body">
+            <dl class="settings-summary-list"><div class="settings-summary-row"><dt>Fases ativas</dt><dd>${activePhases} de ${visiblePhases.length}</dd></div><div class="settings-summary-row"><dt>Documentos ativos</dt><dd>${activeDocuments}</dd></div><div class="settings-summary-row"><dt>Obrigatórios</dt><dd>${requiredDocuments}</dd></div><div class="settings-summary-row"><dt>Rematrícula online</dt><dd>${config.reenrollmentEnabled?"Aberta":"Fechada"}</dd></div></dl>
+            <div class="settings-checklist">${health}</div>
+          </div>
+        </section>
+        <section class="settings-note"><strong>Dica</strong><p>Revise as fases e os documentos antes de abrir o portal. Essas regras valem para todas as inscrições do ano selecionado.</p></section>
+      </aside>
+    </div>
+  </div>`;
 }
 
 async function reenrollmentPortalPage() {
@@ -1717,6 +1790,9 @@ async function bind(route) {
   const documentForm=$("#document-form"); if(documentForm)documentForm.onsubmit=async event=>{event.preventDefault();try{const raw=new FormData(documentForm);const student=Number(documentForm.dataset.student);if(!student || Number($("#student-document-filter select").value)!==student)throw new Error("Confirme o participante antes de anexar.");const file=raw.get("file");if(file?.size>10*1024*1024)throw new Error("O limite é 10 MB por arquivo.");const multipart=new FormData();multipart.append("data",new Blob([JSON.stringify({documentType:raw.get("documentType"),displayName:raw.get("displayName"),status:raw.get("status"),returnedOn:null,notes:raw.get("notes")||"",enrollment:null})],{type:"application/json"}));multipart.append("file",raw.get("file"));await request(`/api/v1/units/${currentUnit}/students/${student}/documents`,{method:"POST",body:multipart});saved(documentForm);toast("Documento salvo.");await render();}catch(error){reportError(error);}};
   const uniformForm=$("#uniform-form"); if(uniformForm)uniformForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformForm));await request(`/api/v1/units/${currentUnit}/students/${Number(raw.student)}/uniforms`,{method:"POST",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity),enrollment:null,notes:raw.notes||"",stockItem:raw.stockItem?Number(raw.stockItem):null})});saved(uniformForm);toast("Solicitação de uniforme registrada.");await render();}catch(error){reportError(error);}};
   const settingsForm=$("#enrollment-settings-form"); if(settingsForm)settingsForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(settingsForm));await request(`/api/v1/units/${currentUnit}/enrollment-settings/${settingsForm.dataset.year}`,{method:"PUT",body:JSON.stringify({portalEnabled:raw.portalEnabled==="on",reenrollmentEnabled:raw.reenrollmentEnabled==="on",financialStageRequired:false,documentsRequiredBeforeApproval:raw.documentsRequiredBeforeApproval==="on",instructions:raw.instructions||"",terms:raw.terms||""})});saved(settingsForm);toast("Configurações salvas.");await render();}catch(error){reportError(error);}};
+  document.querySelectorAll("[data-settings-jump]").forEach(button=>button.onclick=()=>{const target=document.getElementById(button.dataset.settingsJump)||document.querySelector(`[data-settings-section="${button.dataset.settingsJump}"]`);target?.scrollIntoView({behavior:"smooth",block:"start"});});
+  document.querySelectorAll("[data-toggle-settings-form]").forEach(button=>button.onclick=()=>{const form=document.getElementById(button.dataset.toggleSettingsForm);if(!form)return;const opening=form.hidden;form.hidden=!opening;button.setAttribute("aria-expanded",String(opening));if(opening){form.scrollIntoView({block:"nearest",behavior:"smooth"});form.querySelector("input,select,textarea")?.focus({preventScroll:true});}});
+  document.querySelectorAll("[data-close-settings-form]").forEach(button=>button.onclick=()=>{const form=document.getElementById(button.dataset.closeSettingsForm);if(!form)return;form.hidden=true;const toggle=document.querySelector(`[data-toggle-settings-form="${button.dataset.closeSettingsForm}"]`);toggle?.setAttribute("aria-expanded","false");toggle?.focus();});
   submitJson("#phase-form",`/api/v1/units/${currentUnit}/enrollment-settings/${$("#phase-form")?.dataset.year}/phases`,value=>({...value,position:Number(value.position),required:value.required==="on",active:value.active==="true"}));
   submitJson("#required-document-form",`/api/v1/units/${currentUnit}/required-documents`,value=>({...value,required:value.required==="on",active:value.active==="true"}));
   const operationForm=async(form,path,payload)=>{if(!form)return;form.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(form));await request(path(raw),{method:"POST",body:JSON.stringify(payload(raw))});saved(form);toast("Operação concluída.");await render();}catch(error){reportError(error);}};};
