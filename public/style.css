@@ -448,8 +448,9 @@ body.auth-mode .content-frame { width: 100%; max-width: 460px; padding: 0; }
 .unit-option span { color: var(--text-secondary); font-size: 12px; }
 
 /* Diálogos */
-dialog { width: min(560px, calc(100vw - 32px)); max-height: min(85dvh, 820px); padding: 22px; overflow: auto; border: 1px solid var(--separator); border-radius: var(--radius-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
+dialog { width: min(560px, calc(100vw - 32px)); height: auto; max-height: min(85dvh, 820px); padding: 22px; overflow: auto; border: 1px solid var(--separator); border-radius: var(--radius-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
 dialog::backdrop { background: rgba(0, 0, 0, .36); backdrop-filter: blur(4px); }
+#application-dialog { width: min(860px, calc(100vw - 32px)); }
 dialog h2 { margin: 0 0 6px; font-size: 20px; }
 dialog p { color: var(--text-secondary); font-size: 13px; }
 dialog form { display: grid; gap: 13px; }
