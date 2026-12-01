@@ -486,7 +486,7 @@ export const enrollmentApplications = pgTable('enrollment_applications', {
   desiredClass: integer('desired_class'),
   kind: text('kind').notNull().default('Nova matrícula'),
   studentName: text('student_name').notNull(),
-  birthDate: date('birth_date').notNull(),
+  birthDate: date('birth_date'),
   cpf: text('cpf').notNull().default(''),
   currentSchool: text('current_school').notNull().default(''),
   guardianName: text('guardian_name').notNull(),

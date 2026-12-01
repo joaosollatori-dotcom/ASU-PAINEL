@@ -461,7 +461,46 @@ body.auth-mode .content-frame { width: 100%; max-width: 460px; padding: 0; }
 /* Diálogos */
 dialog { width: min(560px, calc(100vw - 32px)); height: auto; max-height: min(85dvh, 820px); padding: 22px; overflow: auto; border: 1px solid var(--separator); border-radius: var(--radius-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
 dialog::backdrop { background: rgba(0, 0, 0, .36); backdrop-filter: blur(4px); }
-#application-dialog { width: min(860px, calc(100vw - 32px)); }
+#application-dialog { width: min(920px, calc(100vw - 32px)); height: fit-content; }
+.person-dialog, .role-dialog { width: min(760px, calc(100vw - 32px)); height: fit-content; }
+.person-dialog .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.role-card { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
+.role-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.role-card input { margin-top: 2px; }
+.role-card span { display: grid; gap: 3px; }
+.role-card strong { color: var(--text); font-size: 13px; }
+.role-card small { color: var(--text-secondary); font-size: 11px; font-weight: 400; line-height: 1.35; }
+.print-only { display: none; }
+.print-dialog { width: min(720px, calc(100vw - 32px)); height: fit-content; }
+.print-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.print-dialog fieldset { padding: 12px 14px; }
+.print-checks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.print-checks label { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.print-dialog input[type="color"] { width: 100%; padding: 4px; }
+#print-meta { margin: 0 0 18px; padding: 0 0 12px; border-bottom: 2px solid var(--accent); }
+.print-meta-title { margin-bottom: 8px; font-size: 18px; font-weight: 700; }
+.print-meta-grid { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 11px; }
+.application-quick-form { gap: 16px; }
+.application-process-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.application-student-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(180px, 1fr); gap: 14px; }
+.application-search-status { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.application-search-status:empty { display: none; }
+.application-match { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface-secondary); }
+.application-match-head { display: flex; align-items: center; gap: 14px; }
+.application-match-head > div { display: grid; gap: 3px; min-width: 0; }
+.application-match-head strong { color: var(--text); font-size: 15px; }
+.application-match-head span { color: var(--text); font-size: 13px; font-weight: 600; }
+.application-match-head small { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.application-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.application-detail-block { padding: 12px 14px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); }
+.application-detail-block h4 { margin: 0 0 8px; color: var(--text-tertiary); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
+.application-detail-block dl { display: grid; gap: 6px; margin: 0; }
+.application-detail-block dl > div { display: grid; grid-template-columns: minmax(90px, .8fr) minmax(0, 1.2fr); gap: 8px; font-size: 12px; }
+.application-detail-block dt { color: var(--text-secondary); }
+.application-detail-block dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.application-pending { border-color: var(--danger-soft); background: var(--danger-soft); color: var(--danger); }
+.application-ok { border-color: var(--success-soft); background: var(--success-soft); color: var(--success); }
 dialog h2 { margin: 0 0 6px; font-size: 20px; }
 dialog p { color: var(--text-secondary); font-size: 13px; }
 dialog form { display: grid; gap: 13px; }
@@ -480,6 +519,10 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 @media (max-width: 1200px) {
   :root { --sidebar-width: 260px; }
   .form-grid { grid-template-columns: repeat(3, minmax(150px, 1fr)); }
+}
+@media (max-width: 760px) {
+  .application-process-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .application-student-grid, .application-detail-grid, .print-config-grid, .person-dialog .form-grid, .role-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 960px) {
   .app-shell { grid-template-columns: minmax(0, 1fr); }
@@ -552,12 +595,15 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   dialog { padding: 18px; border-radius: var(--radius-lg); }
 }
 @media print {
-  .sidebar, .topbar, .sidebar-backdrop, form, .actions, button, .toast, .skip-link { display: none !important; }
+  .sidebar, .topbar, .sidebar-backdrop, form, .actions, button, .toast, .skip-link, dialog { display: none !important; }
   body, html { background: #fff; color: #000; }
   .app-shell { display: block; }
   .content-frame { max-width: none; padding: 0; }
   .dashboard-block, .metric, .table-wrap, .auth-card { box-shadow: none; }
   details { break-inside: avoid; }
+  .print-only { display: block !important; }
+  .print-meta-title { color: var(--accent); }
+  .print-meta-grid strong { color: #000; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

@@ -9,6 +9,8 @@ const authFixture={userId:'00000000-0000-0000-0000-000000000001',name:'Teste',em
 const people=[{id:1,unit:1,name:'Nome igual',birth:'2010-01-02',category:'Aluno',phone:'',email:''},{id:2,unit:1,name:'Nome igual',birth:'2011-03-04',category:'Aluno',phone:'',email:''}];
 const years=[{id:10,unit:1,name:'2026',periods:4,minGrade:6,minAttendance:75},{id:11,unit:1,name:'2027',periods:4,minGrade:6,minAttendance:75}];
 const classes=[{id:20,unit:1,year:10,yearName:'2026',name:'Grupo A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9}];
+const applicationStudent={id:3,unit:1,name:'Aluno Existente',cpf:'52998224725',birth:'2012-06-07',rgNumber:'12.345.678-9',phone:'11988887777',email:'aluno@example.com',currentSchool:'Escola Atual',motherName:'Mãe do Aluno',fatherName:'Pai do Aluno',hasPhoto:false};
+const applicationStudentDetail={student:{...applicationStudent,rgIssuer:'SSP',rgState:'SP',rgIssuedOn:'2018-02-03',nationality:'Brasileira',birthPlace:'São Paulo',gender:'Masculino',previousSchool:'',postalCode:'',street:'',houseNumber:'',complement:'',district:'',city:'',state:'',emergencyContactName:'',emergencyContactPhone:'',bloodType:'',allergies:'',medications:'',disabilities:'',specialNeeds:'',transportRequired:false,notes:''},guardians:[{id:70,relationship:'Mãe',name:'Mãe do Aluno',email:'mae@example.com',phone:'11977776666',cpf:'',rgNumber:'',occupation:'',workplace:'',legalResponsible:true,financialResponsible:true,authorizedPickup:true,livesWithStudent:true,priority:1,notes:'',hasPhoto:false}]};
 const enrollment={id:30,unit:1,student:2,studentName:'Nome igual',schoolClass:20,className:'Grupo A',year:10,yearName:'2026',origin:'Presencial',status:'Ativa',documentStatus:'Pendente',notes:'Preservar',financialStatus:'Não informado'};
 const doc={id:40,student:2,documentType:'Identificação',displayName:'Documento',fileName:'arquivo.pdf',sizeBytes:100,version:1,status:'Entregue',notes:'Preservar',enrollment:30};
 before(async()=>{
@@ -45,7 +47,8 @@ beforeEach(async()=>{
     else if(endpoint.endsWith('/enrollment-applications'))result=preEnrollmentsFixture;
     else if(endpoint.endsWith('/versions'))result=[];
     else if(/\/students\/\d+\/documents$/.test(endpoint))result=[doc];
-    else if(/\/students\/\d+$/.test(endpoint)){const student=people.find(item=>item.id===Number(endpoint.split('/').at(-1)));result={student,guardians:[]};}
+    else if(/\/students\/\d+$/.test(endpoint)){const id=Number(endpoint.split('/').at(-1));result=id===3?applicationStudentDetail:{student:people.find(item=>item.id===id),guardians:[]};}
+    else if(endpoint==='/api/v1/units/1/students'&&url.searchParams.get('query')){const term=url.searchParams.get('query').toLowerCase(),digits=term.replace(/\D/g,'');result=[applicationStudent].filter(item=>item.name.toLowerCase().includes(term)||(digits!==''&&item.cpf.includes(digits)));}
     else if(endpoint.endsWith('/students')||endpoint.endsWith('/people'))result=people;
     else if(endpoint.endsWith('/required-documents'))result=[{id:1,name:'Identificação',required:true,active:true,appliesTo:'Aluno'}];
     else if(endpoint.endsWith('/academic/years'))result=years;
@@ -57,6 +60,7 @@ beforeEach(async()=>{
   });
 });
 async function open(hash){await page.goto(base+'/#'+hash);await page.locator('#app[aria-busy]').waitFor({state:'detached'});assert.deepEqual(errors,[]);}
+async function confirmPrint(){const dialog=page.locator('dialog.print-dialog');await dialog.waitFor();await dialog.getByRole('button',{name:'Imprimir agora'}).click();await dialog.waitFor({state:'detached'});}
 async function go(hash){await page.evaluate(value=>location.hash=value,hash);await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('aria-busy'));await page.waitForTimeout(80);assert.deepEqual(errors,[]);}
 test('ficha mantém pessoa nos documentos e distingue homônimos',async()=>{
   await open('alunos?student=2');await page.locator('#app a[href="#documentos-aluno?student=2"]').click();await page.locator('#document-form').waitFor();
@@ -155,6 +159,7 @@ test('participantes usa tabela, ações em ícones e filtros na topbar',async()=
   assert.equal(await page.locator('#advanced-filter-count').innerText(),'1');
   await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
   await page.locator('[data-print-participants]').click();
+  await confirmPrint();
   assert.equal(await page.evaluate(()=>window.__printed),1);
   assert.deepEqual(errors,[]);
 });
@@ -169,11 +174,60 @@ test('pessoas e responsáveis usa + e imprimir no título',async()=>{
   assert.ok(actionsBox.x>titleBox.x&&actionsBox.y<titleBox.y+titleBox.height,'ações devem ficar na mesma linha do título');
   assert.equal(await page.locator('#person-form').isVisible(),false);
   assert.equal(await page.locator('details > summary').filter({hasText:'Cadastrar / complementar'}).count(),0);
+  assert.match(await page.locator('#app .table-wrap thead').innerText(),/CATEGORIA/);
+  assert.doesNotMatch(await page.locator('#app .table-wrap thead').innerText(),/NASCIMENTO|E-MAIL/);
+  assert.equal(await page.locator('#app .table-wrap tbody .icon-action').count(),4);
   await heading.getByRole('button',{name:'Cadastrar ou complementar pessoa'}).click();
+  assert.equal(await page.locator('#person-dialog').isVisible(),true);
   assert.equal(await page.locator('#person-form').isVisible(),true);
+  assert.equal(await page.locator('#person-form [name="phone"]').evaluate(el=>el.required),true);
+  assert.equal(await page.locator('#person-form [name="birth"]').evaluate(el=>el.required),true);
+  assert.equal(await page.locator('#person-form .photo-field').count(),0);
+  assert.equal(await page.locator('#person-form [name="photo"]').count(),1);
+  await page.locator('#person-form [data-close-person]').click();
+  assert.equal(await page.locator('#person-dialog').isVisible(),false);
   await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
   await heading.getByRole('button',{name:'Imprimir lista de pessoas e responsáveis'}).click();
+  await confirmPrint();
   assert.equal(await page.evaluate(()=>window.__printed),1);
+  assert.deepEqual(errors,[]);
+});
+test('filtros de pessoas ficam na barra universal e combinam critérios',async()=>{
+  await open('pessoas');
+  assert.equal(await page.locator('#app #people-filter').count(),0);
+  await page.locator('#advanced-search-toggle').click();
+  await page.locator('#advanced-search-panel').waitFor({state:'visible'});
+  assert.equal(await page.locator('#advanced-filter-slot #people-filter').count(),1);
+  await page.locator('#people-filter [name="category"]').selectOption('Professor');
+  await page.locator('#advanced-filter-submit').click();
+  await page.waitForFunction(()=>location.hash.includes('category=Professor'));
+  assert.match(await page.locator('#app .table-wrap tbody').innerText(),/Nenhum registro encontrado/);
+  assert.equal(await page.locator('#advanced-filter-count').innerText(),'1');
+  await go('pessoas?category=Aluno&contact=sem&birth=com&email=sem&photo=sem');
+  assert.equal(await page.locator('#app .table-wrap tbody tr:visible').count(),2);
+  assert.equal(await page.locator('#advanced-filter-count').innerText(),'5');
+});
+test('impressão permite personalizar metadados, formato e colunas',async()=>{
+  await open('alunos');
+  await page.locator('[data-print-participants]').click();
+  const dialog=page.locator('dialog.print-dialog');await dialog.waitFor();
+  assert.match(await dialog.innerText(),/Preparar impressão/);
+  assert.equal(await dialog.locator('[name="includeDate"]').isChecked(),true);
+  assert.equal(await dialog.locator('[name="includeUser"]').isChecked(),true);
+  assert.equal(await dialog.locator('[name="includeUnit"]').isChecked(),true);
+  assert.ok(await dialog.locator('[name="columns"]').count()>0);
+  await dialog.locator('[name="title"]').fill('Lista personalizada');
+  await dialog.locator('[name="orientation"]').selectOption('landscape');
+  await dialog.locator('[name="accent"]').fill('#ff0000');
+  await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
+  await dialog.getByRole('button',{name:'Imprimir agora'}).click();
+  await dialog.waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>window.__printed),1);
+  assert.match(await page.locator('#print-meta').textContent(),/Lista personalizada/);
+  assert.match(await page.locator('#print-meta').textContent(),/Unidade A/);
+  assert.match(await page.locator('#print-meta').textContent(),/Usuário/);
+  assert.match(await page.locator('#print-style').textContent(),/landscape/);
+  assert.match(await page.locator('#print-style').textContent(),/#ff0000/);
   assert.deepEqual(errors,[]);
 });
 test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),0);assert.equal(await page.locator('#student-document-filter select').inputValue(),'');});
@@ -192,9 +246,9 @@ test('participante troca o papel principal e passa para pessoas',async()=>{
   await page.locator('[data-change-role="2"]').click();
   const dialog=page.locator('dialog').filter({hasText:'Alterar papel'});
   await dialog.waitFor();
-  assert.match(await dialog.innerText(),/papel atual: Aluno/);
-  assert.equal(await dialog.locator('option[value="Voluntário"]').count(),1);
-  await dialog.locator('[name="role"]').selectOption('Professor');
+  assert.match(await dialog.innerText(),/papel atual: Participante \(aluno\)/);
+  assert.equal(await dialog.locator('input[name="role"][value="Voluntário"]').count(),1);
+  await dialog.locator('input[name="role"][value="Professor"]').check();
   await dialog.getByRole('button',{name:'Salvar papel'}).click();
   await page.waitForFunction(()=>location.hash.startsWith('#pessoas?category=Professor'));
   const write=writes.find(item=>item.path.endsWith('/people/2/role'));
@@ -392,6 +446,7 @@ test('matrículas remove formulários inline e abre nova inscrição em modal',a
  assert.equal(await heading.getByRole('button',{name:'Imprimir relatório'}).count(),1);
  await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
  await heading.getByRole('button',{name:'Imprimir relatório'}).click();
+ await confirmPrint();
  assert.equal(await page.evaluate(()=>window.__printed),1);
  await heading.getByRole('button',{name:'Nova matrícula'}).click();
  const card=page.locator('#enrollment-create-card');await card.waitFor();
@@ -483,10 +538,51 @@ test('documentos da inscrição exige motivo só na dispensa e estiliza arquivo'
  assert.equal(await file.evaluate(el=>el.required),true);
  assert.equal(await notes.isDisabled(),true);
 });
-test('pré-inscrição admite responsável com vínculo diferente de mãe e pai',async()=>{
- await open('prematriculas');await page.getByRole('button',{name:'Nova inscrição'}).click();await page.locator('#application-form').waitFor({state:'visible'});await page.locator('details').evaluateAll(nodes=>nodes.forEach(node=>node.open=true));
- await page.locator('#application-form [name="year"]').selectOption('10');await page.locator('#application-form [name="name"]').fill('Participante');await page.locator('#application-form [name="birth"]').fill('2010-01-02');await page.locator('[name="otherRelationship"]').fill('Avó');await page.locator('[name="otherName"]').fill('Responsável indicado');await page.locator('#application-form button').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Inscrição recebida.');
- const write=writes.find(item=>item.path.endsWith('/enrollment-applications'));const guardian=JSON.parse(write.body).student.additionalGuardians[0];assert.equal(guardian.relationship,'Avó');assert.equal(guardian.person.authorizedPickup,false);
+test('nova inscrição é rápida, sugere aluno e reaproveita cadastro existente',async()=>{
+ await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([...classes,{...classes[0],id:21,year:11,yearName:'2027',name:'Grupo B'}])}));
+ await open('prematriculas');
+ assert.doesNotMatch(await page.locator('#app').innerText(),/Pré-matrícula para um novo participante|Saúde: um campo vazio/);
+ await page.getByRole('button',{name:'Nova inscrição'}).click();
+ const form=page.locator('#application-form');await form.waitFor({state:'visible'});
+ assert.equal(await form.locator('[name="year"]').inputValue(),'11');
+ assert.deepEqual(await form.locator('[name="year"] option').evaluateAll(options=>options.map(option=>option.textContent.trim())),['Selecione','2026','2027']);
+ assert.equal(await form.locator('[name="desiredClass"]').evaluate(el=>el.required),true);
+ assert.equal(await form.locator('[name="kind"]').evaluate(el=>el.required),true);
+ assert.equal(await form.locator('[name="origin"]').evaluate(el=>el.required),false);
+ assert.equal(await form.locator('[name="birth"]').count(),0);
+ assert.equal(await form.locator('[name="motherName"]').count(),0);
+ assert.deepEqual(await form.locator('[name="desiredClass"] option').evaluateAll(options=>options.map(option=>option.textContent.trim())),['Selecione','Grupo B']);
+ await form.locator('[name="name"]').fill('Aluno Ex');
+ await page.waitForTimeout(350);
+ assert.equal(await page.locator('#application-student-name-options option').count(),1);
+ assert.match(await page.locator('#application-search-status').innerText(),/1 cadastro/);
+ await form.locator('[name="name"]').fill('Aluno Existente');
+ await form.locator('[name="name"]').press('Tab');
+ await page.locator('#application-match').waitFor({state:'visible'});
+ assert.match(await page.locator('#application-match').innerText(),/Cadastro localizado/);
+ assert.match(await page.locator('#application-match').innerText(),/Informações pendentes/);
+ assert.match(await page.locator('#application-match').innerText(),/RG/);
+ assert.equal(await form.locator('[name="studentId"]').inputValue(),'3');
+ assert.equal(await form.locator('[name="cpf"]').inputValue(),'529.982.247-25');
+ await form.locator('[name="name"]').fill('');
+ await form.locator('[name="cpf"]').fill('52998224725');
+ await page.waitForTimeout(350);
+ assert.equal(await page.locator('#application-student-cpf-options option').count(),1);
+ await form.locator('[name="cpf"]').press('Enter');
+ await page.locator('#application-match').waitFor({state:'visible'});
+ assert.equal(await form.locator('[name="name"]').inputValue(),'Aluno Existente');
+ await page.locator('[data-close-application]').click();
+ await page.getByRole('button',{name:'Nova inscrição'}).click();
+ assert.equal(await form.locator('[name="name"]').inputValue(),'');
+ await form.locator('[name="name"]').fill('Novo Aluno');
+ assert.equal(await form.locator('[name="name"]').inputValue(),'Novo Aluno');
+ await form.locator('[name="cpf"]').fill('');
+ await form.locator('[name="desiredClass"]').selectOption('21');
+ await form.locator('button').filter({hasText:'Enviar inscrição'}).click();
+ await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Inscrição recebida.');
+const write=writes.find(item=>item.path.endsWith('/enrollment-applications'));const body=JSON.parse(write.body);
+ assert.equal(body.year,11);assert.equal(body.desiredClass,21);assert.equal(body.kind,'Nova matrícula');assert.equal(body.origin,'Portal de pré-matrícula');
+ assert.deepEqual(body.student,{name:'Novo Aluno',cpf:''});assert.equal(body.studentId,undefined);
 });
 test('login com código e escolha de unidade',async()=>{
   requireLogin=true;
@@ -588,6 +684,7 @@ test('histórico da unidade encerra o ano e lança participantes',async()=>{
   assert.equal(await report.count(),1);
   await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
   await report.click();
+  await confirmPrint();
   assert.equal(await page.evaluate(()=>window.__printed),1);
   page.once('dialog',dialog=>dialog.accept());
   await page.locator('[data-close-year]').click();

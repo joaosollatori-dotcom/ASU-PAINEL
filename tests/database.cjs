@@ -55,8 +55,9 @@ test('migrações preservam registros; quantidades mantêm precisão; acessos e 
     }
     assert.equal((await db.query('SELECT count(*)::int n FROM access_invitations')).rows[0].n, 0);
 
-    const applicationColumns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema='asu' AND table_name='enrollment_applications'");
+    const applicationColumns = await db.query("SELECT column_name, is_nullable FROM information_schema.columns WHERE table_schema='asu' AND table_name='enrollment_applications'");
     assert.ok(applicationColumns.rows.some((row) => row.column_name === 'student'));
+    assert.equal(applicationColumns.rows.find((row) => row.column_name === 'birth_date').is_nullable, 'YES');
 
     await db.exec("INSERT INTO people(id,unit,name,category,birth) VALUES(2,1,'Participante Pré','Aluno','2011-01-01');");
     await db.query("INSERT INTO enrollment_applications(id,unit,year,kind,student,student_name,birth_date,guardian_name,guardian_phone) VALUES(2,1,1,'Rematrícula',2,'Participante Pré','2011-01-01','Responsável','000')");

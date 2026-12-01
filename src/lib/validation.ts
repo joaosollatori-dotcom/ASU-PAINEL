@@ -257,6 +257,7 @@ export const applicationInputSchema = z.object({
   desiredClass: optionalInt,
   kind: z.string().min(1, 'Informe o tipo.'),
   origin: optionalText,
+  studentId: optionalInt,
   student: studentInputSchema,
 });
 

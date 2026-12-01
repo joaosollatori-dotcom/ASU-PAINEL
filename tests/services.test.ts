@@ -149,6 +149,34 @@ test('inscrição convertida em matrícula e rematrícula por link', async () =>
   assert.equal(reenrolled.previous, enrollment.id);
 });
 
+test('inscrição rápida aceita dados mínimos e reutiliza aluno existente', async () => {
+  const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
+  await saveSettings(db, 1, schoolClass.year, { portalEnabled: true, reenrollmentEnabled: true });
+  const minimal = await createApplication(db, 1, {
+    year: schoolClass.year,
+    desiredClass: schoolClass.id,
+    kind: 'Nova matrícula',
+    student: { name: 'Aluno Mínimo' },
+  });
+  assert.equal(minimal.birthDate, null);
+  assert.equal(minimal.student, null);
+  await updateApplicationStatus(db, 1, minimal.id, 'Deferida', 'ok');
+  const enrollment = await convertApplication(db, 1, minimal.id, schoolClass.id, 'Portal');
+  assert.equal(enrollment.studentName, 'Aluno Mínimo');
+  assert.equal((await requireStudent(db, 1, enrollment.student)).student.birth, '');
+
+  const existing = await createStudent(db, 1, { name: 'Aluno Vinculado', birth: '2012-09-10', mother: { name: 'Mãe Vinculada', phone: '11955554444' } });
+  const linked = await createApplication(db, 1, {
+    year: schoolClass.year,
+    kind: 'Nova matrícula',
+    studentId: existing.student.id,
+    student: { name: existing.student.name, cpf: existing.student.cpf },
+  });
+  assert.equal(linked.student, existing.student.id);
+  assert.equal(linked.studentName, 'Aluno Vinculado');
+  assert.equal(linked.guardianName, 'Mãe Vinculada');
+});
+
 test('transferência, rematrícula, encerramento e histórico', async () => {
   const year = await createYear(db, 1, { name: '2033', periods: 4, minGrade: 6, minAttendance: 75 });
   const first = await createClass(db, 1, { year: year.id, name: 'Grupo C', shift: 'Tarde', capacity: 10, evaluationMode: 'Notas' });
