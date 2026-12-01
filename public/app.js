@@ -715,6 +715,7 @@ function initShell() {
   $("#sidebar-backdrop")?.addEventListener("click", () => setNavOpen(false));
   window.addEventListener("scroll", hideNavFlyout, true);
   window.addEventListener("resize", hideNavFlyout);
+  window.addEventListener("resize", syncHeadingActions);
   document.addEventListener("click", event=>{if(!event.target.closest(".nav-toggle")&&!event.target.closest("#nav-flyout"))hideNavFlyout();});
   $("#main-nav")?.addEventListener("click", event => { if (event.target.closest("a")) setNavOpen(false); });
   $("#account-button")?.addEventListener("click", event => { event.stopPropagation(); toggleAccountMenu(); });
@@ -1178,7 +1179,7 @@ async function enrollmentsPage() {
   const unlinkedSection=showUnlinked
     ? `<h2>Cadastros sem matrícula ativa (${unlinkedStudents.length})</h2>${table(["Participante","Nascimento","Contato","E-mail","Ações"],unlinkedRows)}`
     : "";
-  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions"><button type="button" class="button-secondary" data-new-enrollment>Nova matrícula</button><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.pdf" aria-label="Baixar relatório em PDF" title="Baixar relatório em PDF">${icons.download}</a><a class="icon-action" href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`)+`<form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
+  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-new-enrollment aria-label="Nova matrícula" title="Nova matrícula">${icons.plus}</button><a class="icon-action" data-secondary-action href="${apiBase}/api/v1/units/${currentUnit}/enrollments/report.pdf" aria-label="Baixar relatório em PDF" title="Baixar relatório em PDF">${icons.download}</a><a class="icon-action" data-secondary-action href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`)+`<form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
 }
 
 async function meetingsPage() {
@@ -1815,6 +1816,21 @@ function bindAccess(route) {
   document.querySelectorAll("[data-profile-permissions]").forEach(button=>button.onclick=async()=>{try{const permissions=await request(`/api/v1/access/profiles/${button.dataset.profilePermissions}/permissions`);const dialog=document.createElement("dialog");dialog.innerHTML=`<h2>Permissões do perfil</h2>${permissions.length?`<ul>${permissions.map(code=>`<li><code>${esc(code)}</code></li>`).join("")}</ul>`:"<p>Nenhuma permissão.</p>"}<button>Fechar</button>`;document.body.append(dialog);dialog.querySelector("button").onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();dialog.showModal();}catch(error){reportError(error);}});
 }
 
+function syncHeadingActions() {
+  document.querySelectorAll("[data-heading-actions]").forEach(group=>{
+    const heading=group.closest(".page-heading");
+    if(!heading)return;
+    const title=heading.firstElementChild;
+    if(!group.dataset.fullWidth){
+      const gap=parseFloat(getComputedStyle(group).columnGap)||0;
+      const items=[...group.children];
+      group.dataset.fullWidth=items.reduce((sum,item)=>sum+item.getBoundingClientRect().width,0)+gap*Math.max(0,items.length-1);
+    }
+    const required=title.getBoundingClientRect().width+100+Number(group.dataset.fullWidth);
+    heading.classList.toggle("heading-actions-condensed",required>heading.clientWidth);
+  });
+}
+
 function renderFooter() {
   syncShell();
 }
@@ -1866,6 +1882,7 @@ async function render() {
     bindAccess(route);
     enhancePage(route);
     renderFooter();
+    syncHeadingActions();
     if (pending) requestAnimationFrame(() => window.scrollTo({top: pending.scrollY, behavior: "auto"}));
     connectionState(previewMode?"Demonstração":"Conexão disponível",true);
   } catch(error) {

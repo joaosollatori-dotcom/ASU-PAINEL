@@ -349,7 +349,7 @@ test('matrículas remove formulários inline e abre nova inscrição em modal',a
  const heading=page.locator('.page-heading-actions');
  assert.equal(await heading.getByRole('button',{name:'Nova matrícula'}).count(),1);
  assert.equal(await heading.locator('a.icon-action').count(),2);
- assert.equal((await heading.innerText()).trim(),'Nova matrícula');
+ assert.equal((await heading.innerText()).trim(),'');
  assert.match(await heading.locator('a[aria-label="Baixar relatório em PDF"]').getAttribute('href'),/\/enrollments\/report\.pdf$/);
  await heading.getByRole('button',{name:'Nova matrícula'}).click();
  const card=page.locator('#enrollment-create-card');await card.waitFor();
@@ -364,6 +364,26 @@ test('matrículas remove formulários inline e abre nova inscrição em modal',a
  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Matrícula registrada'));
  const body=JSON.parse(writes.find(write=>write.path.endsWith('/enrollments')).body);
  assert.equal(body.student,1);assert.equal(body.schoolClass,20);assert.equal(body.origin,'Matrícula presencial');
+});
+test('ações de matrícula só descem quando faltam 100px para o título',async()=>{
+ await open('matriculas');
+ const heading=page.locator('.page-heading');
+ const actions=page.locator('[data-heading-actions]');
+ const report=page.locator('[data-secondary-action]').first();
+ await page.setViewportSize({width:600,height:800});await page.waitForTimeout(120);
+ let titleBox=await heading.locator('h1').boundingBox(),actionsBox=await actions.boundingBox();
+ assert.ok(actionsBox.y<titleBox.y+titleBox.height,'ações devem ficar na mesma linha a 600px');
+ assert.equal(await report.isVisible(),true);
+ await page.setViewportSize({width:500,height:800});await page.waitForTimeout(120);
+ titleBox=await heading.locator('h1').boundingBox();actionsBox=await actions.boundingBox();
+ assert.ok(actionsBox.y<titleBox.y+titleBox.height,'nova matrícula deve ficar na mesma linha a 500px');
+ assert.equal(await report.isVisible(),false);
+ assert.equal(await page.locator('[data-secondary-action]').count(),2);
+ assert.equal(await page.locator('[data-new-enrollment]').isVisible(),true);
+ await page.setViewportSize({width:390,height:800});await page.waitForTimeout(120);
+ assert.equal(await page.locator('[data-new-enrollment]').isVisible(),true);
+ assert.equal(await report.isVisible(),false);
+ await page.setViewportSize({width:1280,height:720});
 });
 test('pré-inscrição admite responsável com vínculo diferente de mãe e pai',async()=>{
  await open('prematriculas');await page.locator('details').evaluateAll(nodes=>nodes.forEach(node=>node.open=true));
