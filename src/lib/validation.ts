@@ -194,6 +194,7 @@ export const stockItemInputSchema = z.object({
   name: z.string().min(1, 'Informe o nome.'),
   code: z.string().min(1, 'Informe o código.'),
   measure: z.string().min(1, 'Informe a medida.'),
+  variations: z.array(z.string().trim().min(1)).max(50, 'Informe no máximo 50 variações.').optional().default([]),
 });
 
 export const movementInputSchema = z.object({

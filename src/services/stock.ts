@@ -10,6 +10,7 @@ export interface Item {
   code: string;
   measure: string;
   balance: number;
+  variations: string[];
 }
 
 export interface Movement {
@@ -37,10 +38,16 @@ export interface MovementInput {
   recipientReference?: string;
 }
 
+function normalizeVariations(value: unknown): string[] {
+  const list = Array.isArray(value) ? value : [];
+  return [...new Set(list.map((entry) => String(entry).trim()).filter(Boolean))].slice(0, 50);
+}
+
 export async function items(db: Database, unit: number): Promise<Item[]> {
   await requireUnit(db, unit);
   const rows = await query<Record<string, unknown>>(db, sql`
-    SELECT i.id, i.unit, i.name, i.code, i.measure, coalesce(sum(m.delta), 0) balance
+    SELECT i.id, i.unit, i.name, i.code, i.measure, coalesce(i.variations, '[]'::jsonb) variations,
+           coalesce(sum(m.delta), 0) balance
     FROM stock_items i LEFT JOIN stock_movements m ON m.item = i.id AND m.unit = i.unit
     WHERE i.unit = ${unit} GROUP BY i.id ORDER BY i.name
   `);
@@ -51,21 +58,26 @@ export async function items(db: Database, unit: number): Promise<Item[]> {
     code: String(entry.code ?? ''),
     measure: String(entry.measure ?? ''),
     balance: Number(entry.balance ?? 0),
+    variations: normalizeVariations(entry.variations),
   }));
 }
 
-async function createItemImpl(db: Database, unit: number, name: string, code: string, measure: string): Promise<Item> {
+async function createItemImpl(db: Database, unit: number, name: string, code: string, measure: string, variations: unknown = []): Promise<Item> {
   await requireUnit(db, unit);
   const id = await scalar<number>(db, sql`
-    INSERT INTO stock_items(unit, name, code, measure) VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}) RETURNING id
+    INSERT INTO stock_items(unit, name, code, measure, variations)
+    VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}, ${JSON.stringify(normalizeVariations(variations))}::jsonb)
+    RETURNING id
   `);
   return (await items(db, unit)).find((entry) => entry.id === Number(id))!;
 }
 
-async function updateItemImpl(db: Database, unit: number, id: number, name: string, code: string, measure: string): Promise<Item> {
+async function updateItemImpl(db: Database, unit: number, id: number, name: string, code: string, measure: string, variations: unknown = []): Promise<Item> {
   await requireUnit(db, unit);
   const changed = await scalar<number>(db, sql`
-    UPDATE stock_items SET name = ${name.trim()}, code = ${code.trim()}, measure = ${measure.trim()}
+    UPDATE stock_items
+    SET name = ${name.trim()}, code = ${code.trim()}, measure = ${measure.trim()},
+        variations = ${JSON.stringify(normalizeVariations(variations))}::jsonb
     WHERE unit = ${unit} AND id = ${id} RETURNING id
   `);
   if (changed == null) throw new NotFoundError('Material não encontrado nesta unidade.');

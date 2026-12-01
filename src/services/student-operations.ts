@@ -49,6 +49,8 @@ export interface UniformRequest {
   quantity: number;
   status: string;
   stockItem: number | null;
+  deliveredMovement: number | null;
+  returnedMovement: number | null;
   requestedOn: string | null;
   deliveredOn: string | null;
   returnedOn: string | null;
@@ -297,7 +299,8 @@ export async function uniforms(db: Database, unit: number, student: number | nul
   if (student != null) await requireStudent(db, unit, student);
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT u.id, u.unit, u.student, p.name "studentName", u.enrollment, u.item, u.size, u.quantity, u.status,
-      u.stock_item "stockItem", u.requested_on "requestedOn", u.delivered_on "deliveredOn", u.returned_on "returnedOn",
+      u.stock_item "stockItem", u.delivered_movement "deliveredMovement", u.returned_movement "returnedMovement",
+      u.requested_on "requestedOn", u.delivered_on "deliveredOn", u.returned_on "returnedOn",
       u.condition_on_return "conditionOnReturn", u.notes, u.created_at "createdAt", u.updated_at "updatedAt"
     FROM uniform_requests u JOIN people p ON p.id = u.student WHERE u.unit = ${unit} ${filter}
     ORDER BY u.requested_on DESC, u.id DESC
@@ -317,6 +320,8 @@ function toUniform(entry: Record<string, unknown>): UniformRequest {
     quantity: Number(entry.quantity ?? 1),
     status: String(entry.status ?? ''),
     stockItem: entry.stockItem == null ? null : Number(entry.stockItem),
+    deliveredMovement: entry.deliveredMovement == null ? null : Number(entry.deliveredMovement),
+    returnedMovement: entry.returnedMovement == null ? null : Number(entry.returnedMovement),
     requestedOn: dateOnly(entry.requestedOn),
     deliveredOn: dateOnly(entry.deliveredOn),
     returnedOn: dateOnly(entry.returnedOn),
@@ -334,14 +339,29 @@ async function requestUniformImpl(
   input: { item: string; size: string; quantity: number; enrollment?: number | null; notes?: string; stockItem?: number | null },
 ): Promise<UniformRequest> {
   await requireStudent(db, unit, student);
-  if (input.stockItem != null && !(await stockItems(db, unit)).some((entry) => entry.id === input.stockItem)) {
-    throw new BusinessError('Material não encontrado nesta unidade.');
-  }
+  const stock = await stockItems(db, unit);
+  const linked = input.stockItem != null
+    ? stock.find((entry) => entry.id === input.stockItem)
+    : stock.find((entry) => entry.name.trim().toLocaleLowerCase('pt-BR') === input.item.trim().toLocaleLowerCase('pt-BR'));
+  if (input.stockItem != null && !linked) throw new BusinessError('Material não encontrado nesta unidade.');
   const id = await scalar<number>(db, sql`
     INSERT INTO uniform_requests(unit, student, enrollment, item, size, quantity, notes, stock_item)
     VALUES (${unit}, ${student}, ${input.enrollment ?? null}, ${input.item.trim()}, ${input.size.trim()},
-      ${input.quantity}, ${clean(input.notes)}, ${input.stockItem ?? null}) RETURNING id
+      ${input.quantity}, ${clean(input.notes)}, ${linked?.id ?? null}) RETURNING id
   `);
+  if (linked) {
+    const movement = await stockMove(db, unit, {
+      item: linked.id,
+      direction: 'Saída',
+      quantity: input.quantity,
+      note: `Uniforme: solicitação ${id}`,
+      purpose: 'Distribuição',
+      recipientType: 'Pessoa',
+      person: student,
+      recipientReference: '',
+    });
+    await db.execute(sql`UPDATE uniform_requests SET delivered_movement = ${movement.id} WHERE unit = ${unit} AND id = ${id}`);
+  }
   return requireUniform(db, unit, Number(id));
 }
 
@@ -359,23 +379,30 @@ async function updateUniformStatusImpl(
   if (input.status === 'Devolvido' && current.status !== 'Entregue') {
     throw new BusinessError('Somente uniforme entregue pode ser devolvido.');
   }
-  if (current.stockItem != null && ['Entregue', 'Devolvido'].includes(input.status)) {
-    const delivery = input.status === 'Entregue';
+  if (current.stockItem != null && input.status === 'Entregue' && current.deliveredMovement == null) {
     const movement = await stockMove(db, unit, {
       item: current.stockItem,
-      direction: delivery ? 'Saída' : 'Entrada',
+      direction: 'Saída',
       quantity: current.quantity,
       note: `Uniforme: solicitação ${id}`,
-      purpose: delivery ? 'Distribuição' : 'Movimento',
-      recipientType: delivery ? 'Pessoa' : '',
-      person: delivery ? current.student : null,
+      purpose: 'Distribuição',
+      recipientType: 'Pessoa',
+      person: current.student,
       recipientReference: '',
     });
-    if (delivery) {
-      await db.execute(sql`UPDATE uniform_requests SET delivered_movement = ${movement.id} WHERE unit = ${unit} AND id = ${id}`);
-    } else {
-      await db.execute(sql`UPDATE uniform_requests SET returned_movement = ${movement.id} WHERE unit = ${unit} AND id = ${id}`);
-    }
+    await db.execute(sql`UPDATE uniform_requests SET delivered_movement = ${movement.id} WHERE unit = ${unit} AND id = ${id}`);
+  } else if (current.stockItem != null && input.status === 'Devolvido' && current.returnedMovement == null) {
+    const movement = await stockMove(db, unit, {
+      item: current.stockItem,
+      direction: 'Entrada',
+      quantity: current.quantity,
+      note: `Uniforme: solicitação ${id}`,
+      purpose: 'Movimento',
+      recipientType: '',
+      person: null,
+      recipientReference: '',
+    });
+    await db.execute(sql`UPDATE uniform_requests SET returned_movement = ${movement.id} WHERE unit = ${unit} AND id = ${id}`);
   }
   if (!UNIFORM_STATUSES.includes(input.status)) throw new BusinessError('Situação de uniforme inválida.');
   const delivered = input.status === 'Entregue' ? new Date().toISOString().slice(0, 10) : current.deliveredOn;
@@ -392,7 +419,8 @@ async function updateUniformStatusImpl(
 async function requireUniform(db: Database, unit: number, id: number): Promise<UniformRequest> {
   const found = await row<Record<string, unknown>>(db, sql`
     SELECT u.id, u.unit, u.student, p.name "studentName", u.enrollment, u.item, u.size, u.quantity, u.status,
-      u.stock_item "stockItem", u.requested_on "requestedOn", u.delivered_on "deliveredOn", u.returned_on "returnedOn",
+      u.stock_item "stockItem", u.delivered_movement "deliveredMovement", u.returned_movement "returnedMovement",
+      u.requested_on "requestedOn", u.delivered_on "deliveredOn", u.returned_on "returnedOn",
       u.condition_on_return "conditionOnReturn", u.notes, u.created_at "createdAt", u.updated_at "updatedAt"
     FROM uniform_requests u JOIN people p ON p.id = u.student WHERE u.unit = ${unit} AND u.id = ${id}
   `);

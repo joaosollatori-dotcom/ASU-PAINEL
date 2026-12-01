@@ -55,7 +55,7 @@ beforeEach(async()=>{
     else if(endpoint.endsWith('/academic/classes'))result=classes;
     else if(endpoint.endsWith('/academic/subjects'))result=[{id:50,schoolClass:20,name:'Matemática',teacherName:'Educador'}];
     else if(endpoint.endsWith('/enrollments'))result=[enrollment];
-    else if(endpoint.endsWith('/stock/items'))result=[{id:60,name:'Arroz',measure:'kg',code:'ARZ',balance:10.5}];
+    else if(endpoint.endsWith('/stock/items'))result=[{id:60,name:'Camiseta',measure:'un',code:'CAM',balance:10.5,variations:['P','M','G']}];
     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)});
   });
 });
@@ -387,9 +387,68 @@ test('diário limita etapas; biblioteca vazia bloqueia empréstimo',async()=>{
   await go('emprestimos');assert.equal(await page.locator('#loan-form button').isDisabled(),true);assert.equal(await page.locator('[name="dueOn"]').inputValue(),'');
 });
 test('estoque aceita frações e identifica destinatário deliberadamente',async()=>{
-  await open('almoxarifado');assert.equal(await page.locator('[name="quantity"]').getAttribute('step'),'0.001');
+  await open('almoxarifado');
+  assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);
+  assert.equal(await page.locator('.page-heading-actions [data-open-stock-movement]').count(),1);
+  const dialog=page.locator('#stock-movement-dialog');
+  assert.equal(await dialog.evaluate(element=>element.open),false);
+  await page.locator('[data-open-stock-movement]').click();
+  assert.equal(await dialog.evaluate(element=>element.open),true);
+  assert.equal(await page.locator('[name="quantity"]').getAttribute('step'),'0.001');
   await page.locator('[name="purpose"]').selectOption('Distribuição');assert.equal(await page.locator('#movement-form [name="direction"]').inputValue(),'Saída');
   assert.equal(await page.locator('[name="person"]').getAttribute('required'),'');await page.locator('[name="recipientType"]').selectOption('Evento');assert.equal(await page.locator('[name="recipientReference"]').getAttribute('required'),'');
+  assert.equal(await page.locator('#app table thead th').count(),7);
+  assert.equal(await page.locator('#app tbody tr').count(),1);
+  assert.deepEqual(await page.locator('#app tbody tr td').allTextContents(),['—','—','—','—','—','—','—']);
+});
+test('uniformes usa nomes completos, sugestões e baixa estoque sem vínculo manual',async()=>{
+  await page.route('**/api/v1/units/1/students',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:1,unit:1,name:'Ana Aluna',birth:'2010-01-02',category:'Aluno'},{id:2,unit:1,name:'Beto Aluno',birth:'2011-03-04',category:'Aluno'}])}));
+  await open('uniformes');
+  assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);
+  assert.equal(await page.locator('#uniform-form select[name="stockItem"]').count(),0);
+  assert.deepEqual(await page.locator('#uniform-student-options option').evaluateAll(options=>options.map(option=>option.value)),['Ana Aluna','Beto Aluno']);
+  await page.locator('#uniform-form [name="student"]').fill('Ana Aluna');
+  await page.locator('#uniform-form [name="item"]').fill('Camiseta');
+  const sizes=await page.locator('#uniform-size-options option').evaluateAll(options=>options.map(option=>option.value));
+  for(const size of ['P','M','G'])assert.ok(sizes.includes(size));
+  await page.locator('#uniform-form [name="size"]').fill('M');
+  await page.locator('#uniform-form [name="quantity"]').fill('2');
+  await page.locator('#uniform-form button').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('registrada'));
+  const write=writes.find(item=>item.path.endsWith('/students/1/uniforms'));assert.ok(write);
+  assert.deepEqual(JSON.parse(write.body),{item:'Camiseta',size:'M',quantity:2,enrollment:null,notes:''});
+});
+test('materiais cadastram variações até 50',async()=>{
+  await open('materiais?new=1');
+  const field=page.locator('#item-form [data-variations-field]');
+  assert.equal(await field.isHidden(),true);
+  await page.locator('#item-form [data-variations-toggle]').check();
+  assert.equal(await field.isVisible(),true);
+  await page.locator('#item-form [name="code"]').fill('CAM2');
+  await page.locator('#item-form [name="name"]').fill('Camiseta infantil');
+  await page.locator('#item-form [name="measure"]').fill('un');
+  await page.locator('#item-form [name="variations"]').fill(Array.from({length:51},(_,index)=>`V${index+1}`).join('\n'));
+  await page.locator('#item-form button').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('salvo'));
+  const itemWrite=writes.find(item=>item.path.endsWith('/stock/items'));assert.ok(itemWrite);
+  const variations=JSON.parse(itemWrite.body).variations;
+  assert.equal(variations.length,50);assert.equal(variations[0],'V1');assert.equal(variations.at(-1),'V50');
+});
+test('estoque cadastra material com variações dentro da movimentação',async()=>{
+  await open('almoxarifado');
+  await page.locator('[data-open-stock-movement]').click();
+  await page.locator('#inline-item').click();
+  const inline=page.locator('dialog').filter({has:page.getByRole('button',{name:'Salvar material'})});
+  assert.equal(await inline.locator('[data-variations-field]').isHidden(),true);
+  await inline.locator('[data-variations-toggle]').check();
+  await inline.locator('[name="code"]').fill('BLUSA');
+  await inline.locator('[name="name"]').fill('Blusa');
+  await inline.locator('[name="measure"]').fill('un');
+  await inline.locator('[name="variations"]').fill('Único');
+  await inline.getByRole('button',{name:'Salvar material'}).click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('cadastrado'));
+  const inlineWrite=writes.filter(item=>item.path.endsWith('/stock/items')).at(-1);assert.ok(inlineWrite);
+  assert.deepEqual(JSON.parse(inlineWrite.body).variations,['Único']);
 });
 test('presença começa não registrada e salva por encontro com observação',async()=>{
   await page.route('**/meetings*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:70,date:'2026-11-28',topic:'Encontro'}])}));

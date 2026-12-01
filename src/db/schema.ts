@@ -384,6 +384,7 @@ export const stockItems = pgTable('stock_items', {
   name: text('name').notNull(),
   code: text('code').notNull(),
   measure: text('measure').notNull(),
+  variations: jsonb('variations').$type<string[]>().notNull().default([]),
 });
 
 export const stockMovements = pgTable('stock_movements', {

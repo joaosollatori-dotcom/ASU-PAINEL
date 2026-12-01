@@ -12,7 +12,7 @@ import { closePeriod, diary, results, saveDiary } from '../src/services/grades';
 import { attendance, create as createMeeting, saveAttendance } from '../src/services/meetings';
 import { createItem, items, move } from '../src/services/stock';
 import { createBook, createCopy, giveBack, loan } from '../src/services/library';
-import { documents, replaceFile, upload, versions } from '../src/services/student-operations';
+import { documents, replaceFile, requestUniform, updateUniformStatus, upload, versions } from '../src/services/student-operations';
 import { addApplicationDocument, acceptInvitation, convertApplication, createApplication, createInvitation, createPhase, phases, preEnroll, saveSettings, updateApplicationStatus } from '../src/services/enrollment-operations';
 import { create as createEvent, list as listEvents } from '../src/services/events';
 import { create as createGallery, list as listGallery } from '../src/services/gallery';
@@ -101,11 +101,25 @@ test('encontros e presença', async () => {
 });
 
 test('estoque com saldo e distribuição', async () => {
-  const item = await createItem(db, 1, 'Arroz', 'AR', 'kg');
+  const item = await createItem(db, 1, 'Arroz', 'AR', 'kg', ['P', 'M', 'G']);
+  assert.deepEqual(item.variations, ['P', 'M', 'G']);
   await move(db, 1, { item: item.id, direction: 'Entrada', quantity: 10 });
   await move(db, 1, { item: item.id, direction: 'Saída', quantity: 2.5 });
   assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 7.5);
   await assert.rejects(move(db, 1, { item: item.id, direction: 'Saída', quantity: 100 }));
+});
+
+test('uniforme baixa o estoque ao solicitar e não duplica na entrega', async () => {
+  const item = await createItem(db, 1, 'Camiseta', 'CAM', 'un', ['P', 'M', 'G']);
+  await move(db, 1, { item: item.id, direction: 'Entrada', quantity: 5 });
+  const student = (await searchStudents(db, 1, 'Ana'))[0];
+  const request = await requestUniform(db, 1, student.id, { item: 'camiseta', size: 'M', quantity: 2 });
+  assert.equal(request.stockItem, item.id);
+  assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 3);
+  await updateUniformStatus(db, 1, request.id, { status: 'Entregue' });
+  assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 3);
+  await updateUniformStatus(db, 1, request.id, { status: 'Devolvido' });
+  assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 5);
 });
 
 test('biblioteca: empréstimo e devolução', async () => {

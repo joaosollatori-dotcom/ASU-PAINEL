@@ -68,12 +68,12 @@ resources.get('/api/v1/units/:unitId/stock/items', requirePermission('stock.read
 
 resources.post('/api/v1/units/:unitId/stock/items', requirePermission('stock.manage'), async (c) => {
   const input = await parseBody(c, stockItemInputSchema);
-  return c.json(await createItem(c.get('db'), Number(c.req.param('unitId')), input.name, input.code, input.measure), 201);
+  return c.json(await createItem(c.get('db'), Number(c.req.param('unitId')), input.name, input.code, input.measure, input.variations), 201);
 });
 
 resources.put('/api/v1/units/:unitId/stock/items/:id', requirePermission('stock.manage'), async (c) => {
   const input = await parseBody(c, stockItemInputSchema);
-  return c.json(await updateItem(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input.name, input.code, input.measure));
+  return c.json(await updateItem(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input.name, input.code, input.measure, input.variations));
 });
 
 resources.get('/api/v1/units/:unitId/stock/movements', requirePermission('stock.read'), async (c) =>
