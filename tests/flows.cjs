@@ -530,6 +530,44 @@ test('inscrição indeferida vira arquivada e só aparece no filtro',async()=>{
  assert.match(await page.locator('#app table tbody').innerText(),/Arquivada/);
  assert.equal(await page.locator('#app table tbody tr:visible').count(),1);
 });
+test('deferir remove as decisões da linha',async()=>{
+ preEnrollmentsFixture=[{id:95,year:10,student:1,studentName:'Pendente',kind:'Nova matrícula',yearName:'2026',guardianName:'Resp A',guardianPhone:'',origin:'Portal',status:'Recebida'}];
+ await page.route('**/enrollment-applications/*/status',async route=>{
+  const body=JSON.parse(route.request().postData());
+  const item=preEnrollmentsFixture.find(entry=>entry.id===Number(route.request().url().split('/').at(-2)));
+  item.status=body.status;
+  await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(item)});
+ });
+ await open('prematriculas');
+ page.once('dialog',dialog=>dialog.accept('ok'));
+ await page.locator('[data-application-status][data-status="Deferida"]').click();
+ await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Inscrição atualizada'));
+ assert.match(await page.locator('#app table tbody').innerText(),/Deferida/);
+ assert.equal(await page.locator('[data-application-status]').count(),0);
+ assert.equal(await page.locator('[data-convert-application]').count(),1);
+});
+test('indeferir arquiva e oculta a inscrição',async()=>{
+ preEnrollmentsFixture=[{id:96,year:10,student:1,studentName:'Recusada',kind:'Nova matrícula',yearName:'2026',guardianName:'Resp A',guardianPhone:'',origin:'Portal',status:'Recebida'}];
+ await page.route('**/enrollment-applications/*/status',async route=>{
+  const body=JSON.parse(route.request().postData());
+  const item=preEnrollmentsFixture.find(entry=>entry.id===Number(route.request().url().split('/').at(-2)));
+  item.status=body.status;
+  await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(item)});
+ });
+ await open('prematriculas');
+ page.once('dialog',dialog=>dialog.accept('ok'));
+ await page.locator('[data-application-status][data-status="Indeferida"]').click();
+ await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Inscrição atualizada'));
+ assert.doesNotMatch(await page.locator('#app table tbody').innerText(),/Recusada/);
+ await page.locator('#advanced-search-toggle').click();
+ await page.locator('#application-filter [name="status"]').selectOption('Indeferida');
+ await page.locator('#advanced-filter-submit').click();
+ await page.waitForFunction(()=>location.hash.includes('status=Indeferida'));
+ await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('aria-busy'));
+ await page.locator('#app table tbody').getByText('Recusada').waitFor();
+ assert.match(await page.locator('#app table tbody').innerText(),/Recusada/);
+ assert.match(await page.locator('#app table tbody').innerText(),/Arquivada/);
+});
 test('documentos da inscrição exige motivo só na dispensa e estiliza arquivo',async()=>{
  preEnrollmentsFixture=[{id:90,year:10,student:1,studentName:'Zélia',kind:'Nova matrícula',yearName:'2026',guardianName:'Resp A',guardianPhone:'',origin:'Portal',status:'Recebida'}];
  await open('prematriculas');
