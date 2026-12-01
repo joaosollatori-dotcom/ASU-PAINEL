@@ -307,7 +307,7 @@ function refreshSession() {
   return refreshPromise;
 }
 
-const pageTitle = (text, actions="") => `<div class="page-heading"><div><h1>${esc(text)}</h1></div>${actions}</div>`;
+const pageTitle = (text, actions="", shortText="") => `<div class="page-heading"><div><h1>${shortText?`<span class="title-long">${esc(text)}</span><span class="title-short">${esc(shortText)}</span>`:esc(text)}</h1></div>${actions}</div>`;
 const actionIcon = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const icons = {
   actions: actionIcon('<path d="M4 7h8m4 0h4M4 17h4m4 0h8"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
@@ -997,7 +997,7 @@ async function peoplePage() {
   const actions=`<div class="actions page-heading-actions people-heading-actions"><button type="button" class="icon-action" data-toggle-person-form aria-label="Cadastrar ou complementar pessoa" title="Cadastrar ou complementar" aria-expanded="false" aria-controls="person-form">${icons.plus}</button><button type="button" class="icon-action" data-print-people aria-label="Imprimir lista de pessoas e responsáveis" title="Imprimir">${icons.print}</button></div>`;
   const filterForm=`<form class="panel filter-panel" id="people-filter"><label>Categoria<select name="category"><option value="">Todas</option>${personRoleOptions.map(item=>`<option ${category===item?"selected":""}>${item}</option>`).join("")}</select></label><label>Contato<select name="contact"><option value="">Todos</option><option value="com" ${contact==="com"?"selected":""}>Com contato</option><option value="sem" ${contact==="sem"?"selected":""}>Sem contato</option></select></label><label>Nascimento<select name="birth"><option value="">Todos</option><option value="com" ${birth==="com"?"selected":""}>Informado</option><option value="sem" ${birth==="sem"?"selected":""}>Pendente</option></select></label><label>E-mail<select name="email"><option value="">Todos</option><option value="com" ${email==="com"?"selected":""}>Com e-mail</option><option value="sem" ${email==="sem"?"selected":""}>Sem e-mail</option></select></label><label>Foto<select name="photo"><option value="">Todas</option><option value="com" ${photo==="com"?"selected":""}>Com foto</option><option value="sem" ${photo==="sem"?"selected":""}>Sem foto</option></select></label><button>Aplicar filtros</button></form>`;
   const dialog=`<dialog id="person-dialog" class="person-dialog"><div class="enrollment-action-head"><div><strong>${selected?"Editar pessoa":"Cadastrar pessoa"}</strong><small>${selected?"Atualize os dados do vínculo.":"Cadastre um responsável, educador ou outro vínculo."}</small></div><button type="button" class="icon-action" data-close-person aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="stacked-form application-quick-form" id="person-form" data-person="${selected?.id||""}"><div class="form-grid"><label>Categoria *<select name="category" required>${personRoleOptions.filter(item=>item!=="Aluno").map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,value(selected?.name))}${input("phone","Contato","tel",true,value(selected?.phone))}${input("birth","Nascimento","date",true,value(selected?.birth))}${input("email","E-mail","email",false,value(selected?.email))}<span id="education-field">${input("education","Formação do educador","text",false,value(selected?.education))}</span></div>${fileField("photo","Foto da pessoa",{required:false,accept:"image/*",help:selected?.hasPhoto?"Envie um arquivo apenas para substituir a foto atual.":"Opcional. Formatos de imagem."})}<div class="actions"><button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button><button type="button" class="button-secondary" data-close-person>Cancelar</button></div></form></dialog>`;
-  return pageTitle("Pessoas e responsáveis", actions)+filterForm+table(["Categoria","Pessoa","Contato","Ações"],rows)+dialog;
+  return pageTitle("Pessoas e responsáveis", actions, "Pessoas")+filterForm+table(["Categoria","Pessoa","Contato","Ações"],rows)+dialog;
 }
 
 function guardianFields(prefix, label, guardian = {}) {
@@ -1281,7 +1281,7 @@ async function applicationsPage() {
       <p class="application-search-status" id="application-search-status" role="status"></p>
       <section class="application-match" id="application-match" hidden></section>
       <div class="actions"><button>Enviar inscrição</button></div></form></dialog>`:"";
-  return pageTitle(studentFilter?"Pré-matrículas do aluno":"Pré-matrículas online", actions)+filterForm+table(["Aluno","Tipo","Ano","Responsável","Telefone","Origem","Situação","Ações"],rows,{sortable:["Aluno","Tipo","Ano","Responsável","Situação"]})+dialog;
+  return pageTitle(studentFilter?"Pré-matrículas do aluno":"Pré-matrículas online", actions, "Pré-matrículas")+filterForm+table(["Aluno","Tipo","Ano","Responsável","Telefone","Origem","Situação","Ações"],rows,{sortable:["Aluno","Tipo","Ano","Responsável","Situação"]})+dialog;
 }
 
 async function unitHistoryPage() {
@@ -1464,7 +1464,7 @@ async function subjectsPage() {
   const filterForm=`<form class="panel filter-panel" id="subject-filter"><label>Turma<select name="class"><option value="">Todas</option>${classes.map(item=>`<option value="${item.id}" ${classFilter===String(item.id)?"selected":""}>${esc(item.yearName)} / ${esc(item.name)}</option>`).join("")}</select></label><label>Educador<select name="teacher"><option value="">Todos</option><option value="none" ${teacherFilter==="none"?"selected":""}>Sem educador</option>${teachers.map(item=>`<option value="${item.id}" ${teacherFilter===String(item.id)?"selected":""}>${esc(item.name)}</option>`).join("")}</select></label><label>Formato<select name="format"><option value="">Todos</option>${formats.map(item=>`<option ${formatFilter===item?"selected":""}>${esc(item)}</option>`).join("")}</select></label><button>Filtrar matérias</button></form>`;
   const rows=visible.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.className)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Notas")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${item.schoolClass}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#encontros?class=${item.schoolClass}&subject=${item.id}" aria-label="Presença de ${esc(item.name)}" title="Presença">${icons.attendance}</a><a class="icon-action" href="#resultados?class=${item.schoolClass}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button>`:""}</td></tr>`).join("");
   const form=canManage?`<form class="panel" id="subject-form" hidden>${input("name","Matéria / aula")}<label>Turma<select name="schoolClass" required>${options(classes)}</select></label><label>Educador<select name="teacher">${options(teachers)}</select></label><label>Formato de acompanhamento<select name="evaluationMode">${evaluationOptions("")}</select></label><button>Cadastrar matéria</button></form>`:"";
-  return pageTitle("Matérias e educadores", canManage?`<div class="actions page-heading-actions"><button type="button" class="icon-action" data-toggle-subject-form aria-label="Cadastrar ou complementar matéria" title="Cadastrar ou complementar" aria-expanded="false" aria-controls="subject-form">${icons.plus}</button></div>`:"")+`${filterForm}${form}${table(["Matéria","Turma","Educador","Formato","Ações"],rows)}`;
+  return pageTitle("Matérias e educadores", canManage?`<div class="actions page-heading-actions"><button type="button" class="icon-action" data-toggle-subject-form aria-label="Cadastrar ou complementar matéria" title="Cadastrar ou complementar" aria-expanded="false" aria-controls="subject-form">${icons.plus}</button></div>`:"", "Matérias")+`${filterForm}${form}${table(["Matéria","Turma","Educador","Formato","Ações"],rows)}`;
 }
 
 async function enrollmentsPage() {
@@ -1496,7 +1496,7 @@ async function enrollmentsPage() {
   const unlinkedSection=showUnlinked
     ? `<h2>Cadastros sem matrícula ativa (${unlinkedStudents.length})</h2>${table(["Participante","Nascimento","Contato","E-mail","Ações"],unlinkedRows)}`
     : "";
-  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-new-enrollment aria-label="Nova matrícula" title="Nova matrícula">${icons.plus}</button><button type="button" class="icon-action" data-secondary-action data-print-report aria-label="Imprimir relatório" title="Imprimir relatório">${icons.print}</button><a class="icon-action" data-secondary-action href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`)+`<form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
+  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-new-enrollment aria-label="Nova matrícula" title="Nova matrícula">${icons.plus}</button><button type="button" class="icon-action" data-secondary-action data-print-report aria-label="Imprimir relatório" title="Imprimir relatório">${icons.print}</button><a class="icon-action" data-secondary-action href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`, "Matrículas")+`<form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
 }
 
 async function meetingsPage() {
@@ -2185,7 +2185,8 @@ function syncHeadingActions() {
       const items=[...group.children];
       group.dataset.fullWidth=items.reduce((sum,item)=>sum+item.getBoundingClientRect().width,0)+gap*Math.max(0,items.length-1);
     }
-    const required=title.getBoundingClientRect().width+100+Number(group.dataset.fullWidth);
+    const gap=parseFloat(getComputedStyle(heading).columnGap)||0;
+    const required=title.getBoundingClientRect().width+gap+Number(group.dataset.fullWidth);
     heading.classList.toggle("heading-actions-condensed",required>heading.clientWidth);
   });
 }

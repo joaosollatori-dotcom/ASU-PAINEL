@@ -43,7 +43,7 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - `wrangler.jsonc` precisa do `id` real do Hyperdrive.
 - O bundle usa `nodejs_compat` por causa do `postgres.js`.
 - Static Assets usam `not_found_handling: "none"`; o `notFound` do Worker entrega `index.html` para rotas SPA e JSON 404 para `/api/*`.
-- A suíte atual tem 19 testes de serviço e 51 testes de navegador.
+- A suíte atual tem 19 testes de serviço e 52 testes de navegador.
 - A topbar é flutuante como a sidebar e não tem título nem atalho de ação. Ela é universal: busca em todas as páginas, seletor de unidade sempre visível e painel de filtros avançados. Em `matriculas`, `disciplinas` e `alunos` o formulário específico é movido para o painel; nas demais páginas o painel oferece filtro genérico por coluna + texto, enquanto os filtros essenciais da página continuam visíveis. As opções do painel são compactas (140px) para caber mais campos.
 - A sidebar não recolhe nem exibe logo/produto: começa direto nas sanfonas. Ao passar o mouse ou focar um grupo, um menu flutuante (`#nav-flyout`) mostra os links filhos daquele grupo.
 - Em Matrículas, o filtro `#enrollment-history-filter` é movido para o widget `#advanced-search`; o botão de aplicar fica em `#advanced-filter-actions` e precisa ser reanexado a cada `syncShell`. O setup é idempotente: localize o formulário antes de limpar o slot e reaproveite o botão anterior. Limpe `#advanced-filter-slot` no início de `render()` para o `bind` encontrar o formulário novo.
@@ -51,6 +51,7 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - Relatórios de matrículas usam `GET /enrollments/report.pdf` e o gerador leve em `src/lib/pdf.ts`; não há mais exportação CSV. Os atalhos de relatório e histórico no cabeçalho são apenas ícones.
 - No Histórico, imprimir, lançar participantes e encerrar o ano ficam no cabeçalho como ícones; o formulário de lançamento abre pela ação `data-open-history-bulk`.
 - A Configuração de matrículas usa cartões de status clicáveis, switches, listas de fases/documentos e formulários recolhíveis; os atalhos `data-settings-jump` rolam até a seção correspondente.
+- Cabeçalhos com ações mantêm título e botões na mesma linha; `pageTitle` aceita um terceiro argumento com o título curto exibido até 720px (ex.: “Matrículas e histórico” → “Matrículas”).
 - Toda tabela gerada por `table()` tem cabeçalhos clicáveis; o primeiro clique ordena A-Z e o segundo Z-A, detectando números e datas automaticamente. As colunas Situação, Ação e Ações não são ordenáveis. A ordenação é feita no DOM e preserva os handlers das linhas.
 - O papel principal de uma pessoa pode ser alterado em Participantes (lista ou ficha) por `PUT /people/:id/role`; sair de Aluno remove o cadastro da lista de participantes sem apagar ficha, matrículas ou documentos. Os papéis disponíveis incluem Voluntário e Outro.
 - A nova matrícula considera apenas pessoas com `category === "Aluno"`, mesmo que a API de alunos traga outros vínculos; educadores e demais papéis não aparecem no seletor nem na lista de sem matrícula.

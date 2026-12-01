@@ -449,6 +449,24 @@ test('configuração de matrículas mostra resumo e permite editar o processo',a
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Registro salvo'));
   const documentWrite=writes.find(item=>item.path.endsWith('/required-documents'));assert.ok(documentWrite);assert.deepEqual(JSON.parse(documentWrite.body),{name:'RG',appliesTo:'Aluno',notes:'',required:true,active:true});
 });
+test('ações do título permanecem no mesmo eixo em qualquer largura',async()=>{
+  const cases=[['pessoas','Pessoas'],['alunos','Participantes'],['prematriculas','Pré-matrículas'],['matriculas','Matrículas'],['disciplinas','Matérias'],['historico-unidade','Histórico']];
+  for(const width of [1280,390,320]){
+    await page.setViewportSize({width,height:844});
+    await open('inicio');
+    for(const [route,label] of cases){
+      await go(route);
+      const title=page.locator('.page-heading h1'),actions=page.locator('.page-heading-actions');
+      assert.equal(await actions.count(),1,`${route}@${width}`);
+      const titleBox=await title.boundingBox(),actionsBox=await actions.boundingBox();
+      assert.ok(titleBox&&actionsBox,route);
+      assert.ok(actionsBox.y<titleBox.y+titleBox.height&&actionsBox.y+actionsBox.height>titleBox.y,`${route}@${width}: ações fora do eixo do título`);
+      assert.ok(actionsBox.x>=titleBox.x,`${route}@${width}: ações antes do título`);
+      assert.ok(actionsBox.x+actionsBox.width<=width,`${route}@${width}: ações ultrapassam a tela`);
+      assert.match((await title.innerText()).trim(),new RegExp(`^${label}`),`${route}@${width}`);
+    }
+  }
+});
 test('cancelar análise de inscrição interrompe a operação',async()=>{
  await page.route('**/enrollment-applications',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:90,year:10,studentName:'Participante',kind:'Nova matrícula',yearName:'2026',guardianName:'Contato',guardianPhone:'',status:'Recebida'}])}));
  await open('prematriculas');page.once('dialog',dialog=>dialog.dismiss());await page.locator('[data-application-status]').first().click();assert.equal(writes.length,0);
@@ -494,24 +512,21 @@ test('matrículas remove formulários inline e abre nova inscrição em modal',a
  const body=JSON.parse(writes.find(write=>write.path.endsWith('/enrollments')).body);
  assert.equal(body.student,1);assert.equal(body.schoolClass,20);assert.equal(body.origin,'Matrícula presencial');
 });
-test('ações de matrícula só descem quando faltam 100px para o título',async()=>{
+test('ações de matrícula permanecem na linha do título em telas estreitas',async()=>{
  await open('matriculas');
  const heading=page.locator('.page-heading');
  const actions=page.locator('[data-heading-actions]');
- const report=page.locator('[data-secondary-action]').first();
- await page.setViewportSize({width:600,height:800});await page.waitForTimeout(120);
- let titleBox=await heading.locator('h1').boundingBox(),actionsBox=await actions.boundingBox();
- assert.ok(actionsBox.y<titleBox.y+titleBox.height,'ações devem ficar na mesma linha a 600px');
- assert.equal(await report.isVisible(),true);
- await page.setViewportSize({width:500,height:800});await page.waitForTimeout(120);
- titleBox=await heading.locator('h1').boundingBox();actionsBox=await actions.boundingBox();
- assert.ok(actionsBox.y<titleBox.y+titleBox.height,'nova matrícula deve ficar na mesma linha a 500px');
- assert.equal(await report.isVisible(),false);
- assert.equal(await page.locator('[data-secondary-action]').count(),2);
+ for(const width of [1280,600,500,390]){
+   await page.setViewportSize({width,height:800});await page.waitForTimeout(120);
+   const titleBox=await heading.locator('h1').boundingBox(),actionsBox=await actions.boundingBox();
+   assert.ok(actionsBox.y<titleBox.y+titleBox.height,`${width}: ações desceram para outra linha`);
+   assert.ok(actionsBox.x+actionsBox.width<=width,`${width}: ações ultrapassaram a tela`);
+ }
+ await page.setViewportSize({width:320,height:800});await page.waitForTimeout(120);
+ const titleBox=await heading.locator('h1').boundingBox(),actionsBox=await actions.boundingBox();
+ assert.ok(actionsBox.y<titleBox.y+titleBox.height,'320: ações desceram para outra linha');
  assert.equal(await page.locator('[data-new-enrollment]').isVisible(),true);
- await page.setViewportSize({width:390,height:800});await page.waitForTimeout(120);
- assert.equal(await page.locator('[data-new-enrollment]').isVisible(),true);
- assert.equal(await report.isVisible(),false);
+ assert.equal(await page.locator('[data-secondary-action]').first().isVisible(),true);
  await page.setViewportSize({width:1280,height:720});
 });
 test('pré-matrículas usa +, ações em ícones e ordenação seletiva',async()=>{
