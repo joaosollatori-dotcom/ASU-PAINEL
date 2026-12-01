@@ -541,8 +541,9 @@ test('inscrição indeferida vira arquivada e pode voltar a deferida',async()=>{
  page.once('dialog',dialog=>dialog.accept('documentos conferidos'));
  await reopen.click();
  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Inscrição deferida'));
- await page.waitForFunction(()=>location.hash.includes('status=Deferida'));
+ await page.waitForFunction(()=>location.hash==='#prematriculas');
  await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('aria-busy'));
+ assert.equal(await page.locator('#app #application-filter').count(),0);
  const row=page.locator('#app table tbody tr').filter({hasText:'Arquivada'});
  await row.waitFor();
  assert.match(await row.innerText(),/Deferida/);
@@ -760,10 +761,17 @@ test('histórico da unidade encerra o ano e lança participantes',async()=>{
   assert.match(await page.locator('#app').innerText(),/2026/);
   const report=page.getByRole('button',{name:'Imprimir relatório do ano'});
   assert.equal(await report.count(),1);
+  assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);
+  assert.equal(await page.locator('.page-heading-actions button').count(),3);
+  assert.equal(await page.locator('.page-heading-actions [data-open-history-bulk]').count(),1);
+  assert.equal(await page.locator('.page-heading-actions [data-close-year]').count(),1);
   await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
   await report.click();
   await confirmPrint();
   assert.equal(await page.evaluate(()=>window.__printed),1);
+  await page.getByRole('button',{name:'Lançar participantes no histórico de 2026'}).click();
+  assert.equal(await page.locator('#history-bulk-details').evaluate(details=>details.open),true);
+  await page.locator('#history-bulk-details summary').click();
   page.once('dialog',dialog=>dialog.accept());
   await page.locator('[data-close-year]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('concluída'));
