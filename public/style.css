@@ -356,8 +356,10 @@ input[type="file"] { padding: 7px 10px; font-size: 13px; }
 .file-name { min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .file-control.has-file .file-name { color: var(--text); font-weight: 600; }
 .file-field small { color: var(--text-secondary); font-size: 11px; }
-.document-dialog { width: min(760px, calc(100vw - 32px)); scrollbar-width: none; -ms-overflow-style: none; }
+.document-dialog { width: min(720px, calc(100vw - 32px)); max-height: min(90dvh, 820px); overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none; }
 #document-dialog #document-form, #document-swap-dialog #document-swap-form, #uniform-swap-dialog #uniform-swap-form { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+#document-dialog #document-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#document-dialog #document-form > label.file-field, #document-dialog #document-form > label:has(> input[name="notes"]) { grid-column: 1 / -1; }
 .document-dialog::-webkit-scrollbar { display: none; }
 input[type="search"] { padding-left: 12px; }
 input:disabled, select:disabled, textarea:disabled { background: var(--fill); color: var(--text-tertiary); cursor: not-allowed; }
@@ -578,6 +580,8 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .dashboard-block { padding: 16px; }
   form.panel, form.panel:not(.filter-panel), .form-grid, .filter-panel { grid-template-columns: minmax(0, 1fr); }
   form.panel { padding: 16px; gap: 14px; }
+  .document-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); padding: 18px; }
+  #document-dialog #document-form { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   form.panel.filter-panel { width: 100%; padding: 12px 14px; gap: 10px; }
   form.panel.filter-panel > label, form.panel.filter-panel > label:first-child { flex: 1 1 120px; width: auto; }
   .advanced-filter-slot form.panel.filter-panel > label, .advanced-filter-slot form.panel.filter-panel > label:first-child { width: auto; flex: 1 1 112px; max-width: 160px; }
@@ -614,6 +618,10 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .auth-card h1 { font-size: 26px; }
   .form-actions > button, .form-actions > a { width: 100%; justify-content: center; }
   dialog { padding: 18px; border-radius: var(--radius-lg); }
+  .document-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: 16px; }
+  .document-dialog .enrollment-action-head { align-items: flex-start; gap: 10px; }
+  .document-dialog .file-control { align-items: flex-start; flex-wrap: wrap; }
+  .document-dialog .file-name { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
   .history-bulk-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
   .stock-movement-dialog, .uniform-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
   .history-bulk-hint { margin-bottom: 12px; }

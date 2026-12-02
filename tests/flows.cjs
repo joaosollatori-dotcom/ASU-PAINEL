@@ -238,7 +238,7 @@ test('impressão permite personalizar metadados, formato e colunas',async()=>{
   assert.match(await page.locator('#print-style').textContent(),/#ff0000/);
   assert.deepEqual(errors,[]);
 });
-test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),0);assert.equal(await page.locator('#student-document-filter').count(),0);assert.equal(await page.locator('#app tbody tr').count(),2);assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);assert.equal(await page.locator('[data-open-document]').count(),0);});
+test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),1);assert.equal(await page.locator('#student-document-filter').count(),0);assert.equal(await page.locator('#app tbody tr').count(),2);assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);assert.equal(await page.locator('[data-open-document]').count(),1);await page.locator('[data-open-document]').click();assert.equal(await page.locator('#document-dialog').evaluate(element=>element.open),true);assert.equal(await page.locator('#document-form [name="student"] option').count(),3);await page.locator('[data-close-document]').click();});
 test('documentos mostra uma coluna por documento solicitado com anexo',async()=>{
   await open('documentos-aluno');
   const headers=await page.locator('#app table thead th').allTextContents();
@@ -273,6 +273,17 @@ test('documentos anexa novo arquivo em modal ao lado da impressão',async()=>{
   await page.locator('[data-open-document]').click();
   await page.locator('[data-close-document]').click();
   assert.equal(await page.locator('#document-dialog').evaluate(element=>element.open),false);
+});
+test('modal de anexar documento se adapta a telas pequenas',async()=>{
+  await page.setViewportSize({width:360,height:740});
+  await open('documentos-aluno?student=2');
+  await page.locator('[data-open-document]').click();
+  const dialog=page.locator('#document-dialog');
+  const box=await dialog.boundingBox();
+  assert.ok(box&&box.width<=344);
+  assert.equal(await page.locator('#document-form').evaluate(element=>getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length),1);
+  assert.ok(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1));
+  assert.ok((await page.locator('#document-form .file-control').boundingBox()).width<=box.width);
 });
 test('documentos exclui e alterna documento do participante',async()=>{
   await open('documentos-aluno?student=2');
@@ -401,6 +412,7 @@ test('matérias e educadores usa filtros na topbar, ações em ícones e ordena�
   await page.waitForFunction(()=>document.querySelectorAll('#app table tbody tr').length===2);
   assert.equal(await page.locator('#advanced-filter-count').innerText(),'1');
   assert.deepEqual((await column(1)).sort(),['Ciências','Matemática']);
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Cadastrar ou complementar matéria','Imprimir matérias e educadores']);
   await page.locator('[data-toggle-subject-form]').click();
   assert.equal(await page.locator('#subject-form').isVisible(),true);
   assert.equal(await page.locator('#subject-form').getAttribute('hidden'),null);
@@ -498,6 +510,9 @@ test('uniformes usa ícones para entregar e devolver',async()=>{
     {id:72,studentName:'Beto Aluno',item:'Calça',size:'G',quantity:1,status:'Entregue',requestedOn:'2026-11-02',deliveredOn:'2026-11-03'}
   ])}));
   await open('uniformes');
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Registrar solicitação','Imprimir uniformes']);
+  assert.equal(await page.locator('#uniform-form button[type="submit"]').getAttribute('aria-label'),'Registrar solicitação');
+  assert.equal((await page.locator('#uniform-form button[type="submit"]').innerText()).trim(),'');
   const table=page.locator('#app table');
   assert.equal(await table.locator('[data-uniform-status="71"][data-status="Entregue"]').getAttribute('aria-label'),'Entregar uniforme de Ana Aluna');
   assert.equal(await table.locator('[data-uniform-status="72"][data-status="Devolvido"]').getAttribute('title'),'Devolver');
@@ -509,6 +524,8 @@ test('uniformes usa ícones para entregar e devolver',async()=>{
   assert.equal(await swapDialog.evaluate(element=>element.open),true);
   assert.equal(await swapDialog.locator('[name="item"]').inputValue(),'Camiseta');
   assert.equal(await swapDialog.locator('[name="size"]').inputValue(),'M');
+  assert.equal(await swapDialog.locator('button[type="submit"]').getAttribute('aria-label'),'Alternar uniforme');
+  assert.equal((await swapDialog.locator('button[type="submit"]').innerText()).trim(),'');
   await swapDialog.locator('[name="size"]').fill('P');
   await swapDialog.locator('[name="quantity"]').fill('2');
   await swapDialog.locator('button[type="submit"]').click();
@@ -568,9 +585,14 @@ test('atividade sem notas conduz a encontros e não apresenta boletim',async()=>
   await open('resultados?class=20');assert.match(await page.locator('#app').innerText(),/Não há resultado classificatório/);assert.equal(await page.locator('#app a[href="#encontros?class=20"]').count(),1);
 });
 test('pendência de documento não exige arquivo fictício',async()=>{
-  await open('documentos-aluno?student=2');const responses=['Não entregue','Aguardando entrega'];page.on('dialog',dialog=>dialog.accept(responses.shift()));
-  await page.locator('[data-expectation]').click();await page.waitForTimeout(100);
+  await open('documentos-aluno?student=2');
+  assert.equal(await page.locator('[data-expectation]').count(),2);
+  assert.deepEqual(await page.locator('#app table').first().locator('thead th').allTextContents(),['Documento esperado','Aplicação','Situação','Ações']);
+  await page.locator('[data-expectation][data-status="Não entregue"]').click();await page.waitForTimeout(100);
   const write=writes.find(item=>item.path.endsWith('/document-expectations'));assert.ok(write);assert.equal(JSON.parse(write.body).status,'Não entregue');
+  page.once('dialog',dialog=>dialog.accept('Documento não se aplica'));
+  await page.locator('[data-expectation][data-status="Dispensado"]').click();await page.waitForTimeout(100);
+  const dispense=writes.filter(item=>item.path.endsWith('/document-expectations')).at(-1);assert.ok(dispense);assert.deepEqual(JSON.parse(dispense.body),{requirement:1,status:'Dispensado',notes:'Documento não se aplica'});
 });
 test('saúde distingue desconhecimento e ausência declarada',async()=>{
   await open('alunos?new=1');assert.equal(await page.locator('[name="allergiesState"]').inputValue(),'Não informado');assert.equal(await page.locator('[name="allergies"]').isDisabled(),true);
@@ -981,9 +1003,10 @@ test('histórico da unidade encerra o ano e lança participantes',async()=>{
   const yearFilter=page.locator('.page-heading-actions #history-year-filter');
   assert.equal(await yearFilter.count(),1);
   assert.equal(await page.locator('#app > #history-year-filter').count(),0);
+  assert.doesNotMatch(await yearFilter.innerText(),/opcional/i);
   const filterBox=await yearFilter.boundingBox(),printBox=await report.boundingBox();
   assert.ok(filterBox&&printBox&&filterBox.x+filterBox.width<=printBox.x+1,'filtro deve ficar à esquerda da impressão');
-  await page.setViewportSize({width:390,height:844});
+  await page.setViewportSize({width:320,height:844});
   await page.waitForFunction(()=>document.querySelector('#history-year-filter')?.getClientRects().length===0);
   assert.equal(await yearFilter.isVisible(),false);
   await page.setViewportSize({width:1280,height:844});
