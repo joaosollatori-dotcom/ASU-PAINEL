@@ -4,6 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { AppEnv } from '../types';
 import { config } from '../env';
 import { createDb, sql, type Database } from '../db/client';
+import { ensurePedagogicalSchema } from '../db/schema-bootstrap';
 import { AccessDeniedError, UnauthorizedError } from '../lib/errors';
 import { clean } from '../lib/values';
 import { developmentContext, hasPermission, isNetworkAdmin, type AuthContext } from './context';
@@ -47,6 +48,7 @@ export async function databaseMiddleware(c: Context<AppEnv>, next: Next): Promis
     }
   }
   c.set('db', handle.db);
+  await ensurePedagogicalSchema(handle.db);
   c.set(
     'ip',
     clean(c.req.header('CF-Connecting-IP') || c.req.header('X-Forwarded-For')?.split(',')[0] || ''),

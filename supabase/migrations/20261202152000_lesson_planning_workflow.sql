@@ -29,6 +29,8 @@ BEGIN
     END LOOP;
 END $$;
 ALTER TABLE lesson_plans DROP CONSTRAINT IF EXISTS lesson_plans_status_check;
+UPDATE lesson_plans SET status = 'ARQUIVADO'
+WHERE status NOT IN ('RASCUNHO','ENVIADO','EM_ANALISE','APROVADO','DEVOLVIDO','ARQUIVADO');
 ALTER TABLE lesson_plans ADD CONSTRAINT lesson_plans_status_check
     CHECK (status IN ('RASCUNHO','ENVIADO','EM_ANALISE','APROVADO','DEVOLVIDO','ARQUIVADO'));
 ALTER TABLE lesson_plans DROP CONSTRAINT IF EXISTS lesson_plans_level_check;

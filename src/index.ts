@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { AppEnv } from './types';
 import { config } from './env';
+import { sql } from './db/client';
 import { HttpError, unwrapDatabaseError } from './lib/errors';
 import {
   accessUnitMiddleware,
@@ -42,8 +43,27 @@ app.use('/api/v1/units/:unitId/classes/:classId/*', teacherClassMiddleware);
 app.use('/api/v1/units/:unitId/classes/:classId', teacherClassMiddleware);
 app.use('/api/v1/units/:unitId/classes/:schoolClass/*', teacherClassMiddleware);
 
+app.use('/health/schema', databaseMiddleware);
+
 app.get('/health', (c) => c.json({ status: 'ok' }));
 app.get('/actuator/health', (c) => c.json({ status: 'UP' }));
+
+app.get('/health/schema', async (c) => {
+  const result = await c.get('db').execute(sql`
+    SELECT
+      to_regclass('asu.permission_scopes') IS NOT NULL AS permission_scopes,
+      to_regclass('asu.academic_periods') IS NOT NULL AS academic_periods,
+      to_regclass('asu.academic_calendars') IS NOT NULL AS academic_calendars,
+      to_regclass('asu.class_schedules') IS NOT NULL AS class_schedules,
+      to_regclass('asu.scheduled_lessons') IS NOT NULL AS scheduled_lessons,
+      to_regclass('asu.lesson_plan_versions') IS NOT NULL AS lesson_plan_versions,
+      to_regclass('asu.lesson_records') IS NOT NULL AS lesson_records,
+      to_regclass('asu.homework_assignments') IS NOT NULL AS homework_assignments,
+      to_regclass('asu.classroom_occurrences') IS NOT NULL AS classroom_occurrences
+  `);
+  const tables = Array.from(result as unknown as Record<string, unknown>[])[0] ?? {};
+  return c.json({ ok: Object.values(tables).every(Boolean), tables });
+});
 
 app.route('/', auth);
 app.route('/', access);
