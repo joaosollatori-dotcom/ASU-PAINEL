@@ -1058,6 +1058,10 @@ test('histórico da unidade encerra o ano e lança participantes',async()=>{
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('lançada'));
   const bulk=writes.find(item=>item.path.endsWith('/enrollments/history'));
   assert.ok(bulk);assert.deepEqual(JSON.parse(bulk.body),{year:10,schoolClass:20,students:[1]});
+  await page.setViewportSize({width:1000,height:844});
+  const metricTops=await page.locator('.overview.history-overview .metric').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().top)));
+  assert.equal(metricTops.length,4);
+  assert.equal(new Set(metricTops).size,1);
 });
 test('sidebar abre sanfonas por teclado e acompanha a página ativa',async()=>{
  await open('inicio');
