@@ -234,6 +234,11 @@ export const lessonPlanInputSchema = z.object({
   title: z.string().min(1, 'Informe o título do planejamento.'),
   scheduledOn: optionalDate,
   status: optionalText,
+  level: optionalText,
+  parentId: optionalInt,
+  periodId: optionalInt,
+  referenceStart: optionalDate,
+  referenceEnd: optionalDate,
   objective: optionalText,
   provocation: optionalText,
   referencesText: optionalText,
@@ -241,8 +246,77 @@ export const lessonPlanInputSchema = z.object({
   creation: optionalText,
   sharing: optionalText,
   resources: optionalText,
+  methodology: optionalText,
+  activities: optionalText,
   evaluation: optionalText,
   notes: optionalText,
+  bnccSkills: z.array(z.string()).optional().default([]),
+});
+
+export const lessonPlanCommentInputSchema = z.object({
+  comment: z.string().min(1, 'Informe o comentário.'),
+});
+
+export const lessonPlanCopyInputSchema = z.object({
+  title: optionalText,
+  classId: optionalInt,
+  subjectId: optionalInt,
+  scheduledOn: optionalDate,
+});
+
+export const academicCalendarInputSchema = z.object({
+  year: z.coerce.number().int(),
+  name: z.string().min(1, 'Informe o nome do calendário.'),
+  startsOn: optionalDate,
+  endsOn: optionalDate,
+  events: z.array(z.object({
+    date: z.string().min(1),
+    title: z.string().min(1),
+    type: optionalText,
+  })).optional().default([]),
+  active: z.boolean().optional().default(true),
+});
+
+export const academicPeriodInputSchema = z.object({
+  name: optionalText,
+  startsOn: optionalDate,
+  endsOn: optionalDate,
+});
+
+export const classScheduleInputSchema = z.object({
+  classId: z.coerce.number().int(),
+  subjectId: z.coerce.number().int(),
+  weekday: z.coerce.number().int().min(1).max(7),
+  startsAt: z.string().min(4),
+  endsAt: z.string().min(4),
+  room: optionalText,
+  active: z.boolean().optional().default(true),
+});
+
+export const lessonRecordInputSchema = z.object({
+  planId: optionalInt,
+  classId: z.coerce.number().int(),
+  subjectId: optionalInt,
+  teacherId: optionalInt,
+  date: z.string().min(10),
+  content: optionalText,
+  activities: optionalText,
+  homework: optionalText,
+  occurrences: optionalText,
+  notes: optionalText,
+  meeting: optionalInt,
+});
+
+export const homeworkInputSchema = z.object({
+  title: z.string().min(1, 'Informe o título da atividade.'),
+  description: optionalText,
+  dueOn: optionalDate,
+});
+
+export const occurrenceInputSchema = z.object({
+  studentId: optionalInt,
+  description: z.string().min(1, 'Descreva a ocorrência.'),
+  severity: optionalText,
 });
 
 export const phaseInputSchema = z.object({
@@ -373,6 +447,8 @@ export const reviewInputSchema = z.object({
 export const permissionOverrideInputSchema = z.object({
   code: z.string().min(1),
   effect: z.string().min(1),
+  scope: z.union([z.string(), z.null(), z.undefined()]).optional(),
+  resourceId: optionalInt,
 });
 
 export const userPermissionInputSchema = z.object({

@@ -167,8 +167,8 @@ async function acceptPendingInvitations(
     const unit = Number(invitation.unit);
     const profile = Number(invitation.profile);
     await db.execute(sql`
-      INSERT INTO user_access(user_id, app_user, profile, unit, active, status, valid_from, valid_until, created_by, approved_by)
-      VALUES (${userId}::uuid, ${appUserId}, ${profile}, ${unit}, true, 'ACTIVE', ${invitation.valid_from}, ${invitation.valid_until}, ${invitation.created_by}::uuid, ${invitation.approved_by}::uuid)
+      INSERT INTO user_access(user_id, app_user, profile, unit, active, status, valid_from, valid_until, created_by, approved_by, scope)
+      VALUES (${userId}::uuid, ${appUserId}, ${profile}, ${unit}, true, 'ACTIVE', ${invitation.valid_from}, ${invitation.valid_until}, ${invitation.created_by}::uuid, ${invitation.approved_by}::uuid, (SELECT CASE code WHEN 'NETWORK_ADMIN' THEN 'NETWORK' WHEN 'TEACHER' THEN 'CLASS' WHEN 'STUDENT' THEN 'OWN' ELSE 'UNIT' END FROM access_profiles WHERE id = ${profile}))
       ON CONFLICT (user_id, profile, unit) DO UPDATE SET active = true, status = 'ACTIVE',
         valid_from = excluded.valid_from, valid_until = excluded.valid_until, updated_at = now()
     `);
@@ -245,8 +245,8 @@ async function recognize(db: Database, userId: string, email: string): Promise<R
       const profileId = await scalar<number>(db, sql`SELECT id FROM access_profiles WHERE code = ${code} AND active`);
       if (profileId == null) continue;
       await db.execute(sql`
-        INSERT INTO user_access(user_id, app_user, profile, unit, active, status)
-        VALUES (${userId}::uuid, ${Number(appUserId)}, ${Number(profileId)}, ${unit}, true, 'ACTIVE')
+        INSERT INTO user_access(user_id, app_user, profile, unit, active, status, scope)
+        VALUES (${userId}::uuid, ${Number(appUserId)}, ${Number(profileId)}, ${unit}, true, 'ACTIVE', (SELECT CASE code WHEN 'NETWORK_ADMIN' THEN 'NETWORK' WHEN 'TEACHER' THEN 'CLASS' WHEN 'STUDENT' THEN 'OWN' ELSE 'UNIT' END FROM access_profiles WHERE id = ${Number(profileId)}))
         ON CONFLICT (user_id, profile, unit) DO NOTHING
       `);
     }
@@ -1149,9 +1149,9 @@ async function updateAccessImpl(
   const status = input.active ? 'ACTIVE' : 'SUSPENDED';
   await db.execute(sql`DELETE FROM user_access WHERE app_user = ${appUserId} AND unit = ${Number(input.unit)}`);
   await db.execute(sql`
-    INSERT INTO user_access(user_id, app_user, profile, unit, active, status, valid_from, valid_until, created_by, updated_at)
+    INSERT INTO user_access(user_id, app_user, profile, unit, active, status, valid_from, valid_until, created_by, updated_at, scope)
     VALUES (${target.user_id}::uuid, ${appUserId}, ${Number(input.profileId)}, ${Number(input.unit)}, ${Boolean(input.active)}, ${status},
-      ${input.validFrom ?? null}, ${input.validUntil ?? null}, ${context.userId}::uuid, now())
+      ${input.validFrom ?? null}, ${input.validUntil ?? null}, ${context.userId}::uuid, now(), (SELECT CASE code WHEN 'NETWORK_ADMIN' THEN 'NETWORK' WHEN 'TEACHER' THEN 'CLASS' WHEN 'STUDENT' THEN 'OWN' ELSE 'UNIT' END FROM access_profiles WHERE id = ${Number(input.profileId)}))
   `);
   await auditFromContext(db, context, 'ACCESS_UPDATED', 'user_access', String(appUserId), null, { profile: Number(input.profileId), active: Boolean(input.active) }, { ip: c.get('ip'), userAgent: c.get('userAgent') });
   invalidateAccessCache();
@@ -1184,6 +1184,7 @@ async function updateAccessRow(
   const status = input.active ? 'ACTIVE' : 'SUSPENDED';
   await db.execute(sql`
     UPDATE user_access SET profile = ${Number(input.profileId)}, active = ${Boolean(input.active)}, status = ${status},
+      scope = (SELECT CASE code WHEN 'NETWORK_ADMIN' THEN 'NETWORK' WHEN 'TEACHER' THEN 'CLASS' WHEN 'STUDENT' THEN 'OWN' ELSE 'UNIT' END FROM access_profiles WHERE id = ${Number(input.profileId)}),
       valid_from = ${input.validFrom ?? null}, valid_until = ${input.validUntil ?? null}, updated_at = now() WHERE id = ${Number(input.accessId)}
   `);
   await auditFromContext(db, context, 'ACCESS_UPDATED', 'user_access', String(input.accessId), { profile: currentProfile, active: Boolean(current.active) }, { profile: Number(input.profileId), active: Boolean(input.active) }, { ip: c.get('ip'), userAgent: c.get('userAgent') });
@@ -1255,22 +1256,29 @@ async function updateUserPermissionsImpl(
   if (string(access.profile_code) === 'NETWORK_ADMIN') throw new BusinessError('O administrador do sistema já possui todas as permissões.');
   const accessId = Number(access.id);
   const known = new Set(await allPermissions(db));
-  const normalized = new Map<string, string>();
+  const normalized = new Map<string, { effect: string; scope: string | null; resourceId: number | null }>();
   for (const override of input.overrides ?? []) {
     if (!override || blank(override.code)) continue;
     const code = clean(override.code);
     const effect = clean(override.effect).toUpperCase();
+    const scope = clean(override.scope).toUpperCase();
     if (!known.has(code)) throw new BusinessError(`Permissão desconhecida: ${code}.`);
     if (!['GRANT', 'DENY'].includes(effect)) throw new BusinessError(`Efeito inválido para ${code}: use GRANT ou DENY.`);
+    if (scope !== '' && !['OWN', 'CLASS', 'UNIT', 'NETWORK'].includes(scope)) throw new BusinessError(`Escopo inválido para ${code}.`);
     if (normalized.has(code)) throw new BusinessError(`A permissão ${code} foi informada mais de uma vez.`);
-    normalized.set(code, effect);
+    normalized.set(code, {
+      effect,
+      scope: scope === '' ? null : scope,
+      resourceId: override.resourceId == null ? null : Number(override.resourceId),
+    });
   }
   const before = await overrideViews(db, accessId);
   await db.execute(sql`DELETE FROM user_permission_overrides WHERE user_access = ${accessId}`);
-  for (const [code, effect] of normalized) {
+  for (const [code, entry] of normalized) {
     await db.execute(sql`
-      INSERT INTO user_permission_overrides(user_access, permission, effect, created_by)
-      SELECT ${accessId}, p.id, ${effect}, ${context.userId}::uuid FROM permissions p WHERE p.code = ${code}
+      INSERT INTO user_permission_overrides(user_access, permission, effect, scope, resource_id, created_by)
+      SELECT ${accessId}, p.id, ${entry.effect}, ${entry.scope}, ${entry.resourceId}, ${context.userId}::uuid
+      FROM permissions p WHERE p.code = ${code}
     `);
   }
   await auditFromContext(db, context, 'USER_PERMISSIONS_UPDATED', 'user_access', String(accessId), { overrides: before }, { overrides: await overrideViews(db, accessId) }, { ip: c.get('ip'), userAgent: c.get('userAgent') });
@@ -1280,10 +1288,16 @@ async function updateUserPermissionsImpl(
 
 async function overrideViews(db: Database, accessId: number): Promise<Row[]> {
   const rows = await query<Row>(db, sql`
-    SELECT p.code, o.effect FROM user_permission_overrides o JOIN permissions p ON p.id = o.permission
+    SELECT p.code, o.effect, o.scope, o.resource_id "resourceId"
+    FROM user_permission_overrides o JOIN permissions p ON p.id = o.permission
     WHERE o.user_access = ${accessId} ORDER BY p.code
   `);
-  return rows.map((entry) => ({ code: string(entry.code), effect: string(entry.effect) }));
+  return rows.map((entry) => ({
+    code: string(entry.code),
+    effect: string(entry.effect),
+    scope: entry.scope == null ? null : string(entry.scope),
+    resourceId: entry.resourceId == null ? null : Number(entry.resourceId),
+  }));
 }
 
 async function resetOperationalDataImpl(

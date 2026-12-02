@@ -7,7 +7,7 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
-    "test": "npm run typecheck && node --test tests/database.cjs && node --import tsx --test tests/services.test.ts",
+    "test": "npm run typecheck && node --test tests/database.cjs && node --import tsx --test tests/services.test.ts tests/advanced.test.ts",
     "test:browser": "node --test tests/flows.cjs",
     "test:database": "node --test tests/database.cjs",
     "test:services": "node --import tsx --test tests/services.test.ts"

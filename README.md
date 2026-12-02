@@ -119,8 +119,8 @@ INSERT INTO app_users(user_id, display_name, status)
 VALUES ('UUID_DO_USUARIO_AUTH', 'Administrador da rede', 'ACTIVE')
 RETURNING id;
 
-INSERT INTO user_access(user_id, app_user, profile, unit, active, status)
-SELECT 'UUID_DO_USUARIO_AUTH', <ID_RETORNADO_ACIMA>, id, 1, true, 'ACTIVE'
+INSERT INTO user_access(user_id, app_user, profile, unit, active, status, scope)
+SELECT 'UUID_DO_USUARIO_AUTH', <ID_RETORNADO_ACIMA>, id, 1, true, 'ACTIVE', 'NETWORK'
 FROM access_profiles WHERE code = 'NETWORK_ADMIN';
 ```
 

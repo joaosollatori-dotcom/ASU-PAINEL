@@ -1,0 +1,302 @@
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { sql, type Database } from '../src/db/client';
+import { createYear, createClass, createSubject, periods, calendars, saveCalendar, schedules, saveSchedule, generateScheduledLessons, scheduledLessons } from '../src/services/academic';
+import { createStudent } from '../src/services/students';
+import { create as createEnrollment } from '../src/services/enrollments';
+import { createPerson } from '../src/services/people';
+import { createUnit } from '../src/services/network';
+import {
+  create as createPlan,
+  update as updatePlan,
+  submit,
+  startReview,
+  approve,
+  returnForChanges,
+  versions as planVersions,
+  reviews as planReviews,
+  comment as commentPlan,
+  copy as copyPlan,
+  queue as reviewQueue,
+} from '../src/services/lesson-plans';
+import { create as createRecord, list as listRecords, addHomework, addOccurrence } from '../src/services/lesson-records';
+import { contextFor, permissionsFor, profileCodesFor, profiles, updateAccess } from '../src/auth/access-service';
+import { scopeFor, canAccessResource } from '../src/auth/authorization';
+import { portal } from '../src/services/portal';
+import type { AuthContext } from '../src/auth/context';
+
+const root = path.join(import.meta.dirname, '..');
+let db: Database;
+let pglite: PGlite;
+let unitA: number;
+let unitB: number;
+let yearA: number;
+let classA: number;
+let classB: number;
+let teacher: number;
+let student: number;
+let subjectA: number;
+
+function wrap(base: any): Database {
+  return {
+    execute: async (statement: any) => {
+      const result: any = await base.execute(statement);
+      return result?.rows ?? result;
+    },
+    transaction: async (fn: any) => base.transaction((tx: any) => fn(wrap(tx))),
+  } as unknown as Database;
+}
+
+async function accessUser(name: string, profileCode: string, unit: number, person: number | null = null): Promise<AuthContext> {
+  const userId = crypto.randomUUID();
+  await pglite.query('INSERT INTO auth.users(id) VALUES($1)', [userId]);
+  const app = await pglite.query<{ id: number }>("INSERT INTO app_users(user_id, display_name) VALUES($1,$2) RETURNING id", [userId, name]);
+  const profile = await pglite.query<{ id: number }>('SELECT id FROM access_profiles WHERE code=$1', [profileCode]);
+  const scope = profileCode === 'NETWORK_ADMIN' ? 'NETWORK' : profileCode === 'TEACHER' ? 'CLASS' : profileCode === 'STUDENT' ? 'OWN' : 'UNIT';
+  await pglite.query(
+    "INSERT INTO user_access(user_id, app_user, profile, unit, active, status, scope) VALUES($1,$2,$3,$4,true,'ACTIVE',$5)",
+    [userId, app.rows[0].id, profile.rows[0].id, unit, scope],
+  );
+  if (person != null) {
+    await pglite.query('INSERT INTO user_people(app_user, person, unit) VALUES($1,$2,$3)', [app.rows[0].id, person, unit]);
+  }
+  const context = await contextFor(db, userId, `${name.toLocaleLowerCase('pt-BR').replace(/\s+/g, '.')}@teste.local`);
+  assert.ok(context);
+  context.unitId = unit;
+  context.permissions = await permissionsFor(db, context.appUserId, unit);
+  context.profileCodes = await profileCodesFor(db, context.appUserId, unit);
+  return context;
+}
+
+before(async () => {
+  pglite = new PGlite();
+  await pglite.exec('CREATE ROLE anon;CREATE ROLE authenticated;CREATE SCHEMA auth;CREATE TABLE auth.users(id uuid PRIMARY KEY);');
+  for (const file of fs.readdirSync(path.join(root, 'supabase/migrations')).sort()) {
+    await pglite.exec(`BEGIN;${fs.readFileSync(path.join(root, 'supabase/migrations', file), 'utf8')};COMMIT;`);
+  }
+  await pglite.exec('SET search_path TO asu');
+  db = wrap(drizzle(pglite));
+
+  const a = await createUnit(db, 'Escola Arquitetura A', '', '');
+  const b = await createUnit(db, 'Escola Arquitetura B', '', '');
+  unitA = a.id;
+  unitB = b.id;
+  const y = await createYear(db, unitA, { name: '2026', periods: 4, minGrade: 6, minAttendance: 75 });
+  yearA = y.id;
+  const c1 = await createClass(db, unitA, { year: yearA, name: 'Esmeralda A', shift: 'Manhã', capacity: 30, evaluationMode: 'Notas' });
+  const c2 = await createClass(db, unitA, { year: yearA, name: 'Esmeralda B', shift: 'Manhã', capacity: 30, evaluationMode: 'Notas' });
+  classA = c1.id;
+  classB = c2.id;
+  const professor = await createPerson(db, unitA, { category: 'Professor', name: 'Professora Arquitetura', email: 'prof.arq@teste.local' });
+  teacher = professor.id;
+  const subject = await createSubject(db, unitA, { schoolClass: classA, name: 'Matemática', teacher, evaluationMode: 'Notas' });
+  subjectA = subject.id;
+  const aluno = await createStudent(db, unitA, { name: 'Aluno Arquitetura', birth: '2010-01-01', mother: { name: 'Mãe Arquitetura', phone: '11999998888' } });
+  student = aluno.student.id;
+  await createEnrollment(db, unitA, student, classA, 'Teste de arquitetura');
+});
+
+test('estrutura acadêmica: períodos, calendário, horários e aulas programadas', async () => {
+  const list = await periods(db, unitA, yearA);
+  assert.equal(list.length, 4);
+  assert.equal(list[0].name, '1º Bimestre');
+
+  await saveCalendar(db, unitA, {
+    year: yearA,
+    name: 'Calendário 2026',
+    startsOn: '2026-02-01',
+    endsOn: '2026-12-15',
+    events: [{ date: '2026-03-10', title: 'Reunião pedagógica', type: 'REUNIAO' }],
+  });
+  const calendar = (await calendars(db, unitA, yearA))[0];
+  assert.equal(calendar.events.length, 1);
+
+  await saveSchedule(db, unitA, {
+    classId: classA,
+    subjectId: subjectA,
+    weekday: 1,
+    startsAt: '08:00',
+    endsAt: '09:00',
+    room: 'Sala 1',
+  });
+  assert.equal((await schedules(db, unitA, classA)).length, 1);
+
+  const generated = await generateScheduledLessons(db, unitA, classA, '2026-03-02', '2026-03-15');
+  assert.equal(generated.length, 2);
+  assert.equal(generated[0].subjectId, subjectA);
+  assert.equal((await generateScheduledLessons(db, unitA, classA, '2026-03-02', '2026-03-15')).length, 2);
+
+  const agenda = await scheduledLessons(db, unitA, { teacherId: teacher, from: '2026-03-02', to: '2026-03-15' });
+  assert.equal(agenda.length, 2);
+});
+
+test('planejamento multinível, versões e fluxo de aprovação', async () => {
+  const period = (await periods(db, unitA, yearA))[0];
+  const annual = await createPlan(db, unitA, {
+    title: 'Planejamento anual',
+    level: 'ANNUAL',
+    teacherId: teacher,
+    referenceStart: '2026-02-01',
+    referenceEnd: '2026-12-15',
+  });
+  const byPeriod = await createPlan(db, unitA, {
+    title: 'Planejamento do 1º bimestre',
+    level: 'PERIOD',
+    parentId: annual.id,
+    periodId: period.id,
+    teacherId: teacher,
+    referenceStart: '2026-02-01',
+    referenceEnd: '2026-04-30',
+  });
+  const monthly = await createPlan(db, unitA, {
+    title: 'Planejamento de março',
+    level: 'MONTHLY',
+    parentId: byPeriod.id,
+    teacherId: teacher,
+    referenceStart: '2026-03-01',
+    referenceEnd: '2026-03-31',
+  });
+  const weekly = await createPlan(db, unitA, {
+    title: 'Semana de 2 a 6 de março',
+    level: 'WEEKLY',
+    parentId: monthly.id,
+    teacherId: teacher,
+    referenceStart: '2026-03-02',
+    referenceEnd: '2026-03-06',
+  });
+  const lesson = await createPlan(db, unitA, {
+    title: 'Aula de frações',
+    level: 'LESSON',
+    parentId: weekly.id,
+    classId: classA,
+    subjectId: subjectA,
+    teacherId: teacher,
+    scheduledOn: '2026-03-02',
+    bnccSkills: ['EF05MA03'],
+    methodology: 'Resolução de problemas',
+    activities: 'Jogo de frações',
+  });
+  assert.equal(lesson.parentId, weekly.id);
+  assert.deepEqual(lesson.bnccSkills, ['EF05MA03']);
+
+  assert.equal((await submit(db, unitA, lesson.id)).status, 'ENVIADO');
+  assert.equal((await startReview(db, unitA, lesson.id)).status, 'EM_ANALISE');
+  const approved = await approve(db, unitA, lesson.id, 'Planejamento adequado.');
+  assert.equal(approved.status, 'APROVADO');
+  assert.equal(approved.approvedVersion, 1);
+  assert.equal((await planVersions(db, unitA, lesson.id)).length, 1);
+
+  const revised = await updatePlan(db, unitA, lesson.id, {
+    title: 'Aula de frações revisada',
+    level: 'LESSON',
+    parentId: weekly.id,
+    classId: classA,
+    subjectId: subjectA,
+    teacherId: teacher,
+    scheduledOn: '2026-03-02',
+    bnccSkills: ['EF05MA03', 'EF05MA04'],
+    objective: 'Comparar frações.',
+  });
+  assert.equal(revised.status, 'RASCUNHO');
+  assert.equal(revised.currentVersion, 2);
+  assert.equal(revised.approvedVersion, 1);
+  assert.equal((await planVersions(db, unitA, lesson.id)).length, 2);
+
+  await submit(db, unitA, lesson.id);
+  await startReview(db, unitA, lesson.id);
+  const returned = await returnForChanges(db, unitA, lesson.id, 'Ajuste os objetivos.');
+  assert.equal(returned.status, 'DEVOLVIDO');
+  assert.equal((await planReviews(db, unitA, lesson.id)).at(-1)?.comment, 'Ajuste os objetivos.');
+  await commentPlan(db, unitA, lesson.id, 'Comentário da coordenação.');
+  assert.equal((await planReviews(db, unitA, lesson.id)).at(-1)?.action, 'COMMENT');
+
+  const copied = await copyPlan(db, unitA, lesson.id, { title: 'Cópia da aula', classId: classB, subjectId: null });
+  assert.match(copied.title, /Cópia da aula/);
+  assert.equal(copied.status, 'RASCUNHO');
+  assert.equal(copied.classId, classB);
+
+  await submit(db, unitA, lesson.id);
+  const queue = await reviewQueue(db, unitA, { status: 'ENVIADO' });
+  assert.ok(queue.some((item) => item.id === lesson.id));
+});
+
+test('diário realizado: registro, atividades e ocorrências', async () => {
+  const plan = await createPlan(db, unitA, {
+    title: 'Aula para registro',
+    level: 'LESSON',
+    classId: classA,
+    subjectId: subjectA,
+    teacherId: teacher,
+    scheduledOn: '2026-03-09',
+  });
+  const record = await createRecord(db, unitA, {
+    planId: plan.id,
+    classId: classA,
+    subjectId: subjectA,
+    teacherId: teacher,
+    date: '2026-03-09',
+    content: 'Frações equivalentes.',
+    activities: 'Atividade em duplas.',
+    homework: 'Ler o capítulo 3.',
+    occurrences: 'Turma participativa.',
+  });
+  assert.equal(record.planId, plan.id);
+  const homework = await addHomework(db, unitA, record.id, { title: 'Exercícios', description: 'Páginas 20 a 22', dueOn: '2026-03-16' });
+  assert.equal(homework.title, 'Exercícios');
+  const occurrence = await addOccurrence(db, unitA, record.id, { studentId: student, description: 'Chegou atrasado.', severity: 'BAIXA' });
+  assert.equal(occurrence.studentId, student);
+
+  const list = await listRecords(db, unitA, { classId: classA });
+  assert.equal(list[0].homework.length, 1);
+  assert.equal(list[0].occurrences.length, 1);
+});
+
+test('autorização: escopos, turmas, alunos e isolamento entre unidades', async () => {
+  const teacherCtx = await accessUser('Professor Escopo', 'TEACHER', unitA, teacher);
+  assert.equal(await scopeFor(db, teacherCtx.appUserId, unitA), 'CLASS');
+  assert.equal(await canAccessResource(db, teacherCtx, 'lessons.manage', { unit: unitA, classId: classA, teacherId: teacher }), true);
+  assert.equal(await canAccessResource(db, teacherCtx, 'lessons.manage', { unit: unitA, classId: classB, teacherId: teacher }), false);
+  assert.equal(await canAccessResource(db, teacherCtx, 'users.manage', { unit: unitA, classId: classA }), false);
+
+  const studentCtx = await accessUser('Aluno Escopo', 'STUDENT', unitA, student);
+  assert.equal(await scopeFor(db, studentCtx.appUserId, unitA), 'OWN');
+  assert.equal(await canAccessResource(db, studentCtx, 'grades.read', { unit: unitA, studentId: student }), true);
+  assert.equal(await canAccessResource(db, studentCtx, 'grades.read', { unit: unitA, studentId: 999999 }), false);
+
+  const directorCtx = await accessUser('Diretor Escopo', 'UNIT_DIRECTOR', unitA);
+  assert.equal(await scopeFor(db, directorCtx.appUserId, unitA), 'UNIT');
+  assert.equal(await canAccessResource(db, directorCtx, 'lessons.manage', { unit: unitA, classId: classB }), true);
+  assert.equal(await canAccessResource(db, directorCtx, 'lessons.manage', { unit: unitB, classId: classB }), false);
+
+  const adminCtx = await accessUser('Admin Escopo', 'NETWORK_ADMIN', unitA);
+  assert.equal(await scopeFor(db, adminCtx.appUserId, unitA), 'NETWORK');
+  assert.equal(await canAccessResource(db, adminCtx, 'lessons.manage', { unit: unitB }), true);
+
+  const directorProfile = (await profiles(db, adminCtx)).find((entry) => entry.code === 'UNIT_DIRECTOR')!;
+  await assert.rejects(
+    updateAccess({ get: () => '' } as any, db, directorCtx, Number(directorCtx.appUserId), {
+      unit: unitA,
+      profileId: directorProfile.id,
+      active: true,
+    }),
+    /próprio acesso/i,
+  );
+});
+
+test('portais por categoria entregam apenas o contexto autorizado', async () => {
+  const studentCtx = await accessUser('Aluno Portal', 'STUDENT', unitA, student);
+  const studentView = await portal(db, studentCtx, unitA);
+  assert.equal(studentView.kind, 'STUDENT');
+  assert.equal(studentView.student.id, student);
+  assert.ok(studentView.subjects.some((item: any) => item.id === subjectA));
+
+  const teacherCtx = await accessUser('Professor Portal', 'TEACHER', unitA, teacher);
+  const teacherView = await portal(db, teacherCtx, unitA);
+  assert.equal(teacherView.kind, 'TEACHER');
+  assert.ok(teacherView.agenda.length >= 2);
+  assert.ok(teacherView.classes.some((item: any) => item.id === classA));
+});

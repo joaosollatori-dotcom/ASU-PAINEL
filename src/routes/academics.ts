@@ -1,22 +1,68 @@
+import { sql } from '../db/client';
 import { Hono } from 'hono';
 import type { AppEnv } from '../types';
 import { requirePermission } from '../auth/middleware';
 import { fileResponse, noContent } from '../lib/http';
-import { attendanceBatchSchema, lessonPlanInputSchema, meetingInputSchema } from '../lib/validation';
+import {
+  academicCalendarInputSchema,
+  academicPeriodInputSchema,
+  attendanceBatchSchema,
+  classScheduleInputSchema,
+  homeworkInputSchema,
+  lessonPlanCommentInputSchema,
+  lessonPlanCopyInputSchema,
+  lessonPlanInputSchema,
+  lessonRecordInputSchema,
+  meetingInputSchema,
+  occurrenceInputSchema,
+} from '../lib/validation';
 import { parseBody } from '../lib/validation';
 import { closePeriod, diary, results, saveDiary } from '../services/grades';
 import { attendance, create as createMeeting, list as listMeetings, saveAttendance, update as updateMeeting } from '../services/meetings';
 import {
   addAttachment,
+  approve as approveLessonPlan,
   attachmentFile,
   attachments,
+  comment as commentLessonPlan,
+  copy as copyLessonPlan,
   create as createLessonPlan,
+  get as getLessonPlan,
   list as listLessonPlans,
+  queue as reviewQueue,
   remove as removeLessonPlan,
   removeAttachment,
+  returnForChanges as returnLessonPlan,
+  reviews as lessonPlanReviews,
+  startReview as startLessonPlanReview,
+  submit as submitLessonPlan,
   update as updateLessonPlan,
+  versions as lessonPlanVersions,
 } from '../services/lesson-plans';
+import {
+  addHomework,
+  addOccurrence,
+  create as createLessonRecord,
+  get as getLessonRecord,
+  list as listLessonRecords,
+  remove as removeLessonRecord,
+  update as updateLessonRecord,
+} from '../services/lesson-records';
+import {
+  calendars,
+  generateScheduledLessons,
+  periods,
+  removeSchedule,
+  saveCalendar,
+  saveSchedule,
+  scheduledLessons,
+  schedules,
+  updatePeriod,
+} from '../services/academic';
+import { canAccessResource, ownPersonId, requireResource } from '../auth/authorization';
+import { portal } from '../services/portal';
 import { insights } from '../services/intelligence';
+import { AccessDeniedError, BusinessError, NotFoundError } from '../lib/errors';
 
 export const academics = new Hono<AppEnv>();
 
@@ -118,3 +164,293 @@ academics.delete('/api/v1/units/:unitId/lesson-plans/:id/attachments/:attachment
 academics.get('/api/v1/units/:unitId/intelligence/insights', requirePermission('intelligence.read'), async (c) =>
   c.json(await insights(c.get('db'), Number(c.req.param('unitId')))),
 );
+
+academics.get('/api/v1/units/:unitId/portal', async (c) =>
+  c.json(await portal(c.get('db'), c.get('auth'), Number(c.req.param('unitId')))),
+);
+
+academics.get('/api/v1/units/:unitId/academic/periods', requirePermission('calendar.read'), async (c) => {
+  const year = c.req.query('year');
+  return c.json(await periods(c.get('db'), Number(c.req.param('unitId')), year ? Number(year) : null));
+});
+
+academics.put('/api/v1/units/:unitId/academic/periods/:id', requirePermission('calendar.manage'), async (c) => {
+  const input = await parseBody(c, academicPeriodInputSchema);
+  return c.json(await updatePeriod(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
+});
+
+academics.get('/api/v1/units/:unitId/academic/calendars', requirePermission('calendar.read'), async (c) => {
+  const year = c.req.query('year');
+  return c.json(await calendars(c.get('db'), Number(c.req.param('unitId')), year ? Number(year) : null));
+});
+
+academics.post('/api/v1/units/:unitId/academic/calendars', requirePermission('calendar.manage'), async (c) => {
+  const input = await parseBody(c, academicCalendarInputSchema);
+  return c.json(await saveCalendar(c.get('db'), Number(c.req.param('unitId')), input), 201);
+});
+
+academics.get('/api/v1/units/:unitId/academic/schedules', requirePermission('schedules.read'), async (c) => {
+  const classId = c.req.query('classId');
+  const unit = Number(c.req.param('unitId'));
+  if (classId) await requireResource(c.get('db'), c.get('auth'), 'schedules.read', { unit, classId: Number(classId) });
+  return c.json(await schedules(c.get('db'), unit, classId ? Number(classId) : null));
+});
+
+academics.post('/api/v1/units/:unitId/academic/schedules', requirePermission('schedules.manage'), async (c) => {
+  const input = await parseBody(c, classScheduleInputSchema);
+  await requireResource(c.get('db'), c.get('auth'), 'schedules.manage', {
+    unit: Number(c.req.param('unitId')),
+    classId: input.classId,
+  });
+  return c.json(await saveSchedule(c.get('db'), Number(c.req.param('unitId')), input), 201);
+});
+
+academics.delete('/api/v1/units/:unitId/academic/schedules/:id', requirePermission('schedules.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const id = Number(c.req.param('id'));
+  const found = (await schedules(c.get('db'), unit)).find((entry) => entry.id === id);
+  if (!found) throw new NotFoundError('Horário não encontrado.');
+  await requireResource(c.get('db'), c.get('auth'), 'schedules.manage', { unit, classId: found.classId });
+  await removeSchedule(c.get('db'), unit, id);
+  return noContent(c);
+});
+
+academics.get('/api/v1/units/:unitId/academic/scheduled-lessons', requirePermission('schedules.read'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const auth = c.get('auth');
+  const classId = c.req.query('classId');
+  const teacherId = c.req.query('teacherId');
+  const own = await ownPersonId(c.get('db'), auth.appUserId, unit);
+  const isTeacherOnly = auth.profileCodes.has('TEACHER') && !auth.profileCodes.has('UNIT_DIRECTOR') && !auth.profileCodes.has('NETWORK_ADMIN');
+  if (isTeacherOnly) {
+    return c.json(await scheduledLessons(c.get('db'), unit, {
+      classId: classId ? Number(classId) : null,
+      teacherId: own,
+      from: c.req.query('from') ?? null,
+      to: c.req.query('to') ?? null,
+      status: c.req.query('status') ?? null,
+    }));
+  }
+  return c.json(await scheduledLessons(c.get('db'), unit, {
+    classId: classId ? Number(classId) : null,
+    teacherId: teacherId ? Number(teacherId) : null,
+    from: c.req.query('from') ?? null,
+    to: c.req.query('to') ?? null,
+    status: c.req.query('status') ?? null,
+  }));
+});
+
+academics.post('/api/v1/units/:unitId/academic/scheduled-lessons/generate', requirePermission('schedules.manage'), async (c) => {
+  const body = (await c.req.json()) as { classId: number; from: string; to: string };
+  const unit = Number(c.req.param('unitId'));
+  await requireResource(c.get('db'), c.get('auth'), 'schedules.manage', { unit, classId: Number(body.classId) });
+  return c.json(await generateScheduledLessons(c.get('db'), unit, Number(body.classId), String(body.from), String(body.to)), 201);
+});
+
+academics.get('/api/v1/units/:unitId/lesson-plans', requirePermission('lessons.read'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const scope = await lessonScope(c, unit, c.req.query('classId') ? Number(c.req.query('classId')) : null, 'lessons.read');
+  return c.json(await listLessonPlans(c.get('db'), unit, {
+    classId: scope.classId,
+    teacherId: scope.teacherId,
+    status: c.req.query('status') ?? null,
+    level: c.req.query('level') ?? null,
+    parentId: c.req.query('parentId') ? Number(c.req.query('parentId')) : null,
+    from: c.req.query('from') ?? null,
+    to: c.req.query('to') ?? null,
+    query: c.req.query('query') ?? null,
+  }));
+});
+
+academics.get('/api/v1/units/:unitId/lesson-plans/queue', requirePermission('lessons.review'), async (c) =>
+  c.json(await reviewQueue(c.get('db'), Number(c.req.param('unitId')), {
+    status: c.req.query('status') ?? null,
+    teacherId: c.req.query('teacherId') ? Number(c.req.query('teacherId')) : null,
+  })),
+);
+
+academics.get('/api/v1/units/:unitId/lesson-plans/:id', requirePermission('lessons.read'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.read', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  return c.json(plan);
+});
+
+academics.post('/api/v1/units/:unitId/lesson-plans', requirePermission('lessons.manage'), async (c) => {
+  const input = await parseBody(c, lessonPlanInputSchema);
+  const unit = Number(c.req.param('unitId'));
+  if (input.classId != null) await requireResource(c.get('db'), c.get('auth'), 'lessons.manage', { unit, classId: input.classId });
+  return c.json(await createLessonPlan(c.get('db'), unit, input), 201);
+});
+
+academics.put('/api/v1/units/:unitId/lesson-plans/:id', requirePermission('lessons.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const current = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.manage', { unit, classId: current.classId, teacherId: current.teacherId });
+  const input = await parseBody(c, lessonPlanInputSchema);
+  return c.json(await updateLessonPlan(c.get('db'), unit, current.id, input));
+});
+
+academics.delete('/api/v1/units/:unitId/lesson-plans/:id', requirePermission('lessons.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const current = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.manage', { unit, classId: current.classId, teacherId: current.teacherId });
+  await removeLessonPlan(c.get('db'), unit, current.id);
+  return noContent(c);
+});
+
+academics.post('/api/v1/units/:unitId/lesson-plans/:id/submit', requirePermission('lessons.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const current = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.manage', { unit, classId: current.classId, teacherId: current.teacherId });
+  const body = await c.req.json().catch(() => ({})) as { comment?: string };
+  return c.json(await submitLessonPlan(c.get('db'), unit, current.id, body.comment ?? '', c.get('auth').userId));
+});
+
+academics.post('/api/v1/units/:unitId/lesson-plans/:id/start-review', requirePermission('lessons.review'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.review', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  return c.json(await startLessonPlanReview(c.get('db'), unit, plan.id, c.get('auth').userId));
+});
+
+academics.post('/api/v1/units/:unitId/lesson-plans/:id/approve', requirePermission('lessons.approve'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.approve', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  const input = await parseBody(c, lessonPlanCommentInputSchema.partial());
+  return c.json(await approveLessonPlan(c.get('db'), unit, plan.id, input.comment ?? '', c.get('auth').userId));
+});
+
+academics.post('/api/v1/units/:unitId/lesson-plans/:id/return', requirePermission('lessons.approve'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.approve', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  const input = await parseBody(c, lessonPlanCommentInputSchema);
+  return c.json(await returnLessonPlan(c.get('db'), unit, plan.id, input.comment, c.get('auth').userId));
+});
+
+academics.post('/api/v1/units/:unitId/lesson-plans/:id/comment', requirePermission('lessons.review'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.review', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  const input = await parseBody(c, lessonPlanCommentInputSchema);
+  return c.json(await commentLessonPlan(c.get('db'), unit, plan.id, input.comment, c.get('auth').userId));
+});
+
+academics.post('/api/v1/units/:unitId/lesson-plans/:id/copy', requirePermission('lessons.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const source = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.manage', { unit, classId: source.classId, teacherId: source.teacherId });
+  const input = await parseBody(c, lessonPlanCopyInputSchema);
+  if (input.classId != null) await requireResource(c.get('db'), c.get('auth'), 'lessons.manage', { unit, classId: input.classId });
+  return c.json(await copyLessonPlan(c.get('db'), unit, source.id, input), 201);
+});
+
+academics.get('/api/v1/units/:unitId/lesson-plans/:id/versions', requirePermission('lessons.read'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.read', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  return c.json(await lessonPlanVersions(c.get('db'), unit, plan.id));
+});
+
+academics.get('/api/v1/units/:unitId/lesson-plans/:id/reviews', requirePermission('lessons.read'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.read', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  return c.json(await lessonPlanReviews(c.get('db'), unit, plan.id));
+});
+
+academics.get('/api/v1/units/:unitId/lesson-records', requirePermission('records.read'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const scope = await lessonScope(c, unit, c.req.query('classId') ? Number(c.req.query('classId')) : null, 'records.read');
+  return c.json(await listLessonRecords(c.get('db'), unit, {
+    classId: scope.classId,
+    planId: c.req.query('planId') ? Number(c.req.query('planId')) : null,
+    subjectId: c.req.query('subjectId') ? Number(c.req.query('subjectId')) : null,
+    teacherId: scope.teacherId,
+    from: c.req.query('from') ?? null,
+    to: c.req.query('to') ?? null,
+  }));
+});
+
+academics.post('/api/v1/units/:unitId/lesson-records', requirePermission('records.manage'), async (c) => {
+  const input = await parseBody(c, lessonRecordInputSchema);
+  const unit = Number(c.req.param('unitId'));
+  await requireResource(c.get('db'), c.get('auth'), 'records.manage', { unit, classId: input.classId });
+  return c.json(await createLessonRecord(c.get('db'), unit, input), 201);
+});
+
+academics.put('/api/v1/units/:unitId/lesson-records/:id', requirePermission('records.manage'), async (c) => {
+  const input = await parseBody(c, lessonRecordInputSchema);
+  const unit = Number(c.req.param('unitId'));
+  const current = await getLessonRecord(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'records.manage', { unit, classId: current.classId });
+  await requireResource(c.get('db'), c.get('auth'), 'records.manage', { unit, classId: input.classId });
+  return c.json(await updateLessonRecord(c.get('db'), unit, current.id, input));
+});
+
+academics.delete('/api/v1/units/:unitId/lesson-records/:id', requirePermission('records.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const current = await getLessonRecord(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'records.manage', { unit, classId: current.classId });
+  await removeLessonRecord(c.get('db'), unit, current.id);
+  return noContent(c);
+});
+
+academics.post('/api/v1/units/:unitId/lesson-records/:id/homework', requirePermission('records.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const current = await getLessonRecord(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'records.manage', { unit, classId: current.classId });
+  const input = await parseBody(c, homeworkInputSchema);
+  return c.json(await addHomework(c.get('db'), unit, current.id, input), 201);
+});
+
+academics.post('/api/v1/units/:unitId/lesson-records/:id/occurrences', requirePermission('records.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const current = await getLessonRecord(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'records.manage', { unit, classId: current.classId });
+  const input = await parseBody(c, occurrenceInputSchema);
+  return c.json(await addOccurrence(c.get('db'), unit, current.id, input), 201);
+});
+
+async function lessonScope(
+  c: any,
+  unit: number,
+  requestedClassId: number | null,
+  permission: string,
+): Promise<{ classId: number | null; teacherId: number | null }> {
+  const auth = c.get('auth');
+  const db = c.get('db');
+  const network = auth.profileCodes.has('NETWORK_ADMIN');
+  const director = auth.profileCodes.has('UNIT_DIRECTOR');
+  const teacher = auth.profileCodes.has('TEACHER');
+  const student = auth.profileCodes.has('STUDENT');
+
+  if (student && !network) {
+    const person = await ownPersonId(db, auth.appUserId, unit);
+    const ownClass = person == null ? null : await c.get('db').execute(sql`
+      SELECT e.class FROM enrollments e WHERE e.unit = ${unit} AND e.student = ${person} AND e.status = 'Ativa'
+      ORDER BY e.id DESC LIMIT 1
+    `);
+    const classId = Number(Array.from(ownClass as unknown as Record<string, unknown>[])[0]?.class ?? 0) || null;
+    if (classId == null) throw new AccessDeniedError('Nenhuma matrícula ativa encontrada para este aluno.');
+    if (requestedClassId != null && requestedClassId !== classId) throw new AccessDeniedError('Você só pode acessar a própria turma.');
+    return { classId, teacherId: null };
+  }
+
+  if (teacher && !director && !network) {
+    const person = await ownPersonId(db, auth.appUserId, unit);
+    if (requestedClassId != null) {
+      const allowed = await canAccessResource(db, auth, permission, { unit, classId: requestedClassId, teacherId: person });
+      if (!allowed) throw new AccessDeniedError('Você só pode acessar as turmas em que leciona.');
+    }
+    return { classId: requestedClassId, teacherId: person };
+  }
+
+  if (requestedClassId != null) {
+    const allowed = await canAccessResource(db, auth, permission, { unit, classId: requestedClassId });
+    if (!allowed) throw new AccessDeniedError('Você não tem permissão para acessar esta turma.');
+  }
+  return { classId: requestedClassId, teacherId: null };
+}

@@ -716,6 +716,20 @@ export const lessonPlans = pgTable('lesson_plans', {
   title: text('title').notNull(),
   scheduledOn: date('scheduled_on'),
   status: text('status').notNull().default('RASCUNHO'),
+  level: text('level').notNull().default('LESSON'),
+  parent: bigint('parent', { mode: 'number' }),
+  period: bigint('period', { mode: 'number' }),
+  referenceStart: date('reference_start'),
+  referenceEnd: date('reference_end'),
+  bnccSkills: jsonb('bncc_skills').notNull().default([]),
+  methodology: text('methodology').notNull().default(''),
+  activities: text('activities').notNull().default(''),
+  currentVersion: integer('current_version').notNull().default(1),
+  approvedVersion: integer('approved_version'),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  returnedAt: timestamp('returned_at', { withTimezone: true }),
+  reviewedBy: uuid('reviewed_by'),
   objective: text('objective').notNull().default(''),
   provocation: text('provocation').notNull().default(''),
   referencesText: text('references_text').notNull().default(''),
@@ -728,4 +742,156 @@ export const lessonPlans = pgTable('lesson_plans', {
   createdBy: uuid('created_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+
+export const permissionScopes = pgTable('permission_scopes', {
+  code: text('code').primaryKey(),
+  name: text('name').notNull(),
+  rank: integer('rank').notNull(),
+});
+
+export const academicPeriods = pgTable('academic_periods', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  year: integer('year').notNull(),
+  name: text('name').notNull(),
+  position: integer('position').notNull(),
+  kind: text('kind').notNull().default('ETAPA'),
+  startsOn: date('starts_on'),
+  endsOn: date('ends_on'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const academicCalendars = pgTable('academic_calendars', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  year: integer('year').notNull(),
+  name: text('name').notNull(),
+  startsOn: date('starts_on'),
+  endsOn: date('ends_on'),
+  events: jsonb('events').notNull().default([]),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const classSchedules = pgTable('class_schedules', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  class: integer('class').notNull(),
+  subject: integer('subject').notNull(),
+  weekday: integer('weekday').notNull(),
+  startsAt: text('starts_at').notNull(),
+  endsAt: text('ends_at').notNull(),
+  room: text('room').notNull().default(''),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const scheduledLessons = pgTable('scheduled_lessons', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  class: integer('class').notNull(),
+  subject: integer('subject').notNull(),
+  teacher: integer('teacher'),
+  schedule: bigint('schedule', { mode: 'number' }),
+  lessonDate: date('lesson_date').notNull(),
+  startsAt: text('starts_at'),
+  endsAt: text('ends_at'),
+  status: text('status').notNull().default('PLANEJADA'),
+  plan: bigint('plan', { mode: 'number' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const lessonPlanVersions = pgTable('lesson_plan_versions', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  plan: bigint('plan', { mode: 'number' }).notNull(),
+  version: integer('version').notNull(),
+  snapshot: jsonb('snapshot').notNull(),
+  status: text('status').notNull(),
+  createdBy: uuid('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const lessonPlanReviews = pgTable('lesson_plan_reviews', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  plan: bigint('plan', { mode: 'number' }).notNull(),
+  version: integer('version').notNull(),
+  action: text('action').notNull(),
+  comment: text('comment').notNull().default(''),
+  reviewer: uuid('reviewer'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const lessonPlanComments = pgTable('lesson_plan_comments', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  plan: bigint('plan', { mode: 'number' }).notNull(),
+  version: integer('version').notNull(),
+  comment: text('comment').notNull(),
+  author: uuid('author'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const lessonPlanSkills = pgTable('lesson_plan_skills', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  plan: bigint('plan', { mode: 'number' }).notNull(),
+  code: text('code').notNull(),
+  description: text('description').notNull().default(''),
+});
+
+export const lessonPlanResources = pgTable('lesson_plan_resources', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  plan: bigint('plan', { mode: 'number' }).notNull(),
+  name: text('name').notNull(),
+  url: text('url').notNull().default(''),
+});
+
+export const lessonRecords = pgTable('lesson_records', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  plan: bigint('plan', { mode: 'number' }),
+  class: integer('class').notNull(),
+  subject: integer('subject'),
+  teacher: integer('teacher'),
+  lessonDate: date('lesson_date').notNull(),
+  content: text('content').notNull().default(''),
+  activities: text('activities').notNull().default(''),
+  homework: text('homework').notNull().default(''),
+  occurrences: text('occurrences').notNull().default(''),
+  notes: text('notes').notNull().default(''),
+  meeting: bigint('meeting', { mode: 'number' }),
+  createdBy: uuid('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const homeworkAssignments = pgTable('homework_assignments', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  record: bigint('record', { mode: 'number' }).notNull(),
+  class: integer('class').notNull(),
+  subject: integer('subject'),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  dueOn: date('due_on'),
+  createdBy: uuid('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const classroomOccurrences = pgTable('classroom_occurrences', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  record: bigint('record', { mode: 'number' }).notNull(),
+  class: integer('class').notNull(),
+  student: integer('student'),
+  description: text('description').notNull(),
+  severity: text('severity').notNull().default('BAIXA'),
+  createdBy: uuid('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });

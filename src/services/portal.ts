@@ -1,0 +1,209 @@
+import { query, scalar, sql, type Database } from '../db/client';
+import type { AuthContext } from '../auth/context';
+import { ownPersonId } from '../auth/authorization';
+import { BusinessError } from '../lib/errors';
+import { clean, dateOnly } from '../lib/values';
+import { classes, periods, scheduledLessons, subjects } from './academic';
+import { list as lessonPlans, queue as reviewQueue } from './lesson-plans';
+
+export type PortalKind = 'STUDENT' | 'TEACHER' | 'SECRETARY' | 'UNIT_DIRECTOR' | 'NETWORK_ADMIN';
+
+export interface PortalView {
+  kind: PortalKind;
+  unit: { id: number; name: string };
+  student?: Record<string, unknown>;
+  subjects?: unknown[];
+  marks?: unknown[];
+  agenda?: unknown[];
+  plans?: unknown[];
+  classes?: unknown[];
+  pendingPlans?: unknown[];
+  counts?: Record<string, number>;
+  periods?: unknown[];
+  units?: unknown[];
+  users?: unknown[];
+}
+
+export async function portal(db: Database, context: AuthContext, unit: number): Promise<PortalView> {
+  if (!context.allowedUnits.includes(unit)) throw new BusinessError('Unidade não autorizada.');
+  const unitRow = await query<Record<string, unknown>>(db, sql`SELECT id, name FROM units WHERE id = ${unit}`);
+  if (!unitRow.length) throw new BusinessError('Unidade não encontrada.');
+  const base = { unit: { id: Number(unitRow[0].id), name: String(unitRow[0].name ?? '') } };
+  const kind = kindFor(context);
+
+  if (kind === 'STUDENT') return { ...base, kind, ...(await studentPortal(db, context, unit)) };
+  if (kind === 'TEACHER') return { ...base, kind, ...(await teacherPortal(db, context, unit)) };
+  if (kind === 'SECRETARY') return { ...base, kind, ...(await secretaryPortal(db, unit)) };
+  if (kind === 'UNIT_DIRECTOR') return { ...base, kind, ...(await directorPortal(db, unit)) };
+  return { ...base, kind, ...(await adminPortal(db)) };
+}
+
+function kindFor(context: AuthContext): PortalKind {
+  if (context.profileCodes.has('NETWORK_ADMIN')) return 'NETWORK_ADMIN';
+  if (context.profileCodes.has('UNIT_DIRECTOR')) return 'UNIT_DIRECTOR';
+  if (context.profileCodes.has('SECRETARY')) return 'SECRETARY';
+  if (context.profileCodes.has('TEACHER')) return 'TEACHER';
+  return 'STUDENT';
+}
+
+async function studentPortal(db: Database, context: AuthContext, unit: number): Promise<Partial<PortalView>> {
+  const person = await ownPersonId(db, context.appUserId, unit);
+  if (person == null) return { student: {}, subjects: [], marks: [], agenda: [], plans: [] };
+  const enrollment = await query<Record<string, unknown>>(db, sql`
+    SELECT e.id, e.class "classId", c.name "className", e.year "yearId", y.name "yearName"
+    FROM enrollments e JOIN classes c ON c.id = e.class JOIN years y ON y.id = e.year
+    WHERE e.unit = ${unit} AND e.student = ${person} AND e.status = 'Ativa'
+    ORDER BY e.id DESC LIMIT 1
+  `);
+  const current = enrollment[0];
+  const personRow = await query<Record<string, unknown>>(db, sql`
+    SELECT id, name, email, phone, birth, category FROM people WHERE id = ${person} AND unit = ${unit}
+  `);
+  const subjectList = current ? await subjects(db, unit, Number(current.classId)) : [];
+  const marks = current ? await query<Record<string, unknown>>(db, sql`
+    SELECT s.id "subjectId", s.name "subjectName", m.period, m.grade, m.lessons, m.absences
+    FROM marks m JOIN subjects s ON s.id = m.subject
+    WHERE m.enrollment = ${Number(current.id)} ORDER BY s.name, m.period
+  `) : [];
+  const plans = current ? (await lessonPlans(db, unit, { classId: Number(current.classId), status: 'APROVADO' })).map((plan) => ({
+    id: plan.id,
+    title: plan.title,
+    subjectName: plan.subjectName,
+    scheduledOn: plan.scheduledOn,
+    status: plan.status,
+  })) : [];
+  const agenda = current ? (await scheduledLessons(db, unit, { classId: Number(current.classId) })).slice(0, 20) : [];
+  return {
+    student: {
+      id: person,
+      name: String(personRow[0]?.name ?? ''),
+      email: String(personRow[0]?.email ?? ''),
+      phone: String(personRow[0]?.phone ?? ''),
+      birth: dateOnly(personRow[0]?.birth),
+      enrollmentId: current ? Number(current.id) : null,
+      className: current ? String(current.className ?? '') : '',
+      yearName: current ? String(current.yearName ?? '') : '',
+    },
+    subjects: subjectList.map((subject) => ({
+      id: subject.id,
+      name: subject.name,
+      teacherName: subject.teacherName,
+      evaluationMode: subject.evaluationMode,
+    })),
+    marks,
+    agenda,
+    plans,
+  };
+}
+
+async function teacherPortal(db: Database, context: AuthContext, unit: number): Promise<Partial<PortalView>> {
+  const person = await ownPersonId(db, context.appUserId, unit);
+  if (person == null) return { agenda: [], plans: [], classes: [], pendingPlans: [] };
+  const allClasses = await classes(db, unit);
+  const assignedSubjects = await subjects(db, unit, null);
+  const classIds = new Set(assignedSubjects.filter((subject) => subject.teacher === person).map((subject) => subject.schoolClass));
+  const teacherClasses = allClasses.filter((schoolClass) => classIds.has(schoolClass.id));
+  const agenda = await scheduledLessons(db, unit, { teacherId: person });
+  const plans = await lessonPlans(db, unit, { teacherId: person });
+  const pending = plans.filter((plan) => ['ENVIADO', 'EM_ANALISE', 'DEVOLVIDO'].includes(plan.status));
+  return {
+    agenda: agenda.map((lesson) => ({
+      id: lesson.id,
+      date: lesson.lessonDate,
+      startsAt: lesson.startsAt,
+      endsAt: lesson.endsAt,
+      className: lesson.className,
+      subjectName: lesson.subjectName,
+      planId: lesson.planId,
+      planStatus: lesson.planStatus,
+      planTitle: lesson.planTitle,
+    })),
+    plans: plans.slice(0, 20).map((plan) => ({
+      id: plan.id,
+      title: plan.title,
+      level: plan.level,
+      status: plan.status,
+      className: plan.className,
+      scheduledOn: plan.scheduledOn,
+      currentVersion: plan.currentVersion,
+    })),
+    classes: teacherClasses.map((schoolClass) => ({ id: schoolClass.id, name: schoolClass.name, yearName: schoolClass.yearName })),
+    pendingPlans: pending.map((plan) => ({ id: plan.id, title: plan.title, status: plan.status })),
+  };
+}
+
+async function secretaryPortal(db: Database, unit: number): Promise<Partial<PortalView>> {
+  const counts = await query<Record<string, unknown>>(db, sql`
+    SELECT
+      (SELECT count(*) FROM people p WHERE p.unit = ${unit} AND (p.category = 'Aluno' OR EXISTS(
+        SELECT 1 FROM person_roles pr WHERE pr.person = p.id AND pr.role = 'Aluno'))) students,
+      (SELECT count(*) FROM enrollments e WHERE e.unit = ${unit} AND e.status = 'Ativa') activeEnrollments,
+      (SELECT count(*) FROM enrollment_applications a WHERE a.unit = ${unit} AND a.status IN ('Recebida','Em análise')) applications,
+      (SELECT count(*) FROM student_documents d WHERE d.unit = ${unit} AND d.status = 'Pendente') pendingDocuments
+  `);
+  return {
+    counts: {
+      students: Number(counts[0]?.students ?? 0),
+      activeEnrollments: Number(counts[0]?.activeEnrollments ?? 0),
+      applications: Number(counts[0]?.applications ?? 0),
+      pendingDocuments: Number(counts[0]?.pendingDocuments ?? 0),
+    },
+  };
+}
+
+async function directorPortal(db: Database, unit: number): Promise<Partial<PortalView>> {
+  const counts = await query<Record<string, unknown>>(db, sql`
+    SELECT
+      (SELECT count(*) FROM classes c WHERE c.unit = ${unit}) classes,
+      (SELECT count(DISTINCT s.teacher) FROM subjects s WHERE s.unit = ${unit} AND s.teacher IS NOT NULL) teachers,
+      (SELECT count(*) FROM enrollments e WHERE e.unit = ${unit} AND e.status = 'Ativa') activeEnrollments,
+      (SELECT count(*) FROM lesson_plans lp WHERE lp.unit = ${unit} AND lp.status IN ('ENVIADO','EM_ANALISE')) pendingPlans,
+      (SELECT count(*) FROM lesson_plans lp WHERE lp.unit = ${unit} AND lp.status = 'APROVADO') approvedPlans
+  `);
+  const queue = await reviewQueue(db, unit);
+  return {
+    counts: {
+      classes: Number(counts[0]?.classes ?? 0),
+      teachers: Number(counts[0]?.teachers ?? 0),
+      activeEnrollments: Number(counts[0]?.activeEnrollments ?? 0),
+      pendingPlans: Number(counts[0]?.pendingPlans ?? 0),
+      approvedPlans: Number(counts[0]?.approvedPlans ?? 0),
+    },
+    pendingPlans: queue.map((plan) => ({
+      id: plan.id,
+      title: plan.title,
+      teacherName: plan.teacherName,
+      className: plan.className,
+      status: plan.status,
+      scheduledOn: plan.scheduledOn,
+      currentVersion: plan.currentVersion,
+    })),
+    periods: (await periods(db, unit)).slice(0, 12),
+  };
+}
+
+async function adminPortal(db: Database): Promise<Partial<PortalView>> {
+  const units = await query<Record<string, unknown>>(db, sql`
+    SELECT u.id, u.name,
+      (SELECT count(*) FROM user_access ua WHERE ua.unit = u.id AND ua.active AND ua.status = 'ACTIVE') users
+    FROM units u ORDER BY u.name
+  `);
+  const users = await query<Record<string, unknown>>(db, sql`
+    SELECT au.id, au.display_name "displayName", au.status, count(ua.id) accesses
+    FROM app_users au LEFT JOIN user_access ua ON ua.app_user = au.id AND ua.active
+    GROUP BY au.id ORDER BY au.display_name LIMIT 20
+  `);
+  const audit = await query<Record<string, unknown>>(db, sql`
+    SELECT action, entity_type "entityType", created_at "createdAt" FROM audit_log ORDER BY created_at DESC LIMIT 10
+  `);
+  return {
+    units: units.map((unit) => ({ id: Number(unit.id), name: String(unit.name ?? ''), users: Number(unit.users ?? 0) })),
+    users: users.map((user) => ({
+      id: Number(user.id),
+      name: String(user.displayName ?? ''),
+      status: String(user.status ?? ''),
+      accesses: Number(user.accesses ?? 0),
+    })),
+    counts: { units: units.length, users: users.length, auditEvents: audit.length },
+  };
+}
