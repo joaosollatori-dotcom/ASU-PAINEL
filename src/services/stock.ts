@@ -39,14 +39,38 @@ export interface MovementInput {
 }
 
 function normalizeVariations(value: unknown): string[] {
-  const list = Array.isArray(value) ? value : [];
+  let parsed: unknown = value;
+  if (typeof parsed === 'string') {
+    try { parsed = JSON.parse(parsed); } catch { parsed = []; }
+  }
+  const list = Array.isArray(parsed) ? parsed : [];
   return [...new Set(list.map((entry) => String(entry).trim()).filter(Boolean))].slice(0, 50);
+}
+
+async function hasVariationsColumn(db: Database): Promise<boolean> {
+  return Boolean(await scalar<boolean>(db, sql`
+    SELECT EXISTS(
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'stock_items' AND column_name = 'variations'
+    )
+  `));
+}
+
+async function ensureVariationsColumn(db: Database): Promise<boolean> {
+  if (await hasVariationsColumn(db)) return true;
+  try {
+    await db.execute(sql`ALTER TABLE stock_items ADD COLUMN IF NOT EXISTS variations jsonb NOT NULL DEFAULT '[]'::jsonb`);
+    return await hasVariationsColumn(db);
+  } catch {
+    return false;
+  }
 }
 
 export async function items(db: Database, unit: number): Promise<Item[]> {
   await requireUnit(db, unit);
   const rows = await query<Record<string, unknown>>(db, sql`
-    SELECT i.id, i.unit, i.name, i.code, i.measure, coalesce(i.variations, '[]'::jsonb) variations,
+    SELECT i.id, i.unit, i.name, i.code, i.measure,
+           coalesce(max(to_jsonb(i)->>'variations'), '[]') variations,
            coalesce(sum(m.delta), 0) balance
     FROM stock_items i LEFT JOIN stock_movements m ON m.item = i.id AND m.unit = i.unit
     WHERE i.unit = ${unit} GROUP BY i.id ORDER BY i.name
@@ -64,22 +88,38 @@ export async function items(db: Database, unit: number): Promise<Item[]> {
 
 async function createItemImpl(db: Database, unit: number, name: string, code: string, measure: string, variations: unknown = []): Promise<Item> {
   await requireUnit(db, unit);
-  const id = await scalar<number>(db, sql`
-    INSERT INTO stock_items(unit, name, code, measure, variations)
-    VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}, ${JSON.stringify(normalizeVariations(variations))}::jsonb)
-    RETURNING id
-  `);
+  const list = normalizeVariations(variations);
+  const withVariations = list.length ? await ensureVariationsColumn(db) : await hasVariationsColumn(db);
+  if (!withVariations && list.length) throw new BusinessError('A coluna de variações ainda não foi aplicada no banco. Aplique a migration 20261130210000_stock_variations.sql.');
+  const id = withVariations
+    ? (await scalar<number>(db, sql`
+        INSERT INTO stock_items(unit, name, code, measure, variations)
+        VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}, ${JSON.stringify(list)}::jsonb)
+        RETURNING id
+      `))!
+    : (await scalar<number>(db, sql`
+        INSERT INTO stock_items(unit, name, code, measure)
+        VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}) RETURNING id
+      `))!;
   return (await items(db, unit)).find((entry) => entry.id === Number(id))!;
 }
 
 async function updateItemImpl(db: Database, unit: number, id: number, name: string, code: string, measure: string, variations: unknown = []): Promise<Item> {
   await requireUnit(db, unit);
-  const changed = await scalar<number>(db, sql`
-    UPDATE stock_items
-    SET name = ${name.trim()}, code = ${code.trim()}, measure = ${measure.trim()},
-        variations = ${JSON.stringify(normalizeVariations(variations))}::jsonb
-    WHERE unit = ${unit} AND id = ${id} RETURNING id
-  `);
+  const list = normalizeVariations(variations);
+  const withVariations = list.length ? await ensureVariationsColumn(db) : await hasVariationsColumn(db);
+  if (!withVariations && list.length) throw new BusinessError('A coluna de variações ainda não foi aplicada no banco. Aplique a migration 20261130210000_stock_variations.sql.');
+  const changed = withVariations
+    ? await scalar<number>(db, sql`
+        UPDATE stock_items
+        SET name = ${name.trim()}, code = ${code.trim()}, measure = ${measure.trim()},
+            variations = ${JSON.stringify(list)}::jsonb
+        WHERE unit = ${unit} AND id = ${id} RETURNING id
+      `)
+    : await scalar<number>(db, sql`
+        UPDATE stock_items SET name = ${name.trim()}, code = ${code.trim()}, measure = ${measure.trim()}
+        WHERE unit = ${unit} AND id = ${id} RETURNING id
+      `);
   if (changed == null) throw new NotFoundError('Material não encontrado nesta unidade.');
   return (await items(db, unit)).find((entry) => entry.id === id)!;
 }

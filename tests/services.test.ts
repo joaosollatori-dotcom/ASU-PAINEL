@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import type { Database } from '../src/db/client';
+import { sql, type Database } from '../src/db/client';
 import { createYear, createClass, createSubject, classes, subjects } from '../src/services/academic';
 import { createStudent, requireStudent, search as searchStudents, stars } from '../src/services/students';
 import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportPdf, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
@@ -120,6 +120,23 @@ test('uniforme baixa o estoque ao solicitar e não duplica na entrega', async ()
   assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 3);
   await updateUniformStatus(db, 1, request.id, { status: 'Devolvido' });
   assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 5);
+});
+
+test('estoque continua lendo sem a coluna de variações', async () => {
+  await db.execute(sql`ALTER TABLE stock_items DROP COLUMN variations`);
+  try {
+    const existing = await items(db, 1);
+    assert.ok(existing.length > 0);
+    assert.deepEqual(existing[0].variations, []);
+    const item = await createItem(db, 1, 'Sem variação', 'SV', 'un');
+    assert.deepEqual(item.variations, []);
+    const varied = await createItem(db, 1, 'Com variação', 'CV', 'un', ['P', 'M']);
+    assert.deepEqual(varied.variations, ['P', 'M']);
+  } finally {
+    await db.execute(sql`ALTER TABLE stock_items ADD COLUMN IF NOT EXISTS variations jsonb NOT NULL DEFAULT '[]'::jsonb`);
+    await db.execute(sql`ALTER TABLE stock_items DROP CONSTRAINT IF EXISTS stock_items_variations_array`);
+    await db.execute(sql`ALTER TABLE stock_items ADD CONSTRAINT stock_items_variations_array CHECK (jsonb_typeof(variations) = 'array' AND jsonb_array_length(variations) <= 50)`);
+  }
 });
 
 test('biblioteca: empréstimo e devolução', async () => {
