@@ -587,10 +587,16 @@ test('pendência de documento não exige arquivo fictício',async()=>{
   await open('documentos-aluno?student=2');
   assert.equal(await page.locator('[data-expectation]').count(),2);
   assert.deepEqual(await page.locator('#app table').first().locator('thead th').allTextContents(),['Documento esperado','Aplicação','Situação','Ações']);
-  await page.locator('[data-expectation][data-status="Não entregue"]').click();await page.waitForTimeout(100);
+  await page.locator('[data-expectation][data-status="Não entregue"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Pendência registrada.');
+  const toastStyle=await page.locator('#toast').evaluate(element=>{const style=getComputedStyle(element);return{color:style.color,background:style.backgroundColor};});
+  assert.equal(toastStyle.color,'rgb(255, 255, 255)');
+  const [red,green,blue]=toastStyle.background.match(/\d+/g).map(Number);
+  assert.ok(red<60&&green<60&&blue<60,'toast deve ter fundo escuro');
   const write=writes.find(item=>item.path.endsWith('/document-expectations'));assert.ok(write);assert.equal(JSON.parse(write.body).status,'Não entregue');
   page.once('dialog',dialog=>dialog.accept('Documento não se aplica'));
-  await page.locator('[data-expectation][data-status="Dispensado"]').click();await page.waitForTimeout(100);
+  await page.locator('[data-expectation][data-status="Dispensado"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Dispensa registrada.');
   const dispense=writes.filter(item=>item.path.endsWith('/document-expectations')).at(-1);assert.ok(dispense);assert.deepEqual(JSON.parse(dispense.body),{requirement:1,status:'Dispensado',notes:'Documento não se aplica'});
 });
 test('saúde distingue desconhecimento e ausência declarada',async()=>{
