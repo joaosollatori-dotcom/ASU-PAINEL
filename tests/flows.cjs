@@ -23,7 +23,7 @@ beforeEach(async()=>{
   if(page)await page.close();page=await browser.newPage();writes=[];errors=[];requireLogin=false;passwordOnly=false;authPermissions=null;accessRequestsFixture=[];accessApprovalFixture=null;preEnrollmentsFixture=[];page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),url=new URL(req.url()),endpoint=url.pathname,unit=Number(endpoint.split('/')[4]);
-    const body=req.postData()?JSON.parse(req.postData()):{};
+    let body={};try{body=req.postData()?JSON.parse(req.postData()):{};}catch{}
     const demoAuth={...authFixture,permissions:authPermissions||authFixture.permissions};
     let result=[];
     if(endpoint==='/api/v1/auth/me')result=requireLogin?null:demoAuth;
@@ -51,6 +51,8 @@ beforeEach(async()=>{
     else if(endpoint==='/api/v1/units/1/students'&&url.searchParams.get('query')){const term=url.searchParams.get('query').toLowerCase(),digits=term.replace(/\D/g,'');result=[applicationStudent].filter(item=>item.name.toLowerCase().includes(term)||(digits!==''&&item.cpf.includes(digits)));}
     else if(endpoint.endsWith('/students')||endpoint.endsWith('/people'))result=people;
     else if(endpoint.endsWith('/required-documents'))result=[{id:1,name:'Identificação',required:true,active:true,appliesTo:'Aluno'}];
+    else if(endpoint==='/api/v1/units/1/documents')result=[doc];
+    else if(endpoint==='/api/v1/units/1/students/2/documents')result=[doc];
     else if(endpoint.endsWith('/academic/years'))result=years;
     else if(endpoint.endsWith('/academic/classes'))result=classes;
     else if(endpoint.endsWith('/academic/subjects'))result=[{id:50,schoolClass:20,name:'Matemática',teacherName:'Educador'}];
@@ -63,11 +65,12 @@ async function open(hash){await page.goto(base+'/#'+hash);await page.locator('#a
 async function confirmPrint(){const dialog=page.locator('dialog.print-dialog');await dialog.waitFor();await dialog.getByRole('button',{name:'Imprimir agora'}).click();await dialog.waitFor({state:'detached'});}
 async function go(hash){await page.evaluate(value=>location.hash=value,hash);await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('aria-busy'));await page.waitForTimeout(80);assert.deepEqual(errors,[]);}
 test('ficha mantém pessoa nos documentos e distingue homônimos',async()=>{
-  await open('alunos?student=2');await page.locator('#app a[href="#documentos-aluno?student=2"]').click();await page.locator('#document-form').waitFor();
+  await open('alunos?student=2');await page.locator('#app a[href="#documentos-aluno?student=2"]').click();await page.locator('.page-heading-actions [data-open-document]').click();await page.locator('#document-form').waitFor();
   assert.equal(await page.locator('#document-form').getAttribute('data-student'),'2');
   assert.equal(await page.locator('#student-document-filter').count(),0);
   assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);
   assert.match(await page.locator('#app h1').innerText(),/04\/03\/2011/);
+  await page.locator('[data-close-document]').click();
   await page.locator('.page-heading-actions a[aria-label="Trocar aluno"]').click();
   await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('aria-busy'));
   assert.equal(await page.locator('#app a[href^="#documentos-aluno?student="]').count(),2);
@@ -235,7 +238,62 @@ test('impressão permite personalizar metadados, formato e colunas',async()=>{
   assert.match(await page.locator('#print-style').textContent(),/#ff0000/);
   assert.deepEqual(errors,[]);
 });
-test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),0);assert.equal(await page.locator('#student-document-filter').count(),0);assert.equal(await page.locator('#app tbody tr').count(),2);assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);});
+test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),0);assert.equal(await page.locator('#student-document-filter').count(),0);assert.equal(await page.locator('#app tbody tr').count(),2);assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);assert.equal(await page.locator('[data-open-document]').count(),0);});
+test('documentos mostra uma coluna por documento solicitado com anexo',async()=>{
+  await open('documentos-aluno');
+  const headers=await page.locator('#app table thead th').allTextContents();
+  assert.deepEqual(headers,['Participante','Identificação','Ações']);
+  assert.equal(headers.includes('Responsável'),false);assert.equal(headers.includes('Contato'),false);
+  const rows=page.locator('#app tbody tr');
+  assert.equal(await rows.nth(0).locator('td').nth(1).innerText(),'—');
+  assert.equal(await rows.nth(0).locator('a[aria-label^="Baixar"]').count(),0);
+  assert.equal(await rows.nth(1).locator('a[aria-label="Baixar Documento de Nome igual"]').count(),1);
+});
+test('documentos anexa novo arquivo em modal ao lado da impressão',async()=>{
+  await open('documentos-aluno?student=2');
+  const heading=page.locator('.page-heading-actions');
+  assert.equal(await heading.locator('[data-print-report]').count(),1);
+  const upload=heading.locator('[data-open-document]');
+  assert.equal(await upload.count(),1);
+  const dialog=page.locator('#document-dialog');
+  assert.equal(await dialog.evaluate(element=>element.open),false);
+  await upload.click();
+  assert.equal(await dialog.evaluate(element=>element.open),true);
+  assert.equal(await page.locator('#document-form').isVisible(),true);
+  assert.deepEqual(await page.locator('#document-type-options option').evaluateAll(options=>options.map(option=>option.value)),['Identificação','Outro']);
+  await page.locator('#document-form [name="documentType"]').fill('RG');
+  await page.locator('#document-form [name="displayName"]').fill('RG do aluno');
+  await page.locator('#document-form [name="file"]').setInputFiles({name:'rg.pdf',mimeType:'application/pdf',buffer:Buffer.from('pdf')});
+  await page.locator('#document-form button').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Documento salvo'));
+  await page.locator('#app[aria-busy]').waitFor({state:'detached'});
+  const write=writes.find(item=>item.path.endsWith('/students/2/documents'));
+  assert.ok(write);assert.match(String(write.body),/RG do aluno/);
+  assert.equal(await page.locator('#document-dialog').evaluate(element=>element.open),false);
+  await page.locator('[data-open-document]').click();
+  await page.locator('[data-close-document]').click();
+  assert.equal(await page.locator('#document-dialog').evaluate(element=>element.open),false);
+});
+test('documentos exclui e alterna documento do participante',async()=>{
+  await open('documentos-aluno?student=2');
+  assert.equal(await page.locator('[data-document-delete="40"]').count(),1);
+  assert.equal(await page.locator('[data-document-swap="40"]').count(),1);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('[data-document-delete="40"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Documento excluído.'));
+  assert.ok(writes.some(item=>item.path.endsWith('/students/2/documents/40')));
+  await page.locator('[data-document-swap="40"]').click();
+  const dialog=page.locator('#document-swap-dialog');
+  assert.equal(await dialog.evaluate(element=>element.open),true);
+  assert.equal(await dialog.locator('[name="documentType"]').inputValue(),'Identificação');
+  await dialog.locator('[name="documentType"]').fill('RG');
+  await dialog.locator('[name="displayName"]').fill('RG alternado');
+  await dialog.locator('[name="status"]').selectOption('Validado');
+  await dialog.locator('button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Documento alternado.'));
+  const swapWrite=writes.filter(item=>item.path.endsWith('/students/2/documents/40')).at(-1);assert.ok(swapWrite);
+  assert.match(String(swapWrite.body),/RG alternado/);assert.match(String(swapWrite.body),/Validado/);
+});
 test('troca de unidade limpa participante e indicadores usam unidade',async()=>{
   await open('alunos?student=2');await page.locator('#unit-picker').selectOption('2');await page.waitForFunction(()=>!location.hash.includes('student='));await page.locator('#app h1').filter({hasText:'Participantes'}).waitFor();
   assert.doesNotMatch(await page.locator('#app').innerText(),/Servidor indisponível/);
@@ -414,16 +472,53 @@ test('uniformes usa nomes completos, sugestões e baixa estoque sem vínculo man
   assert.equal(await page.locator('#uniform-form select[name="stockItem"]').count(),0);
   assert.equal(await page.getByText('Itens com o mesmo nome de um material do estoque baixam o saldo automaticamente.').count(),0);
   assert.deepEqual(await page.locator('#uniform-student-options option').evaluateAll(options=>options.map(option=>option.value)),['Ana Aluna','Beto Aluno']);
+  assert.deepEqual(await page.locator('#uniform-item-options option').evaluateAll(options=>options.map(option=>option.value)),['Camiseta']);
+  assert.deepEqual(await page.locator('#uniform-size-options option').evaluateAll(options=>options.map(option=>option.value)),['P','M','G']);
   await page.locator('#uniform-form [name="student"]').fill('Ana Aluna');
   await page.locator('#uniform-form [name="item"]').fill('Camiseta');
   const sizes=await page.locator('#uniform-size-options option').evaluateAll(options=>options.map(option=>option.value));
-  for(const size of ['P','M','G'])assert.ok(sizes.includes(size));
+  assert.deepEqual(sizes,['P','M','G']);
   await page.locator('#uniform-form [name="size"]').fill('M');
   await page.locator('#uniform-form [name="quantity"]').fill('2');
   await page.locator('#uniform-form button').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('registrada'));
   const write=writes.find(item=>item.path.endsWith('/students/1/uniforms'));assert.ok(write);
   assert.deepEqual(JSON.parse(write.body),{item:'Camiseta',size:'M',quantity:2,enrollment:null,notes:''});
+});
+test('uniformes sem estoque não inventa itens nem tamanhos',async()=>{
+  await page.route('**/api/v1/units/1/stock/items',route=>route.fulfill({status:200,contentType:'application/json',body:'[]'}));
+  await open('uniformes');
+  await page.locator('[data-open-uniform]').click();
+  assert.equal(await page.locator('#uniform-item-options option').count(),0);
+  assert.equal(await page.locator('#uniform-size-options option').count(),0);
+});
+test('uniformes usa ícones para entregar e devolver',async()=>{
+  await page.route('**/api/v1/units/1/uniforms',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:71,studentName:'Ana Aluna',item:'Camiseta',size:'M',quantity:1,status:'Solicitado',requestedOn:'2026-11-01'},
+    {id:72,studentName:'Beto Aluno',item:'Calça',size:'G',quantity:1,status:'Entregue',requestedOn:'2026-11-02',deliveredOn:'2026-11-03'}
+  ])}));
+  await open('uniformes');
+  const table=page.locator('#app table');
+  assert.equal(await table.locator('[data-uniform-status="71"][data-status="Entregue"]').getAttribute('aria-label'),'Entregar uniforme de Ana Aluna');
+  assert.equal(await table.locator('[data-uniform-status="72"][data-status="Devolvido"]').getAttribute('title'),'Devolver');
+  assert.equal(await table.locator('[data-uniform-status]').evaluateAll(buttons=>buttons.every(button=>button.querySelector('svg'))),true);
+  assert.equal(await table.locator('[data-uniform-delete]').count(),2);
+  assert.equal(await table.locator('[data-uniform-swap]').count(),2);
+  await table.locator('[data-uniform-swap="71"]').click();
+  const swapDialog=page.locator('#uniform-swap-dialog');
+  assert.equal(await swapDialog.evaluate(element=>element.open),true);
+  assert.equal(await swapDialog.locator('[name="item"]').inputValue(),'Camiseta');
+  assert.equal(await swapDialog.locator('[name="size"]').inputValue(),'M');
+  await swapDialog.locator('[name="size"]').fill('P');
+  await swapDialog.locator('[name="quantity"]').fill('2');
+  await swapDialog.locator('button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Uniforme alternado.'));
+  const swapWrite=writes.filter(item=>item.path.endsWith('/uniforms/71')).at(-1);assert.ok(swapWrite);
+  assert.deepEqual(JSON.parse(swapWrite.body),{item:'Camiseta',size:'P',quantity:2});
+  page.once('dialog',dialog=>dialog.accept());
+  await table.locator('[data-uniform-delete="71"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Solicitação de uniforme excluída.'));
+  assert.ok(writes.some(item=>item.path.endsWith('/uniforms/71')));
 });
 test('materiais cadastram variações até 50',async()=>{
   await open('materiais?new=1');
@@ -883,6 +978,15 @@ test('histórico da unidade encerra o ano e lança participantes',async()=>{
   assert.equal(await page.locator('.page-heading-actions button').count(),3);
   assert.equal(await page.locator('.page-heading-actions [data-open-history-bulk]').count(),1);
   assert.equal(await page.locator('.page-heading-actions [data-close-year]').count(),1);
+  const yearFilter=page.locator('.page-heading-actions #history-year-filter');
+  assert.equal(await yearFilter.count(),1);
+  assert.equal(await page.locator('#app > #history-year-filter').count(),0);
+  const filterBox=await yearFilter.boundingBox(),printBox=await report.boundingBox();
+  assert.ok(filterBox&&printBox&&filterBox.x+filterBox.width<=printBox.x+1,'filtro deve ficar à esquerda da impressão');
+  await page.setViewportSize({width:390,height:844});
+  await page.waitForFunction(()=>document.querySelector('#history-year-filter')?.getClientRects().length===0);
+  assert.equal(await yearFilter.isVisible(),false);
+  await page.setViewportSize({width:1280,height:844});
   await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
   await report.click();
   await confirmPrint();

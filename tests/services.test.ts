@@ -12,7 +12,7 @@ import { closePeriod, diary, results, saveDiary } from '../src/services/grades';
 import { attendance, create as createMeeting, saveAttendance } from '../src/services/meetings';
 import { createItem, items, move } from '../src/services/stock';
 import { createBook, createCopy, giveBack, loan } from '../src/services/library';
-import { documents, replaceFile, requestUniform, uniforms, updateUniformStatus, upload, versions } from '../src/services/student-operations';
+import { deleteDocument, deleteUniform, documents, documentsOverview, replaceFile, requestUniform, swapUniform, uniforms, updateUniformStatus, upload, versions } from '../src/services/student-operations';
 import { addApplicationDocument, acceptInvitation, convertApplication, createApplication, createInvitation, createPhase, phases, preEnroll, saveSettings, updateApplicationStatus } from '../src/services/enrollment-operations';
 import { create as createEvent, list as listEvents } from '../src/services/events';
 import { create as createGallery, list as listGallery } from '../src/services/gallery';
@@ -120,6 +120,17 @@ test('uniforme baixa o estoque ao solicitar e não duplica na entrega', async ()
   assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 3);
   await updateUniformStatus(db, 1, request.id, { status: 'Devolvido' });
   assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 5);
+  const pants = await createItem(db, 1, 'Calça', 'CAL', 'un', ['M', 'G']);
+  await move(db, 1, { item: pants.id, direction: 'Entrada', quantity: 4 });
+  const second = await requestUniform(db, 1, student.id, { item: 'Camiseta', size: 'M', quantity: 2 });
+  const swapped = await swapUniform(db, 1, second.id, { item: 'Calça', size: 'G', quantity: 1 });
+  assert.equal(swapped.item, 'Calça');
+  assert.equal(swapped.quantity, 1);
+  assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 5);
+  assert.equal((await items(db, 1)).find((entry) => entry.id === pants.id)!.balance, 3);
+  await deleteUniform(db, 1, swapped.id);
+  assert.equal((await uniforms(db, 1, student.id)).some((entry) => entry.id === swapped.id), false);
+  assert.equal((await items(db, 1)).find((entry) => entry.id === pants.id)!.balance, 4);
 });
 
 test('estoque continua lendo sem a coluna de variações', async () => {
@@ -156,7 +167,10 @@ test('documentos com versionamento', async () => {
   assert.equal(document.version, 1);
   await replaceFile(db, 1, student.id, document.id, new File([new Uint8Array([4, 5])], 'rg2.pdf', { type: 'application/pdf' }));
   assert.equal((await documents(db, 1, student.id))[0].version, 2);
+  assert.equal((await documentsOverview(db, 1)).find((entry) => entry.id === document.id)?.student, student.id);
   assert.equal((await versions(db, 1, student.id, document.id)).length, 1);
+  await deleteDocument(db, 1, student.id, document.id);
+  assert.equal((await documents(db, 1, student.id)).length, 0);
 });
 
 test('inscrição convertida em matrícula e rematrícula por link', async () => {

@@ -161,6 +161,13 @@ export const uniformInputSchema = z.object({
   stockItem: optionalInt,
 });
 
+export const uniformSwapInputSchema = z.object({
+  item: z.string().min(1, 'Informe o item.'),
+  size: z.string().min(1, 'Informe o tamanho.'),
+  quantity: z.coerce.number().int().min(1).max(20),
+  stockItem: optionalInt,
+});
+
 export const uniformStatusInputSchema = z.object({
   status: z.string().min(1, 'Informe a situação.'),
   conditionOnReturn: optionalText,

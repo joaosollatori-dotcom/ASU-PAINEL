@@ -171,6 +171,16 @@ export async function documents(db: Database, unit: number, student: number): Pr
   return rows.map(toDocument);
 }
 
+export async function documentsOverview(db: Database, unit: number): Promise<Document[]> {
+  const rows = await query<Record<string, unknown>>(db, sql`
+    SELECT id, unit, student, enrollment, document_type "documentType", display_name "displayName",
+      file_name "fileName", mime_type "mimeType", size_bytes "sizeBytes", version, status,
+      received_on "receivedOn", returned_on "returnedOn", notes, created_at "createdAt", updated_at "updatedAt"
+    FROM student_documents WHERE unit = ${unit} ORDER BY student, updated_at DESC, id DESC
+  `);
+  return rows.map(toDocument);
+}
+
 function toDocument(entry: Record<string, unknown>): Document {
   return {
     id: Number(entry.id),
@@ -332,6 +342,20 @@ function toUniform(entry: Record<string, unknown>): UniformRequest {
   };
 }
 
+async function deleteDocumentImpl(
+  db: Database,
+  unit: number,
+  student: number,
+  documentId: number,
+): Promise<void> {
+  const found = await row<Record<string, unknown>>(db, sql`
+    SELECT id FROM student_documents WHERE id = ${documentId} AND unit = ${unit} AND student = ${student} FOR UPDATE
+  `);
+  if (!found) throw new NotFoundError('Documento do aluno não encontrado.');
+  await db.execute(sql`DELETE FROM student_document_versions WHERE document = ${documentId}`);
+  await db.execute(sql`DELETE FROM student_documents WHERE id = ${documentId} AND unit = ${unit} AND student = ${student}`);
+}
+
 async function requestUniformImpl(
   db: Database,
   unit: number,
@@ -416,6 +440,72 @@ async function updateUniformStatusImpl(
   return requireUniform(db, unit, id);
 }
 
+async function deleteUniformImpl(db: Database, unit: number, id: number): Promise<void> {
+  await db.execute(sql`SELECT id FROM uniform_requests WHERE unit = ${unit} AND id = ${id} FOR UPDATE`);
+  const current = await requireUniform(db, unit, id);
+  if (current.stockItem != null && current.deliveredMovement != null && current.returnedMovement == null) {
+    await stockMove(db, unit, {
+      item: current.stockItem,
+      direction: 'Entrada',
+      quantity: current.quantity,
+      note: `Uniforme: exclusão da solicitação ${id}`,
+      purpose: 'Movimento',
+      recipientType: '',
+      person: null,
+      recipientReference: '',
+    });
+  }
+  await db.execute(sql`DELETE FROM uniform_requests WHERE unit = ${unit} AND id = ${id}`);
+}
+
+async function swapUniformImpl(
+  db: Database,
+  unit: number,
+  id: number,
+  input: { item: string; size: string; quantity: number; stockItem?: number | null },
+): Promise<UniformRequest> {
+  await db.execute(sql`SELECT id FROM uniform_requests WHERE unit = ${unit} AND id = ${id} FOR UPDATE`);
+  const current = await requireUniform(db, unit, id);
+  if (['Devolvido', 'Cancelado'].includes(current.status)) throw new BusinessError('Não é possível alternar uma solicitação devolvida ou cancelada.');
+  const stock = await stockItems(db, unit);
+  const linked = input.stockItem != null
+    ? stock.find((entry) => entry.id === input.stockItem)
+    : stock.find((entry) => entry.name.trim().toLocaleLowerCase('pt-BR') === input.item.trim().toLocaleLowerCase('pt-BR'));
+  if (input.stockItem != null && !linked) throw new BusinessError('Material não encontrado nesta unidade.');
+  if (current.stockItem != null && current.deliveredMovement != null) {
+    await stockMove(db, unit, {
+      item: current.stockItem,
+      direction: 'Entrada',
+      quantity: current.quantity,
+      note: `Uniforme: alternância da solicitação ${id}`,
+      purpose: 'Movimento',
+      recipientType: '',
+      person: null,
+      recipientReference: '',
+    });
+  }
+  let deliveredMovement: number | null = null;
+  if (linked) {
+    const movement = await stockMove(db, unit, {
+      item: linked.id,
+      direction: 'Saída',
+      quantity: input.quantity,
+      note: `Uniforme: alternância da solicitação ${id}`,
+      purpose: 'Distribuição',
+      recipientType: 'Pessoa',
+      person: current.student,
+      recipientReference: '',
+    });
+    deliveredMovement = movement.id;
+  }
+  await db.execute(sql`
+    UPDATE uniform_requests SET item = ${input.item.trim()}, size = ${input.size.trim()}, quantity = ${input.quantity},
+      stock_item = ${linked?.id ?? null}, delivered_movement = ${deliveredMovement}, updated_at = now()
+    WHERE unit = ${unit} AND id = ${id}
+  `);
+  return requireUniform(db, unit, id);
+}
+
 async function requireUniform(db: Database, unit: number, id: number): Promise<UniformRequest> {
   const found = await row<Record<string, unknown>>(db, sql`
     SELECT u.id, u.unit, u.student, p.name "studentName", u.enrollment, u.item, u.size, u.quantity, u.status,
@@ -458,5 +548,8 @@ export const saveExpectation = withTransaction(saveExpectationImpl);
 export const upload = withTransaction(uploadImpl);
 export const updateDocument = withTransaction(updateDocumentImpl);
 export const replaceFile = withTransaction(replaceFileImpl);
+export const deleteDocument = withTransaction(deleteDocumentImpl);
 export const requestUniform = withTransaction(requestUniformImpl);
+export const deleteUniform = withTransaction(deleteUniformImpl);
+export const swapUniform = withTransaction(swapUniformImpl);
 export const updateUniformStatus = withTransaction(updateUniformStatusImpl);

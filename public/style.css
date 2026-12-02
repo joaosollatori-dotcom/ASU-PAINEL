@@ -239,6 +239,9 @@ hr { height: 1px; margin: 16px 0; border: 0; background: var(--separator); }
 .page-heading > .actions { flex: 0 0 auto; flex-wrap: nowrap; justify-content: flex-end; margin: 0; }
 .page-heading > .actions > .icon-action { flex: 0 0 34px; }
 .actions.page-heading-actions { flex-wrap: nowrap; justify-content: flex-end; margin: 4px 0 0; }
+.heading-year-filter { display: flex; align-items: center; margin: 0; }
+.heading-year-filter label { display: flex; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
+.heading-year-filter select { width: auto; min-width: 96px; height: 34px; }
 .title-short { display: none; }
 .actions.participants-heading-actions { justify-content: flex-end; }
 .actions > .icon-action { display: inline-grid; place-items: center; width: 34px; height: 34px; min-height: 34px; flex: 0 0 34px; padding: 0; }
@@ -354,6 +357,7 @@ input[type="file"] { padding: 7px 10px; font-size: 13px; }
 .file-control.has-file .file-name { color: var(--text); font-weight: 600; }
 .file-field small { color: var(--text-secondary); font-size: 11px; }
 .document-dialog { width: min(760px, calc(100vw - 32px)); scrollbar-width: none; -ms-overflow-style: none; }
+#document-dialog #document-form, #document-swap-dialog #document-swap-form, #uniform-swap-dialog #uniform-swap-form { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .document-dialog::-webkit-scrollbar { display: none; }
 input[type="search"] { padding-left: 12px; }
 input:disabled, select:disabled, textarea:disabled { background: var(--fill); color: var(--text-tertiary); cursor: not-allowed; }

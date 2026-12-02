@@ -15,6 +15,7 @@ import {
   invitationInputSchema,
   requiredDocumentInputSchema,
   uniformInputSchema,
+  uniformSwapInputSchema,
   uniformStatusInputSchema,
 } from '../lib/validation';
 import { parseBody, parseValue } from '../lib/validation';
@@ -58,7 +59,10 @@ import {
 } from '../services/enrollment-operations';
 import {
   createRequiredDocument,
+  deleteDocument,
+  deleteUniform,
   documents,
+  documentsOverview,
   download,
   downloadVersion,
   expectations,
@@ -66,6 +70,7 @@ import {
   requestUniform,
   requiredDocuments,
   saveExpectation,
+  swapUniform,
   uniforms,
   updateDocument,
   updateRequiredDocument,
@@ -254,6 +259,10 @@ enrollment.put('/api/v1/units/:unitId/students/:studentId/document-expectations'
   return c.json(await saveExpectation(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('studentId')), input));
 });
 
+enrollment.get('/api/v1/units/:unitId/documents', requirePermission('documents.read'), async (c) =>
+  c.json(await documentsOverview(c.get('db'), Number(c.req.param('unitId')))),
+);
+
 enrollment.get('/api/v1/units/:unitId/students/:studentId/documents', requirePermission('documents.read'), async (c) =>
   c.json(await documents(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('studentId')))),
 );
@@ -268,6 +277,11 @@ enrollment.post('/api/v1/units/:unitId/students/:studentId/documents', requirePe
 enrollment.put('/api/v1/units/:unitId/students/:studentId/documents/:documentId', requirePermission('documents.manage'), async (c) => {
   const input = await parseBody(c, documentInputSchema);
   return c.json(await updateDocument(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('studentId')), Number(c.req.param('documentId')), input));
+});
+
+enrollment.delete('/api/v1/units/:unitId/students/:studentId/documents/:documentId', requirePermission('documents.manage'), async (c) => {
+  await deleteDocument(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('studentId')), Number(c.req.param('documentId')));
+  return noContent(c);
 });
 
 enrollment.put('/api/v1/units/:unitId/students/:studentId/documents/:documentId/file', requirePermission('documents.manage'), async (c) => {
@@ -297,6 +311,16 @@ enrollment.get('/api/v1/units/:unitId/uniforms', requirePermission('stock.read')
 enrollment.post('/api/v1/units/:unitId/students/:studentId/uniforms', requirePermission('stock.manage'), async (c) => {
   const input = await parseBody(c, uniformInputSchema);
   return c.json(await requestUniform(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('studentId')), input));
+});
+
+enrollment.put('/api/v1/units/:unitId/uniforms/:id', requirePermission('stock.manage'), async (c) => {
+  const input = await parseBody(c, uniformSwapInputSchema);
+  return c.json(await swapUniform(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
+});
+
+enrollment.delete('/api/v1/units/:unitId/uniforms/:id', requirePermission('stock.manage'), async (c) => {
+  await deleteUniform(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')));
+  return noContent(c);
 });
 
 enrollment.put('/api/v1/units/:unitId/uniforms/:id/status', requirePermission('stock.manage'), async (c) => {
