@@ -785,43 +785,12 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 .settings-live-dot.is-on { background: var(--success); box-shadow: 0 0 0 4px var(--success-soft); }
 .settings-live-dot.is-off { background: var(--warning); box-shadow: 0 0 0 4px var(--warning-soft); }
 
-.settings-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.settings-stat {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 86px;
-  padding: 14px 16px;
-  overflow: hidden;
-  border: 1px solid var(--separator);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--text);
-  text-align: left;
-  box-shadow: var(--shadow-sm);
-  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
-}
-.settings-stat:hover { transform: translateY(-2px); border-color: var(--separator-strong); box-shadow: var(--shadow-md); }
-.settings-stat:active { transform: translateY(0); }
-.settings-stat-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
-.settings-stat-icon svg { width: 19px; height: 19px; }
-.settings-stat.is-on .settings-stat-icon { background: var(--success-soft); color: var(--success); }
-.settings-stat.is-off .settings-stat-icon { background: var(--warning-soft); color: var(--warning); }
-.settings-stat-copy { display: grid; gap: 1px; min-width: 0; }
-.settings-stat-copy small { color: var(--text-tertiary); font-size: 10px; font-weight: 750; letter-spacing: .055em; line-height: 1.25; text-transform: uppercase; }
-.settings-stat-copy strong { font-size: 17px; font-weight: 680; letter-spacing: -.02em; line-height: 1.2; }
-.settings-stat-copy span { color: var(--text-secondary); font-size: 11px; }
-.settings-stat-dot { position: absolute; top: 14px; right: 14px; width: 7px; height: 7px; border-radius: 50%; background: var(--text-tertiary); }
-.settings-stat.is-on .settings-stat-dot { background: var(--success); }
-.settings-stat.is-off .settings-stat-dot { background: var(--warning); }
-
 .settings-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 18px; }
 .settings-main { display: grid; gap: 18px; min-width: 0; }
 .settings-aside { position: sticky; top: calc(var(--topbar-height) + 26px); display: grid; gap: 14px; min-width: 0; }
 
 .settings-card { overflow: hidden; border: 1px solid var(--separator); border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-sm); }
-.settings-card-head { display: flex; align-items: flex-start; gap: 12px; padding: 20px 22px 16px; }
+.settings-card-head { display: flex; align-items: center; gap: 12px; padding: 20px 22px 16px; }
 .settings-card-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
 .settings-card-icon svg { width: 18px; height: 18px; }
 .settings-card-head > div:not(.settings-card-tools) { min-width: 0; }
@@ -831,7 +800,6 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 .settings-card-body { padding: 0 22px 22px; }
 .settings-card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 14px 22px; border-top: 1px solid var(--separator); background: var(--surface-secondary); }
 .settings-card-foot > span { color: var(--text-secondary); font-size: 12px; }
-.settings-count { display: inline-flex; align-items: center; min-height: 26px; padding: 0 9px; border: 1px solid var(--separator); border-radius: 999px; background: var(--surface); color: var(--text-secondary); font-size: 11px; font-weight: 650; white-space: nowrap; }
 .settings-add-button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; flex: 0 0 auto; padding: 0 11px; border: 1px solid var(--separator); border-radius: 9px; background: var(--surface); color: var(--text); box-shadow: none; font-size: 12px; font-weight: 650; white-space: nowrap; }
 .settings-add-button:hover { border-color: var(--separator-strong); background: var(--fill); color: var(--text); }
 .settings-add-button svg { width: 14px; height: 14px; }
@@ -908,10 +876,7 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 .settings-note p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
 
 @keyframes settings-rise { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
-.settings-stats .settings-stat, .settings-main > .settings-card, .settings-aside > * { animation: settings-rise 300ms both; }
-.settings-stats .settings-stat:nth-child(2) { animation-delay: 20ms; }
-.settings-stats .settings-stat:nth-child(3) { animation-delay: 40ms; }
-.settings-stats .settings-stat:nth-child(4) { animation-delay: 60ms; }
+.settings-main > .settings-card, .settings-aside > * { animation: settings-rise 300ms both; }
 .settings-main > .settings-card:nth-child(2) { animation-delay: 40ms; }
 .settings-main > .settings-card:nth-child(3) { animation-delay: 80ms; }
 
@@ -920,7 +885,6 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .settings-aside { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 860px) {
-  .settings-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-phase { grid-template-columns: 40px minmax(0, 1fr) auto 32px 32px; }
   .settings-phase .settings-chip.is-required { display: none; }
   .settings-document { grid-template-columns: 38px minmax(0, 1fr) auto; }
@@ -931,13 +895,11 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .settings-year-picker { flex: 1 1 100%; }
   .settings-year-picker label { flex: 1; min-width: 0; }
   .settings-toolbar-meta { width: 100%; }
-  .settings-stats { grid-template-columns: minmax(0, 1fr); }
   .settings-card-head { flex-wrap: wrap; padding: 16px 16px 12px; }
   .settings-card-body { padding: 0 16px 16px; }
   .settings-card-foot { flex-wrap: wrap; padding: 13px 16px; }
   .settings-card-foot > span { flex: 1 1 100%; }
   .settings-card-foot .settings-primary { width: 100%; }
-  .settings-card-tools { width: 100%; margin-left: 0; padding-left: 50px; }
   .settings-field-grid, .settings-inline-grid, .settings-aside { grid-template-columns: minmax(0, 1fr); }
   .settings-phase { grid-template-columns: 36px minmax(0, 1fr) 32px 32px; }
   .settings-phase .settings-chip { display: none; }
@@ -948,5 +910,5 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .settings-inline-actions > button { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .settings-stat, .settings-phase, .settings-document, .settings-main > .settings-card, .settings-aside > * { animation: none !important; transition: none !important; }
+  .settings-phase, .settings-document, .settings-main > .settings-card, .settings-aside > * { animation: none !important; transition: none !important; }
 }

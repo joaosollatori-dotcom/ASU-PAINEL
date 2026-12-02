@@ -610,7 +610,7 @@ test('todas as áreas abrem sem erro de execução',async()=>{
  }
  if(process.env.ASU_SCREENSHOT){await go('alunos?student=2');await page.screenshot({path:process.env.ASU_SCREENSHOT,fullPage:true});}
 });
-test('configuração de matrículas mostra resumo e permite editar o processo',async()=>{
+test('configuração de matrículas permite editar o processo',async()=>{
   const config={unit:1,year:10,portalEnabled:true,reenrollmentEnabled:true,financialStageRequired:false,documentsRequiredBeforeApproval:true,instructions:'Instruções atuais',terms:'Termos atuais',updatedAt:'2026-11-30T12:00:00Z'};
   const phaseFixture=[{id:71,unit:1,year:10,name:'Cadastro',phaseType:'Cadastro',position:1,required:true,active:true},{id:72,unit:1,year:10,name:'Documentos',phaseType:'Documentos',position:2,required:true,active:true}];
   const documentFixture=[{id:81,name:'Certidão de nascimento',appliesTo:'Aluno',required:true,active:true,notes:'Cópia legível'},{id:82,name:'Autorização de imagem',appliesTo:'Matrícula',required:false,active:false,notes:''}];
@@ -619,7 +619,9 @@ test('configuração de matrículas mostra resumo e permite editar o processo',a
   await page.route('**/enrollment-settings/10',route=>settingsResponse(config,route));
   await page.route('**/required-documents',route=>settingsResponse(documentFixture,route));
   await open('config-matriculas');
-  assert.equal(await page.locator('.settings-stat').count(),4);
+  assert.equal(await page.locator('.settings-stat').count(),0);
+  assert.equal(await page.locator('.settings-count').count(),0);
+  assert.doesNotMatch(await page.locator('#app').innerText(),/Defina quando as inscrições ficam disponíveis|Organize a ordem da análise|Defina o que precisa ser apresentado|\d+\s+ativ[ao]s?\b/);
   assert.equal(await page.locator('.settings-phase').count(),2);
   assert.equal(await page.locator('.settings-document').count(),2);
   assert.equal(await page.locator('.settings-aside').count(),0);
@@ -628,7 +630,6 @@ test('configuração de matrículas mostra resumo e permite editar o processo',a
   assert.equal(await page.locator('#settings-year-filter label').count(),0);
   assert.equal(await page.locator('#settings-year-filter [name="year"]').getAttribute('aria-label'),'Ano letivo');
   assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Adicionar fase','Imprimir configuração de matrículas']);
-  assert.match(await page.locator('.settings-stat').first().innerText(),/Aberto/);
   await page.locator('.settings-switch-row').filter({hasText:'Portal de pré-matrícula'}).click();
   assert.equal(await page.locator('#enrollment-settings-form input[name="portalEnabled"]').isChecked(),false);
   await page.getByRole('button',{name:'Salvar configurações'}).click();
@@ -663,6 +664,12 @@ test('configuração de matrículas mostra resumo e permite editar o processo',a
   await page.locator('[data-requirement-active="81"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('desativado'));
   const inactiveWrite=writes.filter(item=>item.path.endsWith('/required-documents/81')).at(-1);assert.ok(inactiveWrite);assert.deepEqual(JSON.parse(inactiveWrite.body),{name:'Certidão de nascimento',appliesTo:'Aluno',required:true,active:false,notes:'Cópia legível'});
+  const assertPlusOnTitleAxis=async(card,action)=>{const titleBox=await page.locator(`${card} h2`).boundingBox();const plusBox=await page.locator(`${card} ${action}`).boundingBox();assert.ok(titleBox&&plusBox);assert.ok(Math.abs(titleBox.y+titleBox.height/2-(plusBox.y+plusBox.height/2))<=1,'+ deve ficar no eixo do título');};
+  const assertSettingsPlusButtons=async()=>{await assertPlusOnTitleAxis('#settings-phases','[data-open-phase-modal]');await assertPlusOnTitleAxis('#settings-documents','[data-open-required-document]');};
+  await assertSettingsPlusButtons();
+  await page.setViewportSize({width:480,height:844});
+  await assertSettingsPlusButtons();
+  await page.setViewportSize({width:1280,height:844});
   await page.locator('#settings-year-filter [name="year"]').selectOption('11');
   await page.waitForFunction(()=>location.hash.includes('year=11'));
 });
