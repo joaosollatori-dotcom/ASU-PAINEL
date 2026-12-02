@@ -1017,6 +1017,9 @@ test('histórico da unidade encerra o ano e lança participantes',async()=>{
   assert.match(await page.locator('#app h1').innerText(),/Histórico/);
   assert.doesNotMatch(await page.locator('#app').innerText(),/O histórico guarda as matrículas por ano/);
   assert.match(await page.locator('#app').innerText(),/2026/);
+  const firstMetric=page.locator('.overview.history-overview .metric').first();
+  assert.match(await firstMetric.innerText(),/Matrículas/);
+  assert.doesNotMatch(await firstMetric.innerText(),/no ano/);
   const report=page.getByRole('button',{name:'Imprimir relatório do ano'});
   assert.equal(await report.count(),1);
   assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);
