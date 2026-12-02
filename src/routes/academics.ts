@@ -1,12 +1,21 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../types';
 import { requirePermission } from '../auth/middleware';
-import { noContent } from '../lib/http';
+import { fileResponse, noContent } from '../lib/http';
 import { attendanceBatchSchema, lessonPlanInputSchema, meetingInputSchema } from '../lib/validation';
 import { parseBody } from '../lib/validation';
 import { closePeriod, diary, results, saveDiary } from '../services/grades';
 import { attendance, create as createMeeting, list as listMeetings, saveAttendance, update as updateMeeting } from '../services/meetings';
-import { create as createLessonPlan, list as listLessonPlans, remove as removeLessonPlan, update as updateLessonPlan } from '../services/lesson-plans';
+import {
+  addAttachment,
+  attachmentFile,
+  attachments,
+  create as createLessonPlan,
+  list as listLessonPlans,
+  remove as removeLessonPlan,
+  removeAttachment,
+  update as updateLessonPlan,
+} from '../services/lesson-plans';
 import { insights } from '../services/intelligence';
 
 export const academics = new Hono<AppEnv>();
@@ -71,6 +80,38 @@ academics.put('/api/v1/units/:unitId/lesson-plans/:id', requirePermission('lesso
 
 academics.delete('/api/v1/units/:unitId/lesson-plans/:id', requirePermission('lessons.manage'), async (c) => {
   await removeLessonPlan(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')));
+  return noContent(c);
+});
+
+academics.get('/api/v1/units/:unitId/lesson-plans/:id/attachments', requirePermission('lessons.read'), async (c) =>
+  c.json(await attachments(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')))),
+);
+
+academics.post('/api/v1/units/:unitId/lesson-plans/:id/attachments', requirePermission('lessons.manage'), async (c) => {
+  const form = await c.req.formData();
+  return c.json(
+    await addAttachment(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), form.get('file') as File | null),
+    201,
+  );
+});
+
+academics.get('/api/v1/units/:unitId/lesson-plans/:id/attachments/:attachment/download', requirePermission('lessons.read'), async (c) => {
+  const result = await attachmentFile(
+    c.get('db'),
+    Number(c.req.param('unitId')),
+    Number(c.req.param('id')),
+    Number(c.req.param('attachment')),
+  );
+  return fileResponse(c, result.content, result.mimeType, result.fileName);
+});
+
+academics.delete('/api/v1/units/:unitId/lesson-plans/:id/attachments/:attachment', requirePermission('lessons.manage'), async (c) => {
+  await removeAttachment(
+    c.get('db'),
+    Number(c.req.param('unitId')),
+    Number(c.req.param('id')),
+    Number(c.req.param('attachment')),
+  );
   return noContent(c);
 });
 

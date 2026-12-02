@@ -20,6 +20,8 @@ export interface SchoolClass {
   year: number;
   yearName: string;
   name: string;
+  groupName: string;
+  section: string;
   course: string;
   stage: string;
   grade: string;
@@ -51,6 +53,8 @@ export interface YearInput {
 export interface ClassInput {
   year: number;
   name: string;
+  section?: string;
+  variations?: string[];
   course?: string;
   stage?: string;
   grade?: string;
@@ -111,13 +115,13 @@ async function createYearImpl(db: Database, unit: number, input: YearInput): Pro
 export async function classes(db: Database, unit: number): Promise<SchoolClass[]> {
   await requireUnit(db, unit);
   const rows = await query<Record<string, unknown>>(db, sql`
-    SELECT c.id, c.unit, c.year, y.name yearName, c.name, c.course, c.stage, c.grade, c.shift, c.capacity,
-           c.evaluation_mode evaluationMode,
+    SELECT c.id, c.unit, c.year, y.name yearName, c.name, c.group_name groupName, c.section,
+           c.course, c.stage, c.grade, c.shift, c.capacity, c.evaluation_mode evaluationMode,
            count(e.id) FILTER (WHERE e.status = 'Ativa') occupied,
            greatest(c.capacity - count(e.id) FILTER (WHERE e.status = 'Ativa'), 0) available
     FROM classes c JOIN years y ON y.id = c.year
     LEFT JOIN enrollments e ON e.class = c.id
-    WHERE c.unit = ${unit} GROUP BY c.id, y.name ORDER BY y.name DESC, c.name
+    WHERE c.unit = ${unit} GROUP BY c.id, y.name ORDER BY y.name DESC, c.group_name, c.section, c.name
   `);
   return rows.map(toClass);
 }
@@ -129,6 +133,8 @@ function toClass(entry: Record<string, unknown>): SchoolClass {
     year: Number(entry.year),
     yearName: String(entry.yearname ?? entry.yearName ?? ''),
     name: String(entry.name ?? ''),
+    groupName: String(entry.groupname ?? entry.groupName ?? entry.name ?? ''),
+    section: String(entry.section ?? ''),
     course: String(entry.course ?? ''),
     stage: String(entry.stage ?? ''),
     grade: String(entry.grade ?? ''),
@@ -148,14 +154,25 @@ export async function requireClass(db: Database, unit: number, id: number): Prom
 
 async function createClassImpl(db: Database, unit: number, input: ClassInput): Promise<SchoolClass> {
   const year = await requireYear(db, unit, input.year);
-  await ensureUniqueClassName(db, unit, year.id, input.name, null);
+  const { groupName, section: baseSection } = classParts(input.name, input.variations?.length ? '' : input.section);
+  const requested = (input.variations?.length ? input.variations : baseSection ? [baseSection] : [''])
+    .map((value) => clean(value))
+    .filter((value, index, list) => value !== '' || list.length === 1);
+  const sections = [...new Map(requested.map((value) => value.trim()).filter(Boolean).map((value) => [value.toLocaleLowerCase('pt-BR'), value])).values()];
+  if (sections.length === 0) sections.push('');
   const mode = input.evaluationMode == null || input.evaluationMode.trim() === '' ? 'Não definido' : normalizeMode(input.evaluationMode);
-  const id = await scalar<number>(db, sql`
-    INSERT INTO classes(unit, year, name, course, stage, grade, shift, capacity, evaluation_mode)
-    VALUES (${unit}, ${year.id}, ${input.name.trim()}, ${clean(input.course)}, ${clean(input.stage)},
-      ${clean(input.grade)}, ${input.shift.trim()}, ${input.capacity}, ${mode}) RETURNING id
-  `);
-  return requireClass(db, unit, Number(id));
+  let firstId: number | null = null;
+  for (const section of sections) {
+    const displayName = section ? `${groupName} ${section}` : groupName;
+    await ensureUniqueClassName(db, unit, year.id, displayName, null);
+    const id = await scalar<number>(db, sql`
+      INSERT INTO classes(unit, year, name, group_name, section, course, stage, grade, shift, capacity, evaluation_mode)
+      VALUES (${unit}, ${year.id}, ${displayName}, ${groupName}, ${section}, ${clean(input.course)}, ${clean(input.stage)},
+        ${clean(input.grade)}, ${input.shift.trim()}, ${input.capacity}, ${mode}) RETURNING id
+    `);
+    firstId ??= Number(id);
+  }
+  return requireClass(db, unit, firstId!);
 }
 
 export async function subjects(db: Database, unit: number, classId: number | null): Promise<Subject[]> {
@@ -210,7 +227,9 @@ async function updateYearImpl(db: Database, unit: number, id: number, input: Yea
 async function updateClassImpl(db: Database, unit: number, id: number, input: ClassInput): Promise<SchoolClass> {
   const current = await requireClass(db, unit, id);
   await requireYear(db, unit, input.year);
-  await ensureUniqueClassName(db, unit, input.year, input.name, id);
+  const { groupName, section } = classParts(input.name, input.section);
+  const displayName = section ? `${groupName} ${section}` : groupName;
+  await ensureUniqueClassName(db, unit, input.year, displayName, id);
   if (input.capacity < current.occupied) throw new BusinessError('Capacidade inferior ao número de inscrições ativas.');
   if (input.year !== current.year && (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM enrollments WHERE class = ${id})`))) {
     throw new BusinessError('Uma turma com inscrições não pode mudar de período.');
@@ -220,9 +239,10 @@ async function updateClassImpl(db: Database, unit: number, id: number, input: Cl
       ? current.evaluationMode
       : normalizeMode(input.evaluationMode);
   await db.execute(sql`
-    UPDATE classes SET year = ${input.year}, name = ${input.name.trim()}, course = ${clean(input.course)},
-      stage = ${clean(input.stage)}, grade = ${clean(input.grade)}, shift = ${input.shift.trim()},
-      capacity = ${input.capacity}, evaluation_mode = ${mode} WHERE id = ${id} AND unit = ${unit}
+    UPDATE classes SET year = ${input.year}, name = ${displayName}, group_name = ${groupName}, section = ${section},
+      course = ${clean(input.course)}, stage = ${clean(input.stage)}, grade = ${clean(input.grade)},
+      shift = ${input.shift.trim()}, capacity = ${input.capacity}, evaluation_mode = ${mode}
+    WHERE id = ${id} AND unit = ${unit}
   `);
   return requireClass(db, unit, id);
 }
@@ -268,6 +288,14 @@ async function deleteYearImpl(db: Database, unit: number, id: number): Promise<v
   const applications = Number(await scalar<number>(db, sql`SELECT count(*) FROM enrollment_applications WHERE year = ${id} AND unit = ${unit}`));
   if (applications > 0) throw new BusinessError('Não é possível excluir um ano letivo com inscrições registradas.');
   await db.execute(sql`DELETE FROM years WHERE id = ${id} AND unit = ${unit}`);
+}
+
+function classParts(name: string, section: string | undefined): { groupName: string; section: string } {
+  const group = name.trim();
+  const explicit = clean(section);
+  if (explicit) return { groupName: group, section: explicit };
+  const trailing = group.match(/^(.*\S)\s+([A-Za-z])$/);
+  return trailing ? { groupName: trailing[1], section: trailing[2].toUpperCase() } : { groupName: group, section: '' };
 }
 
 async function ensureUniqueClassName(db: Database, unit: number, yearId: number, name: string, excludeId: number | null): Promise<void> {

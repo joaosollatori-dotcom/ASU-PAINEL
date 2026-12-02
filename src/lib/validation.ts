@@ -95,6 +95,8 @@ export const academicYearInputSchema = z.object({
 export const classInputSchema = z.object({
   year: z.coerce.number().int(),
   name: z.string().min(1, 'Informe o nome.'),
+  section: optionalText,
+  variations: z.array(z.string().min(1).max(20)).max(50).optional(),
   course: optionalText,
   stage: optionalText,
   grade: optionalText,

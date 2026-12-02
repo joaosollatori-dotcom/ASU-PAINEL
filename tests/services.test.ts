@@ -16,7 +16,7 @@ import { deleteDocument, deleteUniform, documents, documentsOverview, replaceFil
 import { addApplicationDocument, acceptInvitation, convertApplication, createApplication, createInvitation, createPhase, phases, preEnroll, saveSettings, updateApplicationStatus } from '../src/services/enrollment-operations';
 import { create as createEvent, list as listEvents } from '../src/services/events';
 import { create as createGallery, list as listGallery } from '../src/services/gallery';
-import { create as createLessonPlan } from '../src/services/lesson-plans';
+import { addAttachment, attachmentFile, attachments, create as createLessonPlan, removeAttachment } from '../src/services/lesson-plans';
 import { insights } from '../src/services/intelligence';
 import { createUnit, dashboard } from '../src/services/network';
 import { contextFor, users, profiles, permissionCatalog, auditLog, invitations, profilePermissions, userPermissions, me, requestAccess, createInvitation as createAccessInvitation } from '../src/auth/access-service';
@@ -57,6 +57,12 @@ test('ano, turma, disciplina e aluno', async () => {
   assert.equal(subject.evaluationMode, 'Notas');
   assert.equal((await classes(db, 1)).length >= 1, true);
   assert.equal((await subjects(db, 1, schoolClass.id)).length, 1);
+  const esmeralda = await createClass(db, 1, { year: year.id, name: 'Esmeralda', shift: 'Tarde', capacity: 10, variations: ['A', 'B'] });
+  assert.equal(esmeralda.groupName, 'Esmeralda');
+  assert.deepEqual(
+    (await classes(db, 1)).filter((entry) => entry.groupName === 'Esmeralda').map((entry) => entry.section),
+    ['A', 'B'],
+  );
   const detail = await createStudent(db, 1, {
     name: 'Ana Teste',
     birth: '2014-05-10',
@@ -285,6 +291,15 @@ test('eventos, galeria e planejamento', async () => {
   const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
   const plan = await createLessonPlan(db, 1, { classId: schoolClass.id, title: 'Plano', status: 'RASCUNHO' });
   assert.equal(plan.title, 'Plano');
+  const attachment = await addAttachment(db, 1, plan.id, new File([new Uint8Array([1, 2, 3])], 'plano.pdf', { type: 'application/pdf' }));
+  assert.equal(attachment.fileName, 'plano.pdf');
+  assert.equal(attachment.sizeBytes, 3);
+  assert.equal((await attachments(db, 1, plan.id)).length, 1);
+  const downloaded = await attachmentFile(db, 1, plan.id, attachment.id);
+  assert.equal(downloaded.fileName, 'plano.pdf');
+  assert.deepEqual([...downloaded.content], [1, 2, 3]);
+  await removeAttachment(db, 1, plan.id, attachment.id);
+  assert.equal((await attachments(db, 1, plan.id)).length, 0);
 });
 
 test('painel e insights', async () => {

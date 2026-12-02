@@ -1,6 +1,7 @@
-import { exists, query, scalar, sql, withTransaction, type Database } from '../db/client';
+import { exists, query, row, scalar, sql, withTransaction, type Database } from '../db/client';
 import { BusinessError, NotFoundError } from '../lib/errors';
-import { clean, dateOnly } from '../lib/values';
+import { fileBytes, safeFileName } from '../lib/http';
+import { defaulted, clean, dateOnly } from '../lib/values';
 import { requireUnit } from './network';
 
 export interface LessonPlan {
@@ -27,6 +28,16 @@ export interface LessonPlan {
   createdAt: string | null;
 }
 
+export interface LessonPlanAttachment {
+  id: number;
+  unit: number;
+  lessonPlan: number;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string | null;
+}
+
 export interface LessonPlanInput {
   classId?: number | null;
   subjectId?: number | null;
@@ -43,6 +54,78 @@ export interface LessonPlanInput {
   resources?: string;
   evaluation?: string;
   notes?: string;
+}
+
+export async function attachments(db: Database, unit: number, planId: number): Promise<LessonPlanAttachment[]> {
+  await requirePlan(db, unit, planId);
+  const rows = await query<Record<string, unknown>>(db, sql`
+    SELECT id, unit, lesson_plan "lessonPlan", file_name "fileName", mime_type "mimeType",
+           size_bytes "sizeBytes", created_at "createdAt"
+    FROM lesson_plan_attachments
+    WHERE unit = ${unit} AND lesson_plan = ${planId}
+    ORDER BY created_at, id
+  `);
+  return rows.map((entry) => ({
+    id: Number(entry.id),
+    unit: Number(entry.unit),
+    lessonPlan: Number(entry.lessonPlan),
+    fileName: String(entry.fileName ?? ''),
+    mimeType: String(entry.mimeType ?? ''),
+    sizeBytes: Number(entry.sizeBytes ?? 0),
+    createdAt: entry.createdAt == null ? null : String(entry.createdAt),
+  }));
+}
+
+async function addAttachmentImpl(db: Database, unit: number, planId: number, file: File | null): Promise<LessonPlanAttachment> {
+  await requirePlan(db, unit, planId);
+  const content = await fileBytes(file);
+  const id = await scalar<number>(db, sql`
+    INSERT INTO lesson_plan_attachments(unit, lesson_plan, file_name, mime_type, size_bytes, content)
+    VALUES (${unit}, ${planId}, ${safeFileName(file?.name)}, ${defaulted(file?.type, 'application/octet-stream')},
+      ${file!.size}, ${content}) RETURNING id
+  `);
+  return (await attachments(db, unit, planId)).find((entry) => entry.id === Number(id))!;
+}
+
+export async function attachmentFile(
+  db: Database,
+  unit: number,
+  planId: number,
+  attachmentId: number,
+): Promise<{ fileName: string; mimeType: string; content: Uint8Array }> {
+  await requirePlan(db, unit, planId);
+  const found = await row<Record<string, unknown>>(db, sql`
+    SELECT file_name "fileName", mime_type "mimeType", content
+    FROM lesson_plan_attachments
+    WHERE unit = ${unit} AND lesson_plan = ${planId} AND id = ${attachmentId}
+  `);
+  if (!found) throw new NotFoundError('Arquivo do planejamento não encontrado.');
+  return {
+    fileName: String(found.fileName ?? 'arquivo.bin'),
+    mimeType: String(found.mimeType ?? 'application/octet-stream'),
+    content: toBytes(found.content),
+  };
+}
+
+async function removeAttachmentImpl(db: Database, unit: number, planId: number, attachmentId: number): Promise<void> {
+  await requirePlan(db, unit, planId);
+  const changed = await scalar<number>(db, sql`
+    DELETE FROM lesson_plan_attachments
+    WHERE unit = ${unit} AND lesson_plan = ${planId} AND id = ${attachmentId} RETURNING id
+  `);
+  if (changed == null) throw new NotFoundError('Arquivo do planejamento não encontrado.');
+}
+
+async function requirePlan(db: Database, unit: number, planId: number): Promise<void> {
+  if (!(await exists(db, sql`SELECT EXISTS(SELECT 1 FROM lesson_plans WHERE id = ${planId} AND unit = ${unit})`))) {
+    throw new NotFoundError('Planejamento não encontrado nesta unidade.');
+  }
+}
+
+function toBytes(value: unknown): Uint8Array {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  return new Uint8Array();
 }
 
 export async function list(db: Database, unit: number, classId: number | null): Promise<LessonPlan[]> {
@@ -154,3 +237,5 @@ function status(value: string | undefined): string {
 export const create = withTransaction(createImpl);
 export const update = withTransaction(updateImpl);
 export const remove = withTransaction(removeImpl);
+export const addAttachment = withTransaction(addAttachmentImpl);
+export const removeAttachment = withTransaction(removeAttachmentImpl);

@@ -27,6 +27,15 @@ test('migrações preservam registros; quantidades mantêm precisão; acessos e 
 
     assert.equal((await db.query('SELECT notes FROM enrollments WHERE id=1')).rows[0].notes, 'Preservar observação');
     assert.equal((await db.query('SELECT evaluation_mode FROM classes WHERE id=1')).rows[0].evaluation_mode, 'Notas');
+    const classColumns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema='asu' AND table_name='classes'");
+    for (const column of ['group_name', 'section']) {
+      assert.ok(classColumns.rows.some((row) => row.column_name === column), `coluna ${column}`);
+    }
+    const migratedClass = (await db.query('SELECT group_name, section FROM classes WHERE id=1')).rows[0];
+    assert.equal(migratedClass.group_name, 'Grupo');
+    assert.equal(migratedClass.section, '');
+    const attachmentTable = await db.query("SELECT table_name FROM information_schema.tables WHERE table_schema='asu' AND table_name='lesson_plan_attachments'");
+    assert.equal(attachmentTable.rows.length, 1);
 
     await db.exec('INSERT INTO stock_movements(unit,item,delta) VALUES(1,1,-0.125),(1,1,0.001);');
     assert.equal(Number((await db.query('SELECT sum(delta) total FROM stock_movements')).rows[0].total), 9.876);

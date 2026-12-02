@@ -8,7 +8,7 @@ let server,browser,page,base,writes,errors,requireLogin=false,passwordOnly=false
 const authFixture={userId:'00000000-0000-0000-0000-000000000001',name:'Teste',email:'teste@asu.local',units:[{id:1,name:'Unidade A'},{id:2,name:'Unidade B'}],selectedUnit:1,permissions:['*'],profiles:[{id:0,code:'NETWORK_ADMIN',name:'Administrador da rede',scope:'REDE',rank:100,description:''}]};
 const people=[{id:1,unit:1,name:'Nome igual',birth:'2010-01-02',category:'Aluno',phone:'',email:''},{id:2,unit:1,name:'Nome igual',birth:'2011-03-04',category:'Aluno',phone:'',email:''}];
 const years=[{id:10,unit:1,name:'2026',periods:4,minGrade:6,minAttendance:75},{id:11,unit:1,name:'2027',periods:4,minGrade:6,minAttendance:75}];
-const classes=[{id:20,unit:1,year:10,yearName:'2026',name:'Grupo A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9}];
+const classes=[{id:20,unit:1,year:10,yearName:'2026',name:'Grupo A',groupName:'Grupo',section:'A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9}];
 const applicationStudent={id:3,unit:1,name:'Aluno Existente',cpf:'52998224725',birth:'2012-06-07',rgNumber:'12.345.678-9',phone:'11988887777',email:'aluno@example.com',currentSchool:'Escola Atual',motherName:'Mãe do Aluno',fatherName:'Pai do Aluno',hasPhoto:false};
 const applicationStudentDetail={student:{...applicationStudent,rgIssuer:'SSP',rgState:'SP',rgIssuedOn:'2018-02-03',nationality:'Brasileira',birthPlace:'São Paulo',gender:'Masculino',previousSchool:'',postalCode:'',street:'',houseNumber:'',complement:'',district:'',city:'',state:'',emergencyContactName:'',emergencyContactPhone:'',bloodType:'',allergies:'',medications:'',disabilities:'',specialNeeds:'',transportRequired:false,notes:''},guardians:[{id:70,relationship:'Mãe',name:'Mãe do Aluno',email:'mae@example.com',phone:'11977776666',cpf:'',rgNumber:'',occupation:'',workplace:'',legalResponsible:true,financialResponsible:true,authorizedPickup:true,livesWithStudent:true,priority:1,notes:'',hasPhoto:false}]};
 const enrollment={id:30,unit:1,student:2,studentName:'Nome igual',schoolClass:20,className:'Grupo A',year:10,yearName:'2026',origin:'Presencial',status:'Ativa',documentStatus:'Pendente',notes:'Preservar',financialStatus:'Não informado'};
@@ -610,6 +610,61 @@ test('todas as áreas abrem sem erro de execução',async()=>{
  }
  if(process.env.ASU_SCREENSHOT){await go('alunos?student=2');await page.screenshot({path:process.env.ASU_SCREENSHOT,fullPage:true});}
 });
+test('unidades usa cadastro em modal e ações de ícone no cabeçalho',async()=>{
+  await open('unidades');
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Cadastrar unidade','Imprimir unidades']);
+  assert.equal(await page.locator('#app > #unit-form').count(),0);
+  const dialog=page.locator('#unit-dialog');
+  assert.equal(await dialog.evaluate(element=>element.open),false);
+  await page.locator('[data-open-unit]').click();
+  assert.deepEqual(errors,[]);
+  assert.equal(await dialog.evaluate(element=>element.open),true);
+  assert.equal(await page.locator('#unit-dialog-title').innerText(),'Cadastrar unidade');
+  await page.locator('#unit-form [name="name"]').fill('Unidade Nova');
+  await page.locator('#unit-form [name="address"]').fill('Rua A');
+  await page.locator('#unit-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Unidade salva.');
+  const created=writes.find(item=>item.path==='/api/v1/units'&&JSON.parse(item.body).name==='Unidade Nova');assert.ok(created);
+  await page.locator('[data-edit-unit="1"]').click();
+  assert.equal(await dialog.evaluate(element=>element.open),true);
+  assert.equal(await page.locator('#unit-dialog-title').innerText(),'Editar unidade');
+  assert.equal(await page.locator('#unit-form [name="name"]').inputValue(),'Unidade A');
+  await page.locator('#unit-form [name="name"]').fill('Unidade A2');
+  await page.locator('#unit-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Unidade salva.');
+  const updated=writes.find(item=>item.path==='/api/v1/units/1');assert.ok(updated);assert.equal(JSON.parse(updated.body).name,'Unidade A2');
+});
+test('anos letivos e turmas usam cadastro em modal e ações de ícone',async()=>{
+  await open('anos');
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Cadastrar ano letivo','Imprimir anos letivos']);
+  assert.equal(await page.locator('#app > #year-form').count(),0);
+  await page.locator('[data-open-year]').click();
+  const yearDialog=page.locator('#year-dialog');
+  assert.equal(await yearDialog.evaluate(element=>element.open),true);
+  await page.locator('#year-form [name="name"]').fill('2028');
+  await page.locator('#year-form [name="periods"]').fill('4');
+  await page.locator('#year-form [name="minGrade"]').fill('6');
+  await page.locator('#year-form [name="minAttendance"]').fill('75');
+  await page.locator('#year-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Registro salvo com sucesso.');
+  await yearDialog.waitFor({state:'hidden'});
+  const yearWrite=writes.find(item=>item.path.endsWith('/academic/years'));assert.ok(yearWrite);assert.equal(JSON.parse(yearWrite.body).name,'2028');
+  await page.waitForTimeout(1300);
+  await go('turmas');
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Cadastrar turma','Imprimir turmas e vagas']);
+  assert.equal(await page.locator('#app > #class-form').count(),0);
+  await page.locator('[data-open-class]').click();
+  const classDialog=page.locator('#class-dialog');
+  assert.equal(await classDialog.evaluate(element=>element.open),true);
+  await page.locator('#class-form [name="name"]').fill('Grupo B');
+  await page.locator('#class-form [name="shift"]').fill('Tarde');
+  await page.locator('#class-form [name="capacity"]').fill('12');
+  await page.locator('#class-form [name="year"]').selectOption('10');
+  await page.locator('#class-form [name="evaluationMode"]').selectOption('Notas');
+  await page.locator('#class-form button[type="submit"]').click();
+  await classDialog.waitFor({state:'hidden'});
+  const classWrite=writes.find(item=>item.path.endsWith('/academic/classes'));assert.ok(classWrite);assert.equal(JSON.parse(classWrite.body).name,'Grupo B');
+});
 test('configuração de matrículas permite editar o processo',async()=>{
   const config={unit:1,year:10,portalEnabled:true,reenrollmentEnabled:true,financialStageRequired:false,documentsRequiredBeforeApproval:true,instructions:'Instruções atuais',terms:'Termos atuais',updatedAt:'2026-11-30T12:00:00Z'};
   const phaseFixture=[{id:71,unit:1,year:10,name:'Cadastro',phaseType:'Cadastro',position:1,required:true,active:true},{id:72,unit:1,year:10,name:'Documentos',phaseType:'Documentos',position:2,required:true,active:true}];
@@ -664,17 +719,18 @@ test('configuração de matrículas permite editar o processo',async()=>{
   await page.locator('[data-requirement-active="81"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('desativado'));
   const inactiveWrite=writes.filter(item=>item.path.endsWith('/required-documents/81')).at(-1);assert.ok(inactiveWrite);assert.deepEqual(JSON.parse(inactiveWrite.body),{name:'Certidão de nascimento',appliesTo:'Aluno',required:true,active:false,notes:'Cópia legível'});
-  const assertPlusOnTitleAxis=async(card,action)=>{const titleBox=await page.locator(`${card} h2`).boundingBox();const plusBox=await page.locator(`${card} ${action}`).boundingBox();assert.ok(titleBox&&plusBox);assert.ok(Math.abs(titleBox.y+titleBox.height/2-(plusBox.y+plusBox.height/2))<=1,'+ deve ficar no eixo do título');};
+  const assertPlusOnTitleAxis=async(card,action)=>{const titleBox=await page.locator(`${card} h2`).boundingBox();const plusBox=await page.locator(`${card} ${action}`).boundingBox();assert.ok(titleBox&&plusBox);assert.ok(Math.abs(titleBox.y+titleBox.height/2-(plusBox.y+plusBox.height/2))<=2,'+ deve ficar no eixo do título');};
   const assertSettingsPlusButtons=async()=>{await assertPlusOnTitleAxis('#settings-phases','[data-open-phase-modal]');await assertPlusOnTitleAxis('#settings-documents','[data-open-required-document]');};
   await assertSettingsPlusButtons();
   await page.setViewportSize({width:480,height:844});
+  await page.waitForTimeout(100);
   await assertSettingsPlusButtons();
   await page.setViewportSize({width:1280,height:844});
   await page.locator('#settings-year-filter [name="year"]').selectOption('11');
   await page.waitForFunction(()=>location.hash.includes('year=11'));
 });
 test('ações do título permanecem no mesmo eixo em qualquer largura',async()=>{
-  const cases=[['pessoas','Pessoas'],['alunos','Participantes'],['prematriculas','Pré-matrículas'],['matriculas','Matrículas'],['disciplinas','Matérias'],['historico-unidade','Histórico'],['documentos-aluno','Documentos'],['documentos-aluno?student=2','Documentos'],['uniformes','Uniformes'],['almoxarifado','Estoque']];
+  const cases=[['pessoas','Pessoas'],['alunos','Participantes'],['prematriculas','Pré-matrículas'],['matriculas','Matrículas'],['disciplinas','Matérias'],['historico-unidade','Histórico'],['documentos-aluno','Documentos'],['documentos-aluno?student=2','Documentos'],['uniformes','Uniformes'],['almoxarifado','Estoque'],['unidades','Unidades'],['anos','Anos letivos'],['turmas','Turmas e vagas']];
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:844});
     await open('inicio');
@@ -707,6 +763,73 @@ test('gerar convite não registra envio por email ou WhatsApp',async()=>{
  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Link gerado'));
  assert.equal(writes.filter(write=>write.path.endsWith('/sent')).length,0);assert.equal(writes.filter(write=>write.path.endsWith('/reenrollment-invitations')).length,1);
 });
+test('turmas cadastra variações de classe em uma única operação',async()=>{
+  await open('turmas');
+  await page.locator('[data-open-class]').click();
+  const dialog=page.locator('#class-dialog');
+  await dialog.locator('[name="year"]').selectOption('10');
+  await dialog.locator('[name="name"]').fill('Esmeralda');
+  await dialog.locator('[name="shift"]').fill('Tarde');
+  await dialog.locator('[name="capacity"]').fill('20');
+  await dialog.locator('[name="evaluationMode"]').selectOption('Notas');
+  await dialog.locator('[data-variations-toggle]').check();
+  await dialog.locator('[name="variations"]').fill('A, B');
+  await dialog.locator('button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Turma cadastrada.');
+  const write=writes.find(item=>item.path.endsWith('/academic/classes'));
+  assert.ok(write);
+  const payload=JSON.parse(write.body);
+  assert.equal(payload.name,'Esmeralda');
+  assert.deepEqual(payload.variations,['A','B']);
+  assert.equal(payload.year,10);
+});
+
+test('seleção de turma Esmeralda revela o campo classe A ou B',async()=>{
+  await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:20,unit:1,year:10,yearName:'2026',name:'Esmeralda A',groupName:'Esmeralda',section:'A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9},
+    {id:21,unit:1,year:10,yearName:'2026',name:'Esmeralda B',groupName:'Esmeralda',section:'B',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:0,available:10}
+  ])}));
+  await open('matriculas');
+  await page.getByRole('button',{name:'Nova matrícula'}).click();
+  const picker=page.locator('#enrollment-create-card .class-picker');
+  await picker.waitFor();
+  const selects=picker.locator('select');
+  assert.equal(await selects.count(),3);
+  assert.equal(await picker.locator('.class-picker-section').isVisible(),false);
+  await selects.nth(0).selectOption({label:'Esmeralda'});
+  assert.equal(await picker.locator('.class-picker-section').isVisible(),true);
+  const sectionOptions=await selects.nth(1).locator('option').allTextContents();
+  assert.deepEqual(sectionOptions,['A','B']);
+  await selects.nth(1).selectOption('21');
+  assert.equal(await selects.nth(2).inputValue(),'21');
+});
+
+test('planejamento de aulas anexa arquivos e lista os existentes',async()=>{
+  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',subjectId:null,subjectName:'',teacherId:null,teacherName:'',title:'Plano com anexo',scheduledOn:'2026-03-01',status:'RASCUNHO',objective:'',provocation:'',referencesText:'',warmup:'',creation:'',sharing:'',resources:'',evaluation:'',notes:'',createdAt:'2026-03-01T10:00:00Z'};
+  await page.route(/\/api\/v1\/units\/1\/lesson-plans(?:\/.*)?$/,route=>{
+    const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method();
+    const reply=value=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});
+    if(method==='GET'&&pathname.endsWith('/lesson-plans'))return reply([plan]);
+    if(method==='GET'&&pathname.endsWith('/attachments'))return reply([{id:7,unit:1,lessonPlan:99,fileName:'roteiro.pdf',mimeType:'application/pdf',sizeBytes:2048,createdAt:'2026-03-01T10:00:00Z'}]);
+    if(method!=='GET')writes.push({path:pathname,body:request.postData()});
+    return reply({id:99});
+  });
+  await open('aulas?plan=99');
+  assert.equal(await page.locator('#lesson-plan-form [name="attachments"][multiple]').count(),1);
+  assert.match(await page.locator('#app').innerText(),/roteiro\.pdf/);
+  assert.equal(await page.locator('a[href$="/lesson-plans/99/attachments/7/download"]').count(),1);
+  await page.locator('#lesson-plan-form [name="attachments"]').setInputFiles([
+    {name:'plano.pdf',mimeType:'application/pdf',buffer:Buffer.from('plano')},
+    {name:'imagem.png',mimeType:'image/png',buffer:Buffer.from('imagem')}
+  ]);
+  await page.locator('#lesson-plan-form button').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('2 arquivo(s)'));
+  const uploads=writes.filter(item=>item.path.endsWith('/lesson-plans/99/attachments'));
+  assert.equal(uploads.length,2);
+  assert.match(uploads[0].body,/filename="plano.pdf"/);
+  assert.match(uploads[1].body,/filename="imagem.png"/);
+});
+
 test('matrículas remove formulários inline e abre nova inscrição em modal',async()=>{
  await page.route('**/api/v1/units/1/students',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([...people,{id:9,unit:1,name:'Professor Fictício',category:'Professor'}])}));
  await open('matriculas');

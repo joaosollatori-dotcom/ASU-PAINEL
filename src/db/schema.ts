@@ -89,6 +89,8 @@ export const classes = pgTable('classes', {
   unit: integer('unit').notNull(),
   year: integer('year').notNull(),
   name: text('name').notNull(),
+  groupName: text('group_name').notNull().default(''),
+  section: text('section').notNull().default(''),
   course: text('course').notNull(),
   stage: text('stage').notNull(),
   grade: text('grade').notNull(),
@@ -676,6 +678,18 @@ export const unitEvents = pgTable('unit_events', {
   createdBy: uuid('created_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const lessonPlanAttachments = pgTable('lesson_plan_attachments', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  lessonPlan: bigint('lesson_plan', { mode: 'number' }).notNull(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull().default(''),
+  sizeBytes: integer('size_bytes').notNull(),
+  content: bytea('content').notNull(),
+  createdBy: uuid('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const unitGallery = pgTable('unit_gallery', {
