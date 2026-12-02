@@ -398,11 +398,11 @@ test('seed de uniformes cria cinco solicitações e baixa o estoque', async () =
   const seeded = (await uniforms(db, 1, null)).filter((entry) => entry.notes.startsWith('Seed uniformes #'));
   assert.equal(seeded.length, 5);
   assert.deepEqual(seeded.map((entry) => entry.item).sort(), [
-    'Agasalho uniforme',
-    'Calça uniforme',
-    'Camiseta uniforme',
-    'Kit uniforme',
-    'Short uniforme',
+    'Agasalho',
+    'Calça',
+    'Camiseta',
+    'Kit completo',
+    'Short',
   ]);
   const stock = await items(db, 1);
   const balances = Object.fromEntries(stock.map((entry) => [entry.code, entry.balance]));

@@ -12,7 +12,7 @@ ALTER TABLE stock_items
 
 DO $$
 DECLARE
-    v_names text[] := ARRAY['Camiseta uniforme', 'Calça uniforme', 'Short uniforme', 'Agasalho uniforme', 'Kit uniforme'];
+    v_names text[] := ARRAY['Camiseta', 'Calça', 'Short', 'Agasalho', 'Kit completo'];
     v_codes text[] := ARRAY['UNIF-CAM', 'UNIF-CAL', 'UNIF-SHO', 'UNIF-AGA', 'UNIF-KIT'];
     v_sizes text[] := ARRAY['P', 'M', 'G', 'GG', 'M'];
     v_variations jsonb[] := ARRAY[
