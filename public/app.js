@@ -1658,7 +1658,7 @@ async function galleryPage() {
 }
 
 function maintenancePage() {
-  return pageTitle("Manutenção")+`<section class="danger-zone"><h2>Limpar dados operacionais</h2><p>Remove alunos, responsáveis, matrículas, notas, biblioteca, estoque, eventos e planejamentos. Mantém unidades, perfis, permissões e o administrador da rede.</p><p><strong>Esta ação não pode ser desfeita.</strong> Faça uma cópia de segurança antes.</p><form class="panel" id="reset-form"><label>Digite RESETAR para confirmar<input name="confirmation" required autocomplete="off" placeholder="RESETAR"></label><button class="danger">Limpar dados operacionais</button></form></section>`;
+  return pageTitle("Manutenção")+`<section class="danger-zone"><h2>Limpar dados operacionais</h2><p>Remove alunos, responsáveis, matrículas, notas, biblioteca, estoque, eventos e planejamentos. Mantém unidades, perfis, permissões e o administrador do sistema.</p><p><strong>Esta ação não pode ser desfeita.</strong> Faça uma cópia de segurança antes.</p><form class="panel" id="reset-form"><label>Digite RESETAR para confirmar<input name="confirmation" required autocomplete="off" placeholder="RESETAR"></label><button class="danger">Limpar dados operacionais</button></form></section>`;
 }
 
 function connectionPage() {
@@ -2286,7 +2286,7 @@ async function render() {
     }
     if(route!=="conexao") await loadUnits();
     if(version!==renderVersion)return;
-    if(route!=="conexao"&&!units.length){app.innerHTML=pageTitle("Sem unidades disponíveis")+'<p class="notice" role="alert">Nenhuma unidade está disponível para o seu acesso. Procure o administrador da rede.</p>';renderFooter();return;}
+    if(route!=="conexao"&&!units.length){app.innerHTML=pageTitle("Sem unidades disponíveis")+'<p class="notice" role="alert">Nenhuma unidade está disponível para o seu acesso. Procure o administrador do sistema.</p>';renderFooter();return;}
     const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"historico-unidade":unitHistoryPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,aulas:lessonPlansPage,eventos:eventsPage,galeria:galleryPage,encontros:meetingsPage,diario:diaryPage,resultados:resultsPage,acervo:booksPage,exemplares:copiesPage,emprestimos:loansPage,materiais:materialsPage,almoxarifado:stockPage,conexao:connectionPage,manutencao:maintenancePage,perfil:profilePage,usuarios:usersPage,convites:invitationsPage,solicitacoes:accessRequestsPage,perfis:profilesPage,auditoria:auditPage};
     const html=await (renderers[route]||dashboard)();
     if(version!==renderVersion)return;

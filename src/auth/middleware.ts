@@ -208,7 +208,7 @@ export async function teacherClassMiddleware(c: Context<AppEnv>, next: Next): Pr
   const context = c.get('auth');
   if (!context) throw new UnauthorizedError('Autenticação necessária.');
   if (!context.profileCodes.has('TEACHER')) return next();
-  if (isNetworkAdmin(context) || context.profileCodes.has('UNIT_DIRECTOR') || context.profileCodes.has('PEDAGOGICAL')) {
+  if (isNetworkAdmin(context) || context.profileCodes.has('UNIT_DIRECTOR')) {
     return next();
   }
   const raw = c.req.param('classId') ?? c.req.param('schoolClass');

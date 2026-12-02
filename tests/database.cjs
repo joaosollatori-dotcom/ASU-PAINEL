@@ -48,10 +48,13 @@ test('migrações preservam registros; quantidades mantêm precisão; acessos e 
     await db.exec("INSERT INTO meetings(id,unit,class,held_on,topic) VALUES(1,1,1,'2026-11-28','Encontro');INSERT INTO meeting_attendance(meeting,enrollment) VALUES(1,1);");
     assert.equal((await db.query('SELECT status FROM meeting_attendance')).rows[0].status, 'Não registrada');
 
-    const profiles = await db.query('SELECT code FROM access_profiles WHERE active');
-    for (const code of ['NETWORK_ADMIN', 'UNIT_DIRECTOR', 'SECRETARY', 'PEDAGOGICAL']) {
-      assert.ok(profiles.rows.some((row) => row.code === code), `perfil ${code}`);
-    }
+    const profiles = await db.query('SELECT code, name FROM access_profiles WHERE active ORDER BY code');
+    assert.deepEqual(profiles.rows.map((row) => row.code), ['NETWORK_ADMIN', 'SECRETARY', 'STUDENT', 'TEACHER', 'UNIT_DIRECTOR']);
+    assert.equal(profiles.rows.find((row) => row.code === 'NETWORK_ADMIN').name, 'Administrador do sistema');
+    assert.equal(profiles.rows.find((row) => row.code === 'UNIT_DIRECTOR').name, 'Diretor');
+    assert.equal(profiles.rows.find((row) => row.code === 'SECRETARY').name, 'Secretário');
+    assert.equal(profiles.rows.find((row) => row.code === 'TEACHER').name, 'Professor');
+    assert.equal(profiles.rows.find((row) => row.code === 'STUDENT').name, 'Aluno');
     const permissions = await db.query('SELECT code FROM permissions');
     for (const code of ['users.manage', 'users.approve', 'network.manage', 'enrollment.create', 'academic.read']) {
       assert.ok(permissions.rows.some((row) => row.code === code), `permissão ${code}`);

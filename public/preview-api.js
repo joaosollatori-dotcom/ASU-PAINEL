@@ -72,9 +72,11 @@ window.createPreviewApi = function createPreviewApi() {
     const payload=bodyOf(options);
 
     const demoProfiles=[
-      {id:0,code:"NETWORK_ADMIN",name:"Administrador da rede",scope:"REDE",rank:100,description:"Acesso total de demonstração"},
-      {id:1,code:"UNIT_DIRECTOR",name:"Direção da unidade",scope:"UNIDADE",rank:80,description:"Gestão da unidade"},
-      {id:2,code:"SECRETARY",name:"Secretaria escolar",scope:"UNIDADE",rank:50,description:"Cadastros e matrículas"}
+      {id:0,code:"NETWORK_ADMIN",name:"Administrador do sistema",scope:"REDE",rank:100,description:"Acesso total de demonstração"},
+      {id:1,code:"UNIT_DIRECTOR",name:"Diretor",scope:"UNIDADE",rank:80,description:"Gestão da unidade"},
+      {id:2,code:"SECRETARY",name:"Secretário",scope:"UNIDADE",rank:50,description:"Cadastros e matrículas"},
+      {id:3,code:"TEACHER",name:"Professor",scope:"TURMA",rank:30,description:"Diários e disciplinas atribuídas"},
+      {id:4,code:"STUDENT",name:"Aluno",scope:"PROPRIO",rank:10,description:"Portal do aluno"}
     ];
     const demoAuth={userId:"00000000-0000-0000-0000-000000000001",name:"Administrador de demonstração",email:"demo@asu.local",units:clone(units.map(unit=>({id:unit.id,name:unit.name}))),selectedUnit:1,permissions:["*"],profiles:[demoProfiles[0]]};
     if(url.pathname==="/api/v1/auth/me") return clone(demoAuth);

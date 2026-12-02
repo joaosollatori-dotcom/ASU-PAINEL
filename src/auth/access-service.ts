@@ -23,34 +23,38 @@ type Row = Record<string, any>;
 
 const PROFILE_BY_ROLE: Record<string, string> = {
   'Administrador da rede': 'NETWORK_ADMIN',
+  'Administrador do sistema': 'NETWORK_ADMIN',
   'Diretor escolar': 'UNIT_DIRECTOR',
+  Diretor: 'UNIT_DIRECTOR',
   'Vice-diretor': 'UNIT_DIRECTOR',
-  'Coordenador pedagógico': 'PEDAGOGICAL',
-  'Orientador educacional': 'PEDAGOGICAL',
-  'Psicólogo escolar': 'PEDAGOGICAL',
+  'Coordenador pedagógico': 'UNIT_DIRECTOR',
+  'Orientador educacional': 'UNIT_DIRECTOR',
+  'Psicólogo escolar': 'UNIT_DIRECTOR',
   'Secretário escolar': 'SECRETARY',
+  Secretário: 'SECRETARY',
   'Assistente de secretaria': 'SECRETARY',
   'Atendente de matrículas': 'SECRETARY',
-  'Recepcionista': 'SECRETARY',
+  Recepcionista: 'SECRETARY',
+  Bibliotecário: 'SECRETARY',
+  'Auxiliar de biblioteca': 'SECRETARY',
+  'Gestor financeiro': 'SECRETARY',
+  Tesoureiro: 'SECRETARY',
+  Contador: 'SECRETARY',
+  'Gestor de RH': 'SECRETARY',
+  'Assistente de RH': 'SECRETARY',
+  Almoxarife: 'SECRETARY',
+  Comprador: 'SECRETARY',
+  'Gestor de operações': 'SECRETARY',
+  'Auxiliar de serviços gerais': 'SECRETARY',
+  Porteiro: 'SECRETARY',
+  Motorista: 'SECRETARY',
+  Nutricionista: 'SECRETARY',
+  'Auxiliar de cozinha': 'SECRETARY',
+  'Inspetor escolar': 'SECRETARY',
+  'Auxiliar de transporte': 'SECRETARY',
   Professor: 'TEACHER',
   'Auxiliar de sala': 'TEACHER',
-  Bibliotecário: 'LIBRARIAN',
-  'Auxiliar de biblioteca': 'LIBRARIAN',
-  'Gestor financeiro': 'FINANCE',
-  Tesoureiro: 'FINANCE',
-  Contador: 'FINANCE',
-  'Gestor de RH': 'HR',
-  'Assistente de RH': 'HR',
-  Almoxarife: 'STOCK',
-  Comprador: 'STOCK',
-  'Gestor de operações': 'STOCK',
-  'Auxiliar de serviços gerais': 'STOCK',
-  Porteiro: 'STOCK',
-  Motorista: 'STOCK',
-  Nutricionista: 'STOCK',
-  'Auxiliar de cozinha': 'STOCK',
-  'Inspetor escolar': 'STOCK',
-  'Auxiliar de transporte': 'STOCK',
+  Aluno: 'STUDENT',
 };
 
 const cache = new Map<string, { value: unknown; expiresAt: number }>();
@@ -223,12 +227,13 @@ async function recognize(db: Database, userId: string, email: string): Promise<R
     const roleNames = await query<Row>(db, sql`
       SELECT r.name FROM assignments a JOIN roles r ON r.id = a.role WHERE a.person = ${personId} AND a.unit = ${unit}
     `);
-    for (const role of roleNames) profiles.add(PROFILE_BY_ROLE[string(role.name)] ?? 'READ_ONLY');
+    for (const role of roleNames) {
+      const code = PROFILE_BY_ROLE[string(role.name)];
+      if (code) profiles.add(code);
+    }
     if (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM subjects WHERE teacher = ${personId} AND unit = ${unit})`)) profiles.add('TEACHER');
-    if (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM guardians WHERE guardian = ${personId} AND unit = ${unit})`)) profiles.add('GUARDIAN');
     if (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM enrollments WHERE student = ${personId} AND unit = ${unit} AND status = 'Ativa')`)) profiles.add('STUDENT');
   }
-  for (const profiles of profilesByUnit.values()) if (profiles.size > 1) profiles.delete('READ_ONLY');
   for (const [unit, profiles] of [...profilesByUnit]) if (profiles.size === 0) profilesByUnit.delete(unit);
   if (profilesByUnit.size === 0) return null;
   const appUserId = await scalar<number>(db, sql`
@@ -506,7 +511,7 @@ export async function me(
       context.profileCodes = new Set(['NETWORK_ADMIN']);
       permissions = ['*'];
       profiles = [
-        { id: 0, code: 'NETWORK_ADMIN', name: 'Administrador da rede', scope: 'REDE', rank: 100, description: 'Desenvolvimento', manageable: false },
+        { id: 0, code: 'NETWORK_ADMIN', name: 'Administrador do sistema', scope: 'REDE', rank: 100, description: 'Desenvolvimento', manageable: false },
       ];
     } else {
       context.permissions = await permissionsFor(db, context.appUserId, unit);
@@ -874,7 +879,9 @@ function inSelectedUnit(context: AuthContext, entry: Row): boolean {
 
 export async function profiles(db: Database, context: AuthContext): Promise<Row[]> {
   const rows = await query<Row>(db, sql`
-    SELECT id, code, name, scope, rank, description FROM access_profiles WHERE active ORDER BY rank DESC, name
+    SELECT id, code, name, scope, rank, description FROM access_profiles
+    WHERE active AND code IN ('NETWORK_ADMIN', 'UNIT_DIRECTOR', 'SECRETARY', 'TEACHER', 'STUDENT')
+    ORDER BY rank DESC, name
   `);
   const result: Row[] = [];
   for (const profile of rows) {
@@ -1137,7 +1144,7 @@ async function updateAccessImpl(
   if (!(await canManageProfileInUnit(db, context, Number(input.unit), Number(input.profileId)))) throw new AccessDeniedError('Você não pode conceder este perfil.');
   if (!(await canManageUser(db, context, appUserId, Number(input.unit)))) throw new AccessDeniedError('Você não pode gerenciar este usuário.');
   if ((await lastNetworkAdmin(db, appUserId)) && (!input.active || (await profileCode(db, Number(input.profileId))) !== 'NETWORK_ADMIN')) {
-    throw new BusinessError('O último administrador da rede não pode ser desativado ou perder o perfil.');
+    throw new BusinessError('O último administrador do sistema não pode ser desativado ou perder o perfil.');
   }
   const status = input.active ? 'ACTIVE' : 'SUSPENDED';
   await db.execute(sql`DELETE FROM user_access WHERE app_user = ${appUserId} AND unit = ${Number(input.unit)}`);
@@ -1168,7 +1175,7 @@ async function updateAccessRow(
   const currentProfile = Number(current.profile);
   if ((await lastNetworkAdmin(db, appUserId)) && (await profileCode(db, currentProfile)) === 'NETWORK_ADMIN'
     && (!input.active || (await profileCode(db, Number(input.profileId))) !== 'NETWORK_ADMIN')) {
-    throw new BusinessError('O último administrador da rede não pode ser desativado ou perder o perfil.');
+    throw new BusinessError('O último administrador do sistema não pode ser desativado ou perder o perfil.');
   }
   const duplicate = await scalar<number>(db, sql`
     SELECT id FROM user_access WHERE app_user = ${appUserId} AND unit = ${unit} AND profile = ${Number(input.profileId)} AND id <> ${Number(input.accessId)}
@@ -1204,7 +1211,7 @@ export async function userPermissions(db: Database, context: AuthContext, appUse
   const canEdit = hasPermission(context, 'users.permissions');
   const editable = canEdit && !self && !networkAdmin && manageable;
   const reason = networkAdmin
-    ? 'O administrador da rede já possui todas as permissões.'
+    ? 'O administrador do sistema já possui todas as permissões.'
     : self
       ? 'Você não pode alterar o próprio acesso.'
       : !canEdit
@@ -1245,7 +1252,7 @@ async function updateUserPermissionsImpl(
   `);
   if (!access) throw new NotFoundError('Vínculo de acesso não encontrado nesta unidade.');
   if (!(await canManageUser(db, context, appUserId, Number(input.unit)))) throw new AccessDeniedError('Você não pode gerenciar este usuário.');
-  if (string(access.profile_code) === 'NETWORK_ADMIN') throw new BusinessError('O administrador da rede já possui todas as permissões.');
+  if (string(access.profile_code) === 'NETWORK_ADMIN') throw new BusinessError('O administrador do sistema já possui todas as permissões.');
   const accessId = Number(access.id);
   const known = new Set(await allPermissions(db));
   const normalized = new Map<string, string>();
@@ -1292,7 +1299,7 @@ async function resetOperationalDataImpl(
   await query(db, sql`SELECT asu.reset_operational_data()`);
   invalidateAccessCache();
   await auditFromContext(db, context, 'OPERATIONAL_DATA_RESET', 'database', null, null, { confirmation: 'RESETAR' }, { ip: c.get('ip'), userAgent: c.get('userAgent') });
-  return { message: 'Dados operacionais removidos. O administrador da rede foi preservado.' };
+  return { message: 'Dados operacionais removidos. O administrador do sistema foi preservado.' };
 }
 
 async function disableUserImpl(
@@ -1305,7 +1312,7 @@ async function disableUserImpl(
   if (context.appUserId != null && context.appUserId === appUserId) throw new AccessDeniedError('Você não pode desativar o próprio acesso.');
   const target = await row<Row>(db, sql`SELECT id, status FROM app_users WHERE id = ${appUserId}`);
   if (!target) throw new NotFoundError('Usuário não encontrado.');
-  if (await lastNetworkAdmin(db, appUserId)) throw new BusinessError('O último administrador da rede não pode ser desativado.');
+  if (await lastNetworkAdmin(db, appUserId)) throw new BusinessError('O último administrador do sistema não pode ser desativado.');
   for (const unit of await allowedUnits(db, appUserId)) {
     if (!(await canManageUser(db, context, appUserId, unit))) throw new AccessDeniedError('Você não pode desativar este usuário.');
   }
@@ -1629,12 +1636,16 @@ function categoryForProfile(code: string): string {
   switch (code) {
     case 'STUDENT':
       return 'Aluno';
-    case 'GUARDIAN':
-      return 'Responsável';
     case 'TEACHER':
       return 'Professor';
+    case 'SECRETARY':
+      return 'Secretário';
+    case 'UNIT_DIRECTOR':
+      return 'Diretor';
+    case 'NETWORK_ADMIN':
+      return 'Administrador do sistema';
     default:
-      return 'Funcionário';
+      return 'Secretário';
   }
 }
 

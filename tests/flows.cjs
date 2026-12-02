@@ -5,7 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 let server,browser,page,base,writes,errors,requireLogin=false,passwordOnly=false,authPermissions=null,accessRequestsFixture=[],accessApprovalFixture=null,preEnrollmentsFixture=[];
-const authFixture={userId:'00000000-0000-0000-0000-000000000001',name:'Teste',email:'teste@asu.local',units:[{id:1,name:'Unidade A'},{id:2,name:'Unidade B'}],selectedUnit:1,permissions:['*'],profiles:[{id:0,code:'NETWORK_ADMIN',name:'Administrador da rede',scope:'REDE',rank:100,description:''}]};
+const authFixture={userId:'00000000-0000-0000-0000-000000000001',name:'Teste',email:'teste@asu.local',units:[{id:1,name:'Unidade A'},{id:2,name:'Unidade B'}],selectedUnit:1,permissions:['*'],profiles:[{id:0,code:'NETWORK_ADMIN',name:'Administrador do sistema',scope:'REDE',rank:100,description:''}]};
 const people=[{id:1,unit:1,name:'Nome igual',birth:'2010-01-02',category:'Aluno',phone:'',email:''},{id:2,unit:1,name:'Nome igual',birth:'2011-03-04',category:'Aluno',phone:'',email:''}];
 const years=[{id:10,unit:1,name:'2026',periods:4,minGrade:6,minAttendance:75},{id:11,unit:1,name:'2027',periods:4,minGrade:6,minAttendance:75}];
 const classes=[{id:20,unit:1,year:10,yearName:'2026',name:'Grupo A',groupName:'Grupo',section:'A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9}];
@@ -35,7 +35,13 @@ beforeEach(async()=>{
     else if(endpoint==='/api/v1/auth/logout')result={message:'Sessão encerrada.'};
     else if(endpoint==='/api/v1/auth/access-request')result={message:'Solicitação enviada.'};
     else if(endpoint==='/api/v1/access/users')result=[];
-    else if(endpoint==='/api/v1/access/profiles')result=[{id:1,code:'NETWORK_ADMIN',name:'Administrador da rede',scope:'REDE',rank:100,description:''}];
+    else if(endpoint==='/api/v1/access/profiles')result=[
+      {id:1,code:'NETWORK_ADMIN',name:'Administrador do sistema',scope:'REDE',rank:100,description:''},
+      {id:2,code:'UNIT_DIRECTOR',name:'Diretor',scope:'UNIDADE',rank:80,description:''},
+      {id:3,code:'SECRETARY',name:'Secretário',scope:'UNIDADE',rank:50,description:''},
+      {id:4,code:'TEACHER',name:'Professor',scope:'TURMA',rank:30,description:''},
+      {id:5,code:'STUDENT',name:'Aluno',scope:'PROPRIO',rank:10,description:''}
+    ];
     else if(endpoint==='/api/v1/access/invitations')result=[];
     else if(endpoint==='/api/v1/access/requests')result=accessRequestsFixture;
     else if(endpoint.endsWith('/approve')&&req.method()==='POST')result=accessApprovalFixture||{id:99};
@@ -1119,6 +1125,23 @@ test('menu esconde áreas sem permissão',async()=>{
   assert.doesNotMatch(nav,/Biblioteca/);
   assert.doesNotMatch(nav,/Acessos/);
 });
+test('perfis de acesso mostram apenas os cinco tipos de usuário',async()=>{
+  await open('perfis');
+  const rows=page.locator('#app tbody tr');
+  assert.equal(await rows.count(),5);
+  const text=await page.locator('#app').innerText();
+  for(const name of ['Administrador do sistema','Diretor','Secretário','Professor','Aluno'])assert.match(text,new RegExp(name));
+  for(const old of ['Coordenação pedagógica','Secretaria escolar','Responsável','Voluntário','Fornecedor'])assert.doesNotMatch(text,new RegExp(old));
+  await go('usuarios');
+  const options=await page.locator('#invite-form [name="profileId"] option').allTextContents();
+  assert.equal(options.length,6);
+  assert.ok(options.some(option=>option.includes('Administrador do sistema')));
+  assert.ok(options.some(option=>option.includes('Diretor')));
+  assert.ok(options.some(option=>option.includes('Secretário')));
+  assert.ok(options.some(option=>option.includes('Professor')));
+  assert.ok(options.some(option=>option.includes('Aluno')));
+});
+
 test('gestão de acessos lista usuários e convites',async()=>{
   await open('usuarios');
   assert.match(await page.locator('#app h1').innerText(),/Usuários e acessos/);
@@ -1127,7 +1150,7 @@ test('gestão de acessos lista usuários e convites',async()=>{
   assert.deepEqual(errors,[]);
 });
 test('aprovar solicitação mostra código quando o convite não é enviado',async()=>{
-  const requestItem={id:90,fullName:'Participante',cpf:'',email:'p@asu.local',unitId:1,unitName:'Unidade A',requestedProfileId:1,requestedProfileName:'Administrador da rede',status:'PENDING',createdAt:'2026-11-28T10:00:00Z'};
+  const requestItem={id:90,fullName:'Participante',cpf:'',email:'p@asu.local',unitId:1,unitName:'Unidade A',requestedProfileId:1,requestedProfileName:'Administrador do sistema',status:'PENDING',createdAt:'2026-11-28T10:00:00Z'};
   accessRequestsFixture=[requestItem];
   accessApprovalFixture={request:{...requestItem,status:'APPROVED'},invitation:{code:'ABC123',inviteLink:null}};
   await open('solicitacoes');

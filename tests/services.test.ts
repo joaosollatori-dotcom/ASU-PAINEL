@@ -320,7 +320,7 @@ test('contexto de acesso por usuário', async () => {
   assert.equal(context!.networkAdmin, true);
   assert.ok(context!.allowedUnits.includes(1));
   const view = await userPermissions(db, developmentContext(), appUser.rows[0].id, 1);
-  assert.equal(view.profileName, 'Administrador da rede');
+  assert.equal(view.profileName, 'Administrador do sistema');
   assert.equal(view.editable, false);
   const session = await me(db, context!, null);
   assert.equal(session.selectedUnit, 1);
@@ -345,7 +345,8 @@ test('administração de acessos e auditoria', async () => {
   const list = await users(db, context);
   assert.ok(list.length >= 1);
   const profileList = await profiles(db, context);
-  assert.ok(profileList.some((entry) => entry.code === 'NETWORK_ADMIN'));
+  assert.deepEqual(profileList.map((entry) => entry.name), ['Administrador do sistema', 'Diretor', 'Secretário', 'Professor', 'Aluno']);
+  assert.deepEqual(profileList.map((entry) => entry.code), ['NETWORK_ADMIN', 'UNIT_DIRECTOR', 'SECRETARY', 'TEACHER', 'STUDENT']);
   assert.ok((await permissionCatalog(db)).some((entry) => entry.code === 'users.manage'));
   const networkAdmin = profileList.find((entry) => entry.code === 'NETWORK_ADMIN')!;
   assert.ok((await profilePermissions(db, networkAdmin.id)).length > 0);
