@@ -12,7 +12,7 @@ import { closePeriod, diary, results, saveDiary } from '../src/services/grades';
 import { attendance, create as createMeeting, saveAttendance } from '../src/services/meetings';
 import { createItem, items, move } from '../src/services/stock';
 import { createBook, createCopy, giveBack, loan } from '../src/services/library';
-import { documents, replaceFile, requestUniform, updateUniformStatus, upload, versions } from '../src/services/student-operations';
+import { documents, replaceFile, requestUniform, uniforms, updateUniformStatus, upload, versions } from '../src/services/student-operations';
 import { addApplicationDocument, acceptInvitation, convertApplication, createApplication, createInvitation, createPhase, phases, preEnroll, saveSettings, updateApplicationStatus } from '../src/services/enrollment-operations';
 import { create as createEvent, list as listEvents } from '../src/services/events';
 import { create as createGallery, list as listGallery } from '../src/services/gallery';
@@ -387,4 +387,29 @@ test('exigências documentais', async () => {
   assert.equal(rejected.status, 'Indeferida');
   const reopened = await updateApplicationStatus(db, 1, application.id, 'Deferida', 'Documentos conferidos');
   assert.equal(reopened.status, 'Deferida');
+});
+
+
+test('seed de uniformes cria cinco solicitações e baixa o estoque', async () => {
+  const seed = fs.readFileSync(path.join(root, 'supabase/seeds/uniformes_exemplo.sql'), 'utf8');
+  await pglite.exec(seed);
+  await pglite.exec(seed);
+
+  const seeded = (await uniforms(db, 1, null)).filter((entry) => entry.notes.startsWith('Seed uniformes #'));
+  assert.equal(seeded.length, 5);
+  assert.deepEqual(seeded.map((entry) => entry.item).sort(), [
+    'Agasalho uniforme',
+    'Calça uniforme',
+    'Camiseta uniforme',
+    'Kit uniforme',
+    'Short uniforme',
+  ]);
+  const stock = await items(db, 1);
+  const balances = Object.fromEntries(stock.map((entry) => [entry.code, entry.balance]));
+  assert.equal(balances['UNIF-CAM'], 49);
+  assert.equal(balances['UNIF-CAL'], 49);
+  assert.equal(balances['UNIF-SHO'], 49);
+  assert.equal(balances['UNIF-AGA'], 49);
+  assert.equal(balances['UNIF-KIT'], 48);
+  assert.deepEqual(stock.find((entry) => entry.code === 'UNIF-CAM')?.variations, ['PP', 'P', 'M', 'G', 'GG']);
 });
