@@ -59,7 +59,7 @@ import {
   schedules,
   updatePeriod,
 } from '../services/academic';
-import { canAccessResource, ownPersonId, requireResource } from '../auth/authorization';
+import { accessibleClassIds, canAccessResource, ownPersonId, requireResource } from '../auth/authorization';
 import { portal } from '../services/portal';
 import { insights } from '../services/intelligence';
 import { AccessDeniedError, BusinessError, NotFoundError } from '../lib/errors';
@@ -192,8 +192,14 @@ academics.post('/api/v1/units/:unitId/academic/calendars', requirePermission('ca
 academics.get('/api/v1/units/:unitId/academic/schedules', requirePermission('schedules.read'), async (c) => {
   const classId = c.req.query('classId');
   const unit = Number(c.req.param('unitId'));
-  if (classId) await requireResource(c.get('db'), c.get('auth'), 'schedules.read', { unit, classId: Number(classId) });
-  return c.json(await schedules(c.get('db'), unit, classId ? Number(classId) : null));
+  const scope = await lessonScope(c, unit, classId ? Number(classId) : null, 'schedules.read');
+  const auth = c.get('auth');
+  let result = await schedules(c.get('db'), unit, scope.classId);
+  if (auth.profileCodes.has('TEACHER') && !auth.profileCodes.has('UNIT_DIRECTOR') && !auth.profileCodes.has('NETWORK_ADMIN') && scope.classId == null) {
+    const allowed = new Set(await accessibleClassIds(c.get('db'), auth.appUserId, unit));
+    result = result.filter((entry) => allowed.has(entry.classId));
+  }
+  return c.json(result);
 });
 
 academics.post('/api/v1/units/:unitId/academic/schedules', requirePermission('schedules.manage'), async (c) => {
@@ -220,20 +226,22 @@ academics.get('/api/v1/units/:unitId/academic/scheduled-lessons', requirePermiss
   const auth = c.get('auth');
   const classId = c.req.query('classId');
   const teacherId = c.req.query('teacherId');
+  const scope = await lessonScope(c, unit, classId ? Number(classId) : null, 'schedules.read');
   const own = await ownPersonId(c.get('db'), auth.appUserId, unit);
   const isTeacherOnly = auth.profileCodes.has('TEACHER') && !auth.profileCodes.has('UNIT_DIRECTOR') && !auth.profileCodes.has('NETWORK_ADMIN');
   if (isTeacherOnly) {
     return c.json(await scheduledLessons(c.get('db'), unit, {
-      classId: classId ? Number(classId) : null,
+      classId: scope.classId,
       teacherId: own,
       from: c.req.query('from') ?? null,
       to: c.req.query('to') ?? null,
       status: c.req.query('status') ?? null,
     }));
   }
+  const isStudentOnly = auth.profileCodes.has('STUDENT') && !auth.profileCodes.has('NETWORK_ADMIN');
   return c.json(await scheduledLessons(c.get('db'), unit, {
-    classId: classId ? Number(classId) : null,
-    teacherId: teacherId ? Number(teacherId) : null,
+    classId: scope.classId,
+    teacherId: isStudentOnly ? null : teacherId ? Number(teacherId) : null,
     from: c.req.query('from') ?? null,
     to: c.req.query('to') ?? null,
     status: c.req.query('status') ?? null,
@@ -249,11 +257,13 @@ academics.post('/api/v1/units/:unitId/academic/scheduled-lessons/generate', requ
 
 academics.get('/api/v1/units/:unitId/lesson-plans', requirePermission('lessons.read'), async (c) => {
   const unit = Number(c.req.param('unitId'));
+  const auth = c.get('auth');
   const scope = await lessonScope(c, unit, c.req.query('classId') ? Number(c.req.query('classId')) : null, 'lessons.read');
+  const studentOnly = auth.profileCodes.has('STUDENT') && !auth.profileCodes.has('NETWORK_ADMIN');
   return c.json(await listLessonPlans(c.get('db'), unit, {
     classId: scope.classId,
     teacherId: scope.teacherId,
-    status: c.req.query('status') ?? null,
+    status: studentOnly ? 'APROVADO' : c.req.query('status') ?? null,
     level: c.req.query('level') ?? null,
     parentId: c.req.query('parentId') ? Number(c.req.query('parentId')) : null,
     from: c.req.query('from') ?? null,
@@ -271,8 +281,14 @@ academics.get('/api/v1/units/:unitId/lesson-plans/queue', requirePermission('les
 
 academics.get('/api/v1/units/:unitId/lesson-plans/:id', requirePermission('lessons.read'), async (c) => {
   const unit = Number(c.req.param('unitId'));
+  const auth = c.get('auth');
   const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
-  await requireResource(c.get('db'), c.get('auth'), 'lessons.read', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  if (auth.profileCodes.has('STUDENT') && !auth.profileCodes.has('NETWORK_ADMIN')) {
+    await lessonScope(c, unit, plan.classId, 'lessons.read');
+    if (plan.status !== 'APROVADO') throw new AccessDeniedError('Este planejamento ainda não foi aprovado.');
+  } else {
+    await requireResource(c.get('db'), auth, 'lessons.read', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  }
   return c.json(plan);
 });
 
