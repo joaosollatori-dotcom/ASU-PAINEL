@@ -1014,7 +1014,8 @@ function portalBlockFor(data) {
     return `<section class="dashboard-block"><h2>${title}</h2><div class="form-grid"><div><h3>Minhas turmas</h3><ul>${(data.classes||[]).map(item=>`<li>${esc(item.name)}</li>`).join("")||"<li>Nenhuma turma vinculada.</li>"}</ul></div><div><h3>Pendências</h3><ul>${(data.pendingPlans||[]).map(item=>`<li>${esc(item.title)} · ${esc(item.status)}</li>`).join("")||"<li>Nenhuma pendência.</li>"}</ul></div></div><h3>Agenda</h3>${table(["Data","Início","Turma","Matéria","Planejamento"],agenda||`<tr><td colspan="5">Sem aulas programadas.</td></tr>`)}</section>`;
   }
   const counts=data.counts||{};
-  const cards=Object.entries(counts).map(([key,value])=>`<article class="metric"><span>${esc(key)}</span><strong>${value}</strong></article>`).join("");
+  const countLabels={students:"Alunos",activeEnrollments:"Matrículas ativas",applications:"Inscrições",pendingDocuments:"Documentos pendentes",classes:"Turmas",teachers:"Educadores",pendingPlans:"Planejamentos pendentes",approvedPlans:"Planejamentos aprovados",units:"Unidades",users:"Usuários",auditEvents:"Eventos de auditoria"};
+  const cards=Object.entries(counts).map(([key,value])=>`<article class="metric"><span>${esc(countLabels[key]||key)}</span><strong>${value}</strong></article>`).join("");
   const queue=(data.pendingPlans||[]).slice(0,8).map(item=>`<tr><td><a href="#aulas?plan=${item.id}">${esc(item.title)}</a></td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.status)}</td></tr>`).join("");
   return `<section class="dashboard-block"><h2>${title}</h2><section class="overview">${cards}</section>${queue?table(["Planejamento","Educador","Situação"],queue):""}</section>`;
 }
