@@ -405,7 +405,14 @@ test('uniformes usa nomes completos, sugestões e baixa estoque sem vínculo man
   await page.route('**/api/v1/units/1/students',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:1,unit:1,name:'Ana Aluna',birth:'2010-01-02',category:'Aluno'},{id:2,unit:1,name:'Beto Aluno',birth:'2011-03-04',category:'Aluno'}])}));
   await open('uniformes');
   assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);
+  assert.equal(await page.locator('.page-heading-actions [data-open-uniform]').count(),1);
+  const dialog=page.locator('#uniform-dialog');
+  assert.equal(await dialog.evaluate(element=>element.open),false);
+  assert.equal(await page.locator('#app > #uniform-form').count(),0);
+  await page.locator('[data-open-uniform]').click();
+  assert.equal(await dialog.evaluate(element=>element.open),true);
   assert.equal(await page.locator('#uniform-form select[name="stockItem"]').count(),0);
+  assert.equal(await page.getByText('Itens com o mesmo nome de um material do estoque baixam o saldo automaticamente.').count(),0);
   assert.deepEqual(await page.locator('#uniform-student-options option').evaluateAll(options=>options.map(option=>option.value)),['Ana Aluna','Beto Aluno']);
   await page.locator('#uniform-form [name="student"]').fill('Ana Aluna');
   await page.locator('#uniform-form [name="item"]').fill('Camiseta');
@@ -514,7 +521,7 @@ test('configuração de matrículas mostra resumo e permite editar o processo',a
   const documentWrite=writes.find(item=>item.path.endsWith('/required-documents'));assert.ok(documentWrite);assert.deepEqual(JSON.parse(documentWrite.body),{name:'RG',appliesTo:'Aluno',notes:'',required:true,active:true});
 });
 test('ações do título permanecem no mesmo eixo em qualquer largura',async()=>{
-  const cases=[['pessoas','Pessoas'],['alunos','Participantes'],['prematriculas','Pré-matrículas'],['matriculas','Matrículas'],['disciplinas','Matérias'],['historico-unidade','Histórico'],['documentos-aluno','Documentos'],['documentos-aluno?student=2','Documentos']];
+  const cases=[['pessoas','Pessoas'],['alunos','Participantes'],['prematriculas','Pré-matrículas'],['matriculas','Matrículas'],['disciplinas','Matérias'],['historico-unidade','Histórico'],['documentos-aluno','Documentos'],['documentos-aluno?student=2','Documentos'],['uniformes','Uniformes'],['almoxarifado','Estoque']];
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:844});
     await open('inicio');

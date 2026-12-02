@@ -483,8 +483,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .36); backdrop-filter: blur(4px); }
 .history-bulk-form select[multiple] { min-height: 150px; padding: 8px; background-image: none; }
 .history-bulk-form label small { color: var(--text-tertiary); font-size: 11px; line-height: 1.4; }
 .history-bulk-actions { display: flex; justify-content: flex-end; gap: 10px; }
-.stock-movement-dialog { width: min(820px, calc(100vw - 32px)); height: fit-content; max-height: min(90dvh, 820px); }
-#stock-movement-dialog #movement-form { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.stock-movement-dialog, .uniform-dialog { width: min(820px, calc(100vw - 32px)); height: fit-content; max-height: min(90dvh, 820px); }
+#stock-movement-dialog #movement-form, #uniform-dialog #uniform-form { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 form.panel > label.variation-field { grid-column: 1 / -1; }
 .variation-field textarea { min-height: 96px; resize: vertical; }
 .print-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -611,7 +611,7 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .form-actions > button, .form-actions > a { width: 100%; justify-content: center; }
   dialog { padding: 18px; border-radius: var(--radius-lg); }
   .history-bulk-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
-  .stock-movement-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
+  .stock-movement-dialog, .uniform-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
   .history-bulk-hint { margin-bottom: 12px; }
   .history-bulk-form { gap: 12px; }
   .history-bulk-form select[multiple] { min-height: 120px; }
