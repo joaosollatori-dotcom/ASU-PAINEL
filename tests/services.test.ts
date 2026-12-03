@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { sql, type Database } from '../src/db/client';
-import { createYear, createClass, createSubject, classes, subjects, periods } from '../src/services/academic';
+import { createYear, createClass, createSubject, updateClass, classes, subjects, periods } from '../src/services/academic';
 import { createStudent, requireStudent, search as searchStudents, stars } from '../src/services/students';
 import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportPdf, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
 import { closePeriod, diary, results, saveDiary } from '../src/services/grades';
@@ -16,7 +16,7 @@ import { deleteDocument, deleteUniform, documents, documentsOverview, replaceFil
 import { addApplicationDocument, acceptInvitation, convertApplication, createApplication, createInvitation, createPhase, phases, preEnroll, saveSettings, updateApplicationStatus } from '../src/services/enrollment-operations';
 import { create as createEvent, list as listEvents } from '../src/services/events';
 import { create as createGallery, list as listGallery } from '../src/services/gallery';
-import { addAttachment, attachmentFile, attachments, create as createLessonPlan, removeAttachment, type LessonPlanInput } from '../src/services/lesson-plans';
+import { addAttachment, attachmentFile, attachments, create as createLessonPlan, get as getLessonPlan, list as listLessonPlans, removeAttachment, type LessonPlanInput } from '../src/services/lesson-plans';
 import { insights } from '../src/services/intelligence';
 import { createUnit, dashboard } from '../src/services/network';
 import { contextFor, users, profiles, permissionCatalog, auditLog, invitations, profilePermissions, userPermissions, me, requestAccess, createInvitation as createAccessInvitation } from '../src/auth/access-service';
@@ -543,6 +543,76 @@ test('planejamento limita habilidades, metodologia, atividades e anexos', async 
     async () => addAttachment(db, 1, smallPlan.id, { size: 50 * 1024 * 1024 + 1, name: 'grande.pdf', type: 'application/pdf' } as unknown as File),
     /no máximo 50 MB/,
   );
+});
+
+test('edição de turma adiciona e remove variações vazias', async () => {
+  const year = await createYear(db, 1, { name: '2040', periods: 4, minGrade: 6, minAttendance: 75 });
+  await createClass(db, 1, { year: year.id, name: 'Turmalina', variations: ['A', 'B'], shift: 'Tarde', capacity: 20 });
+  const first = (await classes(db, 1)).find((item) => item.groupName === 'Turmalina' && item.section === 'A')!;
+  await updateClass(db, 1, first.id, {
+    year: year.id,
+    name: 'Turmalina',
+    section: 'A',
+    variations: ['A', 'B', 'C'],
+    shift: 'Tarde',
+    capacity: 20,
+    evaluationMode: 'Notas',
+  });
+  assert.deepEqual(
+    (await classes(db, 1)).filter((item) => item.groupName === 'Turmalina' && item.year === year.id).map((item) => item.section).sort(),
+    ['A', 'B', 'C'],
+  );
+  await updateClass(db, 1, first.id, {
+    year: year.id,
+    name: 'Turmalina',
+    section: 'A',
+    variations: ['A', 'B'],
+    shift: 'Tarde',
+    capacity: 20,
+    evaluationMode: 'Notas',
+  });
+  assert.deepEqual(
+    (await classes(db, 1)).filter((item) => item.groupName === 'Turmalina' && item.year === year.id).map((item) => item.section).sort(),
+    ['A', 'B'],
+  );
+  await assert.rejects(
+    updateClass(db, 1, first.id, {
+      year: year.id,
+      name: 'Turmalina',
+      section: 'C',
+      variations: ['B'],
+      shift: 'Tarde',
+      capacity: 20,
+      evaluationMode: 'Notas',
+    }),
+    /classe atual deve permanecer/,
+  );
+});
+
+test('isolamento entre unidades, turmas e classes', async () => {
+  const unitA = await createUnit(db, `Isolamento A ${crypto.randomUUID()}`, '', '');
+  const unitB = await createUnit(db, `Isolamento B ${crypto.randomUUID()}`, '', '');
+  const yearA = await createYear(db, unitA.id, { name: '2041', periods: 4, minGrade: 6, minAttendance: 75 });
+  const yearB = await createYear(db, unitB.id, { name: '2041', periods: 4, minGrade: 6, minAttendance: 75 });
+  const classA1 = await createClass(db, unitA.id, { year: yearA.id, name: 'Alfa', variations: ['A', 'B'], shift: 'Tarde', capacity: 20 });
+  const classA2 = (await classes(db, unitA.id)).find((item) => item.groupName === 'Alfa' && item.section === 'B')!;
+  const classB = await createClass(db, unitB.id, { year: yearB.id, name: 'Beta', shift: 'Manhã', capacity: 10 });
+  const subjectA1 = await createSubject(db, unitA.id, { schoolClass: classA1.id, name: 'Matemática' });
+  await createSubject(db, unitA.id, { schoolClass: classA2.id, name: 'Ciências' });
+  const subjectB = await createSubject(db, unitB.id, { schoolClass: classB.id, name: 'História' });
+
+  assert.deepEqual((await classes(db, unitA.id)).map((item) => item.id).sort((a, b) => a - b), [classA1.id, classA2.id].sort((a, b) => a - b));
+  assert.ok(!(await classes(db, unitA.id)).some((item) => item.id === classB.id));
+  assert.deepEqual((await subjects(db, unitA.id, classA1.id)).map((item) => item.id), [subjectA1.id]);
+  await assert.rejects(() => createSubject(db, unitA.id, { schoolClass: classB.id, name: 'Física' }), /Turma não encontrada/);
+
+  const plan = await createLessonPlan(db, unitA.id, await planInput(unitA.id, { classId: classA1.id, subjectId: subjectA1.id }));
+  assert.deepEqual((await listLessonPlans(db, unitA.id, { classId: classA1.id })).map((item) => item.id), [plan.id]);
+  assert.equal((await listLessonPlans(db, unitB.id, null)).length, 0);
+  await assert.rejects(() => getLessonPlan(db, unitB.id, plan.id), /não encontrado/);
+  await assert.rejects(() => attachments(db, unitB.id, plan.id), /não encontrado/);
+  const crossUnitInput = await planInput(unitA.id, { classId: classB.id, subjectId: subjectB.id });
+  await assert.rejects(() => createLessonPlan(db, unitA.id, crossUnitInput), /Turma inválida/);
 });
 
 test('planejamento deriva a classe da turma e exige classe quando há variações', async () => {

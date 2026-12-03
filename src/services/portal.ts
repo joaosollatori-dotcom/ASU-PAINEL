@@ -51,7 +51,8 @@ async function studentPortal(db: Database, context: AuthContext, unit: number): 
   if (person == null) return { student: {}, subjects: [], marks: [], agenda: [], plans: [] };
   const enrollment = await query<Record<string, unknown>>(db, sql`
     SELECT e.id, e.class "classId", c.name "className", e.year "yearId", y.name "yearName"
-    FROM enrollments e JOIN classes c ON c.id = e.class JOIN years y ON y.id = e.year
+    FROM enrollments e JOIN classes c ON c.id = e.class AND c.unit = e.unit
+    JOIN years y ON y.id = e.year AND y.unit = e.unit
     WHERE e.unit = ${unit} AND e.student = ${person} AND e.status = 'Ativa'
     ORDER BY e.id DESC LIMIT 1
   `);
@@ -62,7 +63,7 @@ async function studentPortal(db: Database, context: AuthContext, unit: number): 
   const subjectList = current ? await subjects(db, unit, Number(current.classId)) : [];
   const marks = current ? await query<Record<string, unknown>>(db, sql`
     SELECT s.id "subjectId", s.name "subjectName", m.period, m.grade, m.lessons, m.absences
-    FROM marks m JOIN subjects s ON s.id = m.subject
+    FROM marks m JOIN subjects s ON s.id = m.subject AND s.unit = ${unit}
     WHERE m.enrollment = ${Number(current.id)} ORDER BY s.name, m.period
   `) : [];
   const plans = current ? (await lessonPlans(db, unit, { classId: Number(current.classId), status: 'APROVADO' })).map((plan) => ({

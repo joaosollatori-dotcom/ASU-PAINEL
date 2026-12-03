@@ -217,8 +217,8 @@ export async function applications(db: Database, unit: number, status: string): 
       a.guardian_email "guardianEmail", a.origin, a.status, a.form_data::text "formData",
       a.review_notes "reviewNotes", a.submitted_at "submittedAt", a.reviewed_at "reviewedAt",
       a.created_student "createdStudent", a.created_enrollment "createdEnrollment", a.student
-    FROM enrollment_applications a JOIN years y ON y.id = a.year
-    LEFT JOIN classes c ON c.id = a.desired_class WHERE a.unit = ${unit} ${filter}
+    FROM enrollment_applications a JOIN years y ON y.id = a.year AND y.unit = a.unit
+    LEFT JOIN classes c ON c.id = a.desired_class AND c.unit = a.unit WHERE a.unit = ${unit} ${filter}
     ORDER BY a.submitted_at DESC
   `);
   return rows.map(toApplication);
@@ -470,9 +470,10 @@ export async function invitations(db: Database, unit: number, enrollment: number
       coalesce(g.email, '') "guardianEmail", coalesce(g.phone, '') "guardianPhone", i.token, i.channel,
       i.destination_class "destinationClass", coalesce(c.name, '') "destinationClassName", i.status,
       i.expires_at "expiresAt", i.sent_at "sentAt", i.accepted_at "acceptedAt", i.created_at "createdAt"
-    FROM reenrollment_invitations i JOIN enrollments e ON e.id = i.enrollment
-    JOIN people s ON s.id = e.student LEFT JOIN people g ON g.id = i.guardian
-    LEFT JOIN classes c ON c.id = i.destination_class WHERE i.unit = ${unit} ${filter}
+    FROM reenrollment_invitations i JOIN enrollments e ON e.id = i.enrollment AND e.unit = i.unit
+    JOIN people s ON s.id = e.student AND s.unit = e.unit
+    LEFT JOIN people g ON g.id = i.guardian AND g.unit = i.unit
+    LEFT JOIN classes c ON c.id = i.destination_class AND c.unit = i.unit WHERE i.unit = ${unit} ${filter}
     ORDER BY i.created_at DESC
   `);
   return rows.map(toInvitation);

@@ -32,7 +32,8 @@ export async function diary(db: Database, unit: number, classId: number, subject
     SELECT e.id enrollment, p.name "studentName", ${subjectId}::int subject, s.name "subjectName",
            ${period}::int period, m.grade, m.lessons, m.absences,
            EXISTS(SELECT 1 FROM closures z WHERE z.class = e.class AND z.period = ${period}) closed
-    FROM enrollments e JOIN people p ON p.id = e.student JOIN subjects s ON s.id = ${subjectId}
+    FROM enrollments e JOIN people p ON p.id = e.student AND p.unit = e.unit
+    JOIN subjects s ON s.id = ${subjectId} AND s.unit = ${unit}
     LEFT JOIN marks m ON m.enrollment = e.id AND m.subject = ${subjectId} AND m.period = ${period}
     WHERE e.unit = ${unit} AND e.class = ${classId} AND e.status = 'Ativa' ORDER BY p.name
   `);
@@ -78,10 +79,11 @@ export async function closePeriod(db: Database, unit: number, classId: number, p
   if (period < 1 || period > year.periods) throw new BusinessError('Etapa avaliativa inválida.');
   const expected = Number(await scalar<number>(db, sql`
     SELECT count(*) FROM enrollments e CROSS JOIN subjects s
-    WHERE e.class = ${classId} AND e.status = 'Ativa' AND s.class = ${classId} AND s.evaluation_mode = 'Notas'
+    WHERE e.unit = ${unit} AND e.class = ${classId} AND e.status = 'Ativa' AND s.unit = ${unit} AND s.class = ${classId} AND s.evaluation_mode = 'Notas'
   `));
   const registered = Number(await scalar<number>(db, sql`
-    SELECT count(*) FROM marks m JOIN enrollments e ON e.id = m.enrollment JOIN subjects s ON s.id = m.subject
+    SELECT count(*) FROM marks m JOIN enrollments e ON e.id = m.enrollment AND e.unit = ${unit}
+    JOIN subjects s ON s.id = m.subject AND s.unit = ${unit}
     WHERE e.class = ${classId} AND s.class = ${classId} AND s.evaluation_mode = 'Notas' AND m.period = ${period} AND e.status = 'Ativa'
   `));
   if (expected === 0 || registered !== expected) {
@@ -108,7 +110,8 @@ export async function results(db: Database, unit: number, classId: number): Prom
                 WHEN avg(m.grade) >= ${year.minGrade}
                   AND 100.0 * (sum(m.lessons) - sum(m.absences)) / nullif(sum(m.lessons), 0) >= ${year.minAttendance}
                   THEN 'Aprovado' ELSE 'Em recuperação' END status
-    FROM enrollments e JOIN people p ON p.id = e.student JOIN subjects s ON s.class = e.class
+    FROM enrollments e JOIN people p ON p.id = e.student AND p.unit = e.unit
+    JOIN subjects s ON s.class = e.class AND s.unit = e.unit
     LEFT JOIN marks m ON m.enrollment = e.id AND m.subject = s.id AND m.period BETWEEN 1 AND ${year.periods}
     WHERE e.unit = ${unit} AND e.class = ${classId} AND e.status = 'Ativa' AND s.evaluation_mode = 'Notas'
     GROUP BY e.id, p.id, p.name, s.id, s.name ORDER BY p.name, s.name
