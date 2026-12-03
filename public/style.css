@@ -635,9 +635,10 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .table-wrap table { min-width: 0; }
   .table-wrap thead { display: none; }
   .table-wrap tbody { display: grid; gap: 10px; }
-  .table-wrap tbody tr { display: block; padding: 12px 14px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-sm); }
+  .table-wrap tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; padding: 12px 14px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-sm); }
   .table-wrap tbody tr:hover { background: var(--surface); }
-  .table-wrap td { display: grid; grid-template-columns: minmax(96px, 38%) minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--separator); }
+  .table-wrap td { display: grid; grid-template-columns: minmax(64px, 42%) minmax(0, 1fr); gap: 8px; min-width: 0; padding: 7px 0; border-bottom: 1px solid var(--separator); }
+  .table-wrap td.empty-state, .table-wrap td[colspan], .table-wrap .row-actions { grid-column: 1 / -1; }
   .table-wrap td:last-child { border-bottom: 0; }
   .table-wrap td::before { content: attr(data-label); color: var(--text-tertiary); font-size: 10px; font-weight: 700; letter-spacing: .04em; line-height: 1.5; text-transform: uppercase; }
   .table-wrap td.empty-state { display: block; padding: 24px 8px; text-align: center; }
