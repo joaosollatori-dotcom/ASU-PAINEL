@@ -483,7 +483,7 @@ test('matérias e educadores usa filtros na topbar, ações em ícones e ordena�
   await page.waitForFunction(()=>document.querySelectorAll('#app table tbody tr').length===2);
   assert.equal(await page.locator('#advanced-filter-count').innerText(),'1');
   assert.deepEqual((await column(1)).sort(),['Ciências','Matemática']);
-  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Cadastrar matéria','Imprimir matérias e educadores']);
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Cadastrar matéria','Imprimir matérias']);
   await page.locator('[data-open-subject-dialog]').click();
   assert.equal(await page.locator('#subject-dialog').evaluate(element=>element.open),true);
   assert.equal(await page.locator('#subject-form').isVisible(),true);
@@ -586,7 +586,7 @@ test('diário diário exige teve aula, marca P/F e imprime o planejamento',async
 });
 test('diário de classe salva o registro da aula e lança ocorrências automaticamente',async()=>{
   await open('diario?class=20&subject=50&date=2026-03-01');
-  assert.deepEqual(await page.locator('.diary-tab').allTextContents(),['Diário de classe','Ocorrências','Advertência','Registro (aula)']);
+  assert.deepEqual(await page.locator('.diary-tabs:not(.module-tabs) .diary-tab').allTextContents(),['Diário de classe','Ocorrências','Advertência','Registro (aula)']);
   await go('diario?class=20&subject=50&date=2026-03-01&tab=registro');
   await page.locator('[data-open-diary-record]').click();
   assert.equal(await page.locator('#diary-record-dialog').evaluate(element=>element.open),true);
@@ -843,7 +843,7 @@ test('anos letivos e turmas usam cadastro em modal e ações de ícone',async()=
   const yearWrite=writes.find(item=>item.path.endsWith('/academic/years'));assert.ok(yearWrite);assert.equal(JSON.parse(yearWrite.body).name,'2028');
   await page.waitForTimeout(1300);
   await go('turmas');
-  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Cadastrar turma','Imprimir turmas e vagas']);
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Cadastrar turma','Imprimir turmas']);
   assert.equal(await page.locator('#app > #class-form').count(),0);
   await page.locator('[data-open-class]').click();
   const classDialog=page.locator('#class-dialog');
@@ -922,7 +922,7 @@ test('configuração de matrículas permite editar o processo',async()=>{
   await page.waitForFunction(()=>location.hash.includes('year=11'));
 });
 test('ações do título permanecem no mesmo eixo em qualquer largura',async()=>{
-  const cases=[['pessoas','Pessoas'],['alunos','Participantes'],['prematriculas','Pré-matrículas'],['matriculas','Matrículas'],['disciplinas','Matérias'],['historico-unidade','Histórico'],['documentos-aluno','Documentos'],['documentos-aluno?student=2','Documentos'],['uniformes','Uniformes'],['almoxarifado','Estoque'],['unidades','Unidades'],['anos','Anos letivos'],['turmas','Turmas e vagas']];
+  const cases=[['pessoas','Pessoas'],['alunos','Participantes'],['prematriculas','Pré-matrículas'],['matriculas','Matrículas'],['disciplinas','Matérias'],['historico-unidade','Histórico'],['documentos-aluno','Documentos'],['documentos-aluno?student=2','Documentos'],['uniformes','Uniformes'],['almoxarifado','Estoque'],['unidades','Unidades'],['anos','Anos letivos'],['turmas','Turmas']];
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:844});
     await open('inicio');
@@ -1006,7 +1006,7 @@ test('modal de turma remove curso, etapa e nível e usa vagas',async()=>{
   assert.match(await dialog.locator('.evaluation-mode-field').innerText(),/Acompanhamento padrão \* \(escolha 2 ou mais\)/);
   assert.equal(await dialog.locator('.actions .modal-cancel').count(),1);
   assert.equal(await dialog.locator('form > .modal-cancel').count(),0);
-  assert.deepEqual(await page.locator('#app table thead th').allTextContents(),['Turma','Classe','Ano','Turno','Ocupação','Vagas','Ações']);
+  assert.deepEqual(await page.locator('#app table thead th').allTextContents(),['Turma','Classe','Ano','Turno','Ações']);
 });
 
 test('modal de turma exige duas formas de acompanhamento',async()=>{
@@ -1733,7 +1733,7 @@ test('calendário cria eventos por Enter, edita e separa horários em aba',async
   });
   await open('calendario');
   assert.doesNotMatch(await page.locator('#app').innerText(),/Organize calendário escolar, horários e aulas programadas/);
-  assert.equal(await page.locator('.academic-tabs .diary-tab').count(),2);
+  assert.deepEqual(await page.locator('.academic-tabs .diary-tab').allTextContents(),['Calendário','Horários','Eventos','Galeria']);
   await page.locator('[data-open-calendar]').click();
   const dialog=page.locator('#calendar-dialog');
   assert.equal(await dialog.evaluate(element=>element.open),true);
@@ -1839,4 +1839,67 @@ test('planejamento usa modal, filtra por data, imprime e reutiliza por linha',as
   await page.locator('[data-delete-plan="1"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Planejamento excluído.');
   assert.ok(writes.some(item=>item.path.endsWith('/lesson-plans/1')));
+});
+
+test('anos letivos reúne vagas, matérias e educadores em abas',async()=>{
+  await open('anos');
+  assert.deepEqual(await page.locator('.module-tabs .diary-tab').allTextContents(),['Anos letivos','Vagas','Matérias','Educadores']);
+  await page.locator('.module-tabs a[href="#anos?tab=vagas"]').click();
+  await page.locator('#app h1').filter({hasText:'Vagas'}).waitFor();
+  assert.deepEqual(await page.locator('#app table thead th').allTextContents(),['Turma','Classe','Ano','Turno','Capacidade','Ocupação','Disponíveis','Ações']);
+  await page.locator('.module-tabs a[href="#anos?tab=materias"]').click();
+  await page.locator('#app h1').filter({hasText:'Matérias'}).waitFor();
+  assert.equal(await page.locator('#subject-filter').count(),1);
+  await page.locator('.module-tabs a[href="#anos?tab=educadores"]').click();
+  await page.locator('#app h1').filter({hasText:'Educadores'}).waitFor();
+  assert.equal(await page.locator('#app table thead th').filter({hasText:'Educador'}).count(),1);
+});
+
+test('planejamento reúne revisão, diário e resultados em abas',async()=>{
+  await page.route('**/api/v1/units/1/lesson-plans/queue',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:91,title:'Plano A',teacherName:'Ana',className:'Grupo A',level:'LESSON',scheduledOn:'2026-03-01',status:'ENVIADO',currentVersion:1},
+    {id:92,title:'Plano B',teacherName:'Bruno',className:'Grupo A',level:'WEEKLY',scheduledOn:'2026-03-02',status:'EM_ANALISE',currentVersion:2}
+  ])}));
+  await open('aulas');
+  assert.deepEqual(await page.locator('.module-tabs .diary-tab').allTextContents(),['Planejamento de aulas','Revisão pedagógica','Diário de classe','Resultados']);
+  await page.locator('.module-tabs a[href="#aulas?tab=revisao"]').click();
+  await page.locator('#app h1').filter({hasText:'Revisão pedagógica'}).waitFor();
+  assert.doesNotMatch(await page.locator('#app').innerText(),/Fila de planejamentos/);
+  assert.equal(await page.locator('#lesson-plan-date-filter [name="date"]').isVisible(),true);
+  assert.equal(await page.locator('#app table tbody tr').count(),2);
+  await page.locator('#lesson-plan-date-filter [name="date"]').fill('2026-03-02');
+  await page.waitForFunction(()=>document.querySelectorAll('#app table tbody tr').length===1);
+  assert.match(await page.locator('#app table tbody').innerText(),/Plano B/);
+  const reviewActions=await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
+  assert.deepEqual(reviewActions,['Lançar planejamento de aula','Imprimir revisão pedagógica']);
+  await page.locator('[data-open-lesson-plan]').click();
+  assert.equal(await page.locator('#lesson-plan-dialog').evaluate(element=>element.open),true);
+  await page.locator('[data-close-lesson-plan]').click();
+  await page.locator('.module-tabs').getByRole('link',{name:'Diário de classe'}).click();
+  await page.locator('#app h1').filter({hasText:'Diário de classe'}).waitFor();
+  assert.equal(await page.locator('.diary-tabs:not(.module-tabs)').count(),1);
+  await page.locator('.module-tabs').getByRole('link',{name:'Resultados'}).click();
+  await page.locator('#app h1').filter({hasText:'Resultados'}).waitFor();
+  assert.equal(await page.locator('#results-filter').count(),1);
+});
+
+test('calendário reúne eventos e galeria em abas e usa o título curto',async()=>{
+  await open('calendario');
+  assert.match((await page.locator('#app h1').innerText()).trim(),/^Calendário$/);
+  assert.deepEqual(await page.locator('.module-tabs .diary-tab').allTextContents(),['Calendário','Horários','Eventos','Galeria']);
+  await page.locator('.module-tabs a[href="#calendario?tab=events"]').click();
+  await page.locator('#app h1').filter({hasText:'Eventos'}).waitFor();
+  assert.equal(await page.locator('#event-form').count(),1);
+  await page.locator('.module-tabs a[href="#calendario?tab=gallery"]').click();
+  await page.locator('#app h1').filter({hasText:'Galeria'}).waitFor();
+  assert.equal(await page.locator('#gallery-form').count(),1);
+});
+
+test('sidebar mantém apenas os módulos que ainda têm página própria',async()=>{
+  await open('inicio');
+  const nav=await page.locator('#main-nav').innerText();
+  for(const label of ['Matérias e educadores','Revisão pedagógica','Eventos','Galeria','Diário de classe','Resultados'])assert.doesNotMatch(nav,new RegExp(label));
+  assert.match(nav,/Turmas/);
+  assert.match(nav,/Calendário/);
+  assert.match(nav,/Planejamento de aulas/);
 });
