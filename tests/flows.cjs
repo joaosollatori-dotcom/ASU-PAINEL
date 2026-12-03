@@ -832,6 +832,14 @@ test('planejamento de aulas exige a classe quando a turma tem variações',async
   assert.equal(await page.locator('#lesson-plan-form [name="objective"]').evaluate(element=>element.required),true);
   assert.equal(await page.locator('#lesson-plan-form [name="referenceStart"]').evaluate(element=>element.required),false);
   assert.equal(await page.locator('#lesson-plan-form [name="referenceEnd"]').evaluate(element=>element.required),false);
+  assert.match(await section.innerText(),/Classe \*/);
+  const labels=await page.locator('#lesson-plan-form label').allTextContents();
+  assert.ok(labels.some(text=>text.trim().startsWith('Título do planejamento *')),'título marcado como obrigatório');
+  assert.ok(labels.some(text=>text.trim().startsWith('Objetivo da aula *')),'objetivo marcado como obrigatório');
+  assert.ok(labels.some(text=>text.trim().startsWith('Turma *')),'turma marcada como obrigatória');
+  assert.ok(labels.some(text=>/Início da referência/.test(text)&&/opcional/.test(text)),'referência opcional');
+  assert.ok(!labels.some(text=>/Título do planejamento/.test(text)&&/opcional/.test(text)),'título não pode ser opcional');
+  assert.ok(!labels.some(text=>/Data da aula/.test(text)&&/opcional/.test(text)),'data da aula não pode ser opcional');
 });
 
 test('planejamento de aulas anexa arquivos e lista os existentes',async()=>{

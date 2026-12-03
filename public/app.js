@@ -2500,6 +2500,7 @@ function enhanceClassPickers(root = document, { refresh = false } = {}) {
       const showSection = items.length > 1;
       sectionLabel.hidden = !showSection;
       sectionSelect.required = showSection;
+      if (sectionLabel.firstChild) sectionLabel.firstChild.textContent = showSection ? "Classe *" : "Classe";
       wrapper.classList.toggle("has-section", showSection);
       if (!items.length) { sectionSelect.innerHTML = ""; sync("", notify); return; }
       if (!showSection) { sectionSelect.innerHTML = ""; sync(items[0].id, notify); return; }
