@@ -309,7 +309,8 @@ export async function get(db: Database, unit: number, id: number): Promise<Lesso
 
 async function createImpl(db: Database, unit: number, input: LessonPlanInput): Promise<LessonPlan> {
   await requireUnit(db, unit);
-  const level = normalizeLevel(input.level) ?? 'LESSON';
+  const level = normalizeLevel(input.level);
+  if (!level) throw new BusinessError('Selecione o nível do planejamento.');
   const section = await validate(db, unit, level, input);
   const title = clean(input.title) || 'Planejamento sem título';
   const id = await scalar<number>(db, sql`
@@ -370,11 +371,34 @@ async function removeImpl(db: Database, unit: number, id: number): Promise<void>
   if (changed == null) throw new NotFoundError('Planejamento não encontrado nesta unidade.');
 }
 
+const REQUIRED_TEXTS: Array<[string, (input: LessonPlanInput) => string]> = [
+  ['o objetivo', (input) => clean(input.objective)],
+  ['as habilidades BNCC', (input) => normalizeSkills(input.bnccSkills).join(', ')],
+  ['a metodologia', (input) => clean(input.methodology)],
+  ['as atividades', (input) => clean(input.activities)],
+  ['a pergunta provocadora', (input) => clean(input.provocation)],
+  ['as referências e materiais', (input) => clean(input.referencesText)],
+  ['a acolhida', (input) => clean(input.warmup)],
+  ['a criação', (input) => clean(input.creation)],
+  ['o compartilhamento', (input) => clean(input.sharing)],
+  ['os recursos', (input) => clean(input.resources)],
+  ['a avaliação', (input) => clean(input.evaluation)],
+  ['as observações', (input) => clean(input.notes)],
+];
+
 async function validate(db: Database, unit: number, level: LessonLevel, input: LessonPlanInput): Promise<string> {
   const start = parseDate(input.referenceStart);
   const end = parseDate(input.referenceEnd);
-  if (!start || !end) throw new BusinessError('Informe as datas de referência (início e fim).');
-  if (start > end) throw new BusinessError('O fim da referência deve ser posterior ao início.');
+  if (start && end && start > end) throw new BusinessError('O fim da referência deve ser posterior ao início.');
+  if (!clean(input.title)) throw new BusinessError('Informe o título do planejamento.');
+  if (input.classId == null) throw new BusinessError('Selecione a turma.');
+  if (input.subjectId == null) throw new BusinessError('Selecione a matéria.');
+  if (input.teacherId == null) throw new BusinessError('Selecione o educador.');
+  if (input.periodId == null) throw new BusinessError('Selecione o período.');
+  if (!parseDate(input.scheduledOn)) throw new BusinessError('Informe a data da aula.');
+  for (const [label, read] of REQUIRED_TEXTS) {
+    if (!read(input)) throw new BusinessError(`Informe ${label}.`);
+  }
   let section = '';
   if (input.classId != null) {
     const found = await row<Record<string, unknown>>(db, sql`

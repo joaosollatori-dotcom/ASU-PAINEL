@@ -826,13 +826,19 @@ test('planejamento de aulas exige a classe quando a turma tem variações',async
   assert.equal(await selects.nth(1).evaluate(element=>element.required),true);
   await selects.nth(1).selectOption('21');
   assert.equal(await selects.nth(2).inputValue(),'21');
-  assert.equal(await page.locator('#lesson-plan-form [name="referenceStart"]').evaluate(element=>element.required),true);
-  assert.equal(await page.locator('#lesson-plan-form [name="referenceEnd"]').evaluate(element=>element.required),true);
-  assert.equal(await page.locator('#lesson-plan-form [name="title"]').evaluate(element=>element.required),false);
+  assert.equal(await page.locator('#lesson-plan-form [name="title"]').evaluate(element=>element.required),true);
+  assert.equal(await page.locator('#lesson-plan-form [name="level"]').evaluate(element=>element.required),true);
+  assert.equal(await page.locator('#lesson-plan-form [name="scheduledOn"]').evaluate(element=>element.required),true);
+  assert.equal(await page.locator('#lesson-plan-form [name="objective"]').evaluate(element=>element.required),true);
+  assert.equal(await page.locator('#lesson-plan-form [name="referenceStart"]').evaluate(element=>element.required),false);
+  assert.equal(await page.locator('#lesson-plan-form [name="referenceEnd"]').evaluate(element=>element.required),false);
 });
 
 test('planejamento de aulas anexa arquivos e lista os existentes',async()=>{
-  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',section:'A',subjectId:null,subjectName:'',teacherId:null,teacherName:'',title:'Plano com anexo',scheduledOn:'2026-03-01',referenceStart:'2026-03-01',referenceEnd:'2026-03-31',startsOn:'2026-03-01',endsOn:'2026-03-31',status:'RASCUNHO',objective:'',provocation:'',referencesText:'',warmup:'',creation:'',sharing:'',resources:'',evaluation:'',notes:'',createdAt:'2026-03-01T10:00:00Z'};
+  await page.route('**/api/v1/units/1/academic/periods',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:60,unit:1,year:10,name:'1º Bimestre',kind:'BIMESTRE',startsOn:'2026-02-01',endsOn:'2026-04-30'}
+  ])}));
+  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',section:'A',subjectId:50,subjectName:'Matemática',teacherId:1,teacherName:'Educador',level:'LESSON',periodId:60,periodName:'1º Bimestre',title:'Plano com anexo',scheduledOn:'2026-03-01',referenceStart:'2026-03-01',referenceEnd:'2026-03-31',startsOn:'2026-03-01',endsOn:'2026-03-31',status:'RASCUNHO',objective:'Objetivo',provocation:'Provocação',referencesText:'Referências',warmup:'Acolhida',creation:'Criação',sharing:'Compartilhamento',resources:'Recursos',methodology:'Metodologia',activities:'Atividades',evaluation:'Avaliação',notes:'Observações',bnccSkills:['EF05MA03'],createdAt:'2026-03-01T10:00:00Z'};
   await page.route(/\/api\/v1\/units\/1\/lesson-plans(?:\/.*)?$/,route=>{
     const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method();
     const reply=value=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});
