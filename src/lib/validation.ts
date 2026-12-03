@@ -232,7 +232,7 @@ export const lessonPlanInputSchema = z.object({
   classId: optionalInt,
   subjectId: optionalInt,
   teacherId: optionalInt,
-  title: z.string().min(1, 'Informe o título do planejamento.'),
+  title: optionalText,
   scheduledOn: optionalDate,
   status: optionalText,
   level: optionalText,

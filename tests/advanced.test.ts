@@ -176,6 +176,8 @@ test('planejamento multinível, versões e fluxo de aprovação', async () => {
     subjectId: subjectA,
     teacherId: teacher,
     scheduledOn: '2026-03-02',
+    referenceStart: '2026-03-02',
+    referenceEnd: '2026-03-06',
     bnccSkills: ['EF05MA03'],
     methodology: 'Resolução de problemas',
     activities: 'Jogo de frações',
@@ -198,6 +200,8 @@ test('planejamento multinível, versões e fluxo de aprovação', async () => {
     subjectId: subjectA,
     teacherId: teacher,
     scheduledOn: '2026-03-02',
+    referenceStart: '2026-03-02',
+    referenceEnd: '2026-03-06',
     bnccSkills: ['EF05MA03', 'EF05MA04'],
     objective: 'Comparar frações.',
   });
@@ -232,6 +236,8 @@ test('diário realizado: registro, atividades e ocorrências', async () => {
     subjectId: subjectA,
     teacherId: teacher,
     scheduledOn: '2026-03-09',
+    referenceStart: '2026-03-09',
+    referenceEnd: '2026-03-09',
   });
   const record = await createRecord(db, unitA, {
     planId: plan.id,

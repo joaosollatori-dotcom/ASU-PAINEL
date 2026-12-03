@@ -291,7 +291,7 @@ test('eventos, galeria e planejamento', async () => {
   assert.equal(gallery.hasFile, true);
   assert.equal((await listGallery(db, 1, event.id)).length, 1);
   const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
-  const plan = await createLessonPlan(db, 1, { classId: schoolClass.id, title: 'Plano', status: 'RASCUNHO' });
+  const plan = await createLessonPlan(db, 1, { classId: schoolClass.id, title: 'Plano', referenceStart: '2031-06-01', referenceEnd: '2031-06-30' });
   assert.equal(plan.title, 'Plano');
   const attachment = await addAttachment(db, 1, plan.id, new File([new Uint8Array([1, 2, 3])], 'plano.pdf', { type: 'application/pdf' }));
   assert.equal(attachment.fileName, 'plano.pdf');
@@ -461,23 +461,43 @@ test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
   const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
   assert.equal(rls.rows[0].relrowsecurity, false);
   const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
-  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'lesson-plans-legacy-20261203', 'pedagogical-20261203']);
+  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'pedagogical-20261203']);
 });
 
-test('planejamento preenche as colunas legadas school_class, period_type, starts_on e ends_on', async () => {
+test('planejamento preenche as colunas legadas e aceita campos opcionais', async () => {
   await pglite.exec(`ALTER TABLE asu.lesson_plans ALTER COLUMN school_class DROP DEFAULT;
     ALTER TABLE asu.lesson_plans ALTER COLUMN period_type DROP DEFAULT;
     ALTER TABLE asu.lesson_plans ALTER COLUMN starts_on DROP DEFAULT;
     ALTER TABLE asu.lesson_plans ALTER COLUMN ends_on DROP DEFAULT;`);
   const plan = await createLessonPlan(db, 1, {
-    title: 'Plano legado',
     level: 'ANNUAL',
     referenceStart: '2026-03-02',
     referenceEnd: '2026-04-30',
     bnccSkills: [],
   });
-  assert.equal(plan.schoolClass, 0);
+  assert.equal(plan.title, 'Planejamento sem título');
+  assert.equal(plan.schoolClass, null);
   assert.equal(plan.periodType, 'ANNUAL');
   assert.equal(plan.startsOn, '2026-03-02');
   assert.equal(plan.endsOn, '2026-04-30');
+  assert.equal(plan.section, '');
+  await assert.rejects(() => createLessonPlan(db, 1, { title: 'Sem datas' }), /datas de referência/);
+});
+
+test('planejamento deriva a classe da turma e exige classe quando há variações', async () => {
+  const year = await createYear(db, 1, { name: '2035', periods: 4, minGrade: 6, minAttendance: 75 });
+  await createClass(db, 1, { year: year.id, name: 'Rubi', variations: ['A', 'B'], shift: 'Tarde', capacity: 20 });
+  const sections = (await classes(db, 1)).filter((item) => item.groupName === 'Rubi' && item.year === year.id);
+  assert.equal(sections.length, 2);
+  const plan = await createLessonPlan(db, 1, { classId: sections[1].id, referenceStart: '2035-03-01', referenceEnd: '2035-03-31' });
+  assert.equal(plan.section, sections[1].section);
+  assert.equal(plan.schoolClass, sections[1].id);
+  const legacy = await pglite.query(`INSERT INTO asu.classes(unit, year, name, group_name, section, course, stage, grade, shift, capacity, evaluation_mode)
+    VALUES (1, ${year.id}, 'Jade', 'Jade', '', '', '', '', 'Tarde', 20, 'Não definido') RETURNING id`);
+  await pglite.query(`INSERT INTO asu.classes(unit, year, name, group_name, section, course, stage, grade, shift, capacity, evaluation_mode)
+    VALUES (1, ${year.id}, 'Jade A', 'Jade', 'A', '', '', '', 'Tarde', 20, 'Não definido')`);
+  await assert.rejects(
+    () => createLessonPlan(db, 1, { classId: Number(legacy.rows[0].id), referenceStart: '2035-03-01', referenceEnd: '2035-03-31' }),
+    /Selecione a classe/,
+  );
 });

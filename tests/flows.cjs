@@ -810,8 +810,29 @@ test('seleção de turma Esmeralda revela o campo classe A ou B',async()=>{
   assert.equal(await selects.nth(2).inputValue(),'21');
 });
 
+test('planejamento de aulas exige a classe quando a turma tem variações',async()=>{
+  await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:20,unit:1,year:10,yearName:'2026',name:'Esmeralda A',groupName:'Esmeralda',section:'A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9},
+    {id:21,unit:1,year:10,yearName:'2026',name:'Esmeralda B',groupName:'Esmeralda',section:'B',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:0,available:10}
+  ])}));
+  await open('aulas');
+  const picker=page.locator('#lesson-plan-form .class-picker');
+  await picker.waitFor();
+  const selects=picker.locator('select');
+  const section=picker.locator('.class-picker-section');
+  assert.equal(await section.isVisible(),false);
+  await selects.nth(0).selectOption({label:'Esmeralda'});
+  assert.equal(await section.isVisible(),true);
+  assert.equal(await selects.nth(1).evaluate(element=>element.required),true);
+  await selects.nth(1).selectOption('21');
+  assert.equal(await selects.nth(2).inputValue(),'21');
+  assert.equal(await page.locator('#lesson-plan-form [name="referenceStart"]').evaluate(element=>element.required),true);
+  assert.equal(await page.locator('#lesson-plan-form [name="referenceEnd"]').evaluate(element=>element.required),true);
+  assert.equal(await page.locator('#lesson-plan-form [name="title"]').evaluate(element=>element.required),false);
+});
+
 test('planejamento de aulas anexa arquivos e lista os existentes',async()=>{
-  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',subjectId:null,subjectName:'',teacherId:null,teacherName:'',title:'Plano com anexo',scheduledOn:'2026-03-01',status:'RASCUNHO',objective:'',provocation:'',referencesText:'',warmup:'',creation:'',sharing:'',resources:'',evaluation:'',notes:'',createdAt:'2026-03-01T10:00:00Z'};
+  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',section:'A',subjectId:null,subjectName:'',teacherId:null,teacherName:'',title:'Plano com anexo',scheduledOn:'2026-03-01',referenceStart:'2026-03-01',referenceEnd:'2026-03-31',startsOn:'2026-03-01',endsOn:'2026-03-31',status:'RASCUNHO',objective:'',provocation:'',referencesText:'',warmup:'',creation:'',sharing:'',resources:'',evaluation:'',notes:'',createdAt:'2026-03-01T10:00:00Z'};
   await page.route(/\/api\/v1\/units\/1\/lesson-plans(?:\/.*)?$/,route=>{
     const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method();
     const reply=value=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});
