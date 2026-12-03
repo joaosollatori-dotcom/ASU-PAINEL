@@ -39,7 +39,6 @@ export interface LessonRecord {
   homeworkText: string;
   occurrencesText: string;
   notes: string;
-  meeting: number | null;
   createdAt: string | null;
   homework: Homework[];
   occurrences: Occurrence[];
@@ -56,7 +55,6 @@ export interface LessonRecordInput {
   homework?: string;
   occurrences?: string;
   notes?: string;
-  meeting?: number | null;
 }
 
 export async function create(db: Database, unit: number, input: LessonRecordInput): Promise<LessonRecord> {
@@ -64,10 +62,10 @@ export async function create(db: Database, unit: number, input: LessonRecordInpu
   await validate(db, unit, input);
   const id = await scalar<number>(db, sql`
     INSERT INTO lesson_records(unit, plan, class, subject, teacher, lesson_date, content, activities, homework,
-      occurrences, notes, meeting)
+      occurrences, notes)
     VALUES (${unit}, ${input.planId ?? null}, ${input.classId}, ${input.subjectId ?? null}, ${input.teacherId ?? null},
       ${input.date}, ${clean(input.content)}, ${clean(input.activities)}, ${clean(input.homework)},
-      ${clean(input.occurrences)}, ${clean(input.notes)}, ${input.meeting ?? null}) RETURNING id
+      ${clean(input.occurrences)}, ${clean(input.notes)}) RETURNING id
   `);
   return get(db, unit, Number(id));
 }
@@ -79,7 +77,7 @@ export async function update(db: Database, unit: number, id: number, input: Less
     UPDATE lesson_records SET plan = ${input.planId ?? null}, class = ${input.classId}, subject = ${input.subjectId ?? null},
       teacher = ${input.teacherId ?? null}, lesson_date = ${input.date}, content = ${clean(input.content)},
       activities = ${clean(input.activities)}, homework = ${clean(input.homework)}, occurrences = ${clean(input.occurrences)},
-      notes = ${clean(input.notes)}, meeting = ${input.meeting ?? null}, updated_at = now()
+      notes = ${clean(input.notes)}, updated_at = now()
     WHERE unit = ${unit} AND id = ${id}
   `);
   return get(db, unit, id);
@@ -94,7 +92,7 @@ export async function get(db: Database, unit: number, id: number): Promise<Lesso
   const found = await row<Record<string, unknown>>(db, sql`
     SELECT r.id, r.unit, r.plan "planId", coalesce(lp.title, '') "planTitle", r.class "classId", c.name "className",
            r.subject "subjectId", coalesce(s.name, '') "subjectName", r.teacher "teacherId", coalesce(p.name, '') "teacherName",
-           r.lesson_date "date", r.content, r.activities, r.homework, r.occurrences, r.notes, r.meeting, r.created_at "createdAt"
+           r.lesson_date "date", r.content, r.activities, r.homework, r.occurrences, r.notes, r.created_at "createdAt"
     FROM lesson_records r
     JOIN classes c ON c.id = r.class AND c.unit = r.unit
     LEFT JOIN subjects s ON s.id = r.subject AND s.unit = r.unit
@@ -121,7 +119,7 @@ export async function list(
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT r.id, r.unit, r.plan "planId", coalesce(lp.title, '') "planTitle", r.class "classId", c.name "className",
            r.subject "subjectId", coalesce(s.name, '') "subjectName", r.teacher "teacherId", coalesce(p.name, '') "teacherName",
-           r.lesson_date "date", r.content, r.activities, r.homework, r.occurrences, r.notes, r.meeting, r.created_at "createdAt"
+           r.lesson_date "date", r.content, r.activities, r.homework, r.occurrences, r.notes, r.created_at "createdAt"
     FROM lesson_records r
     JOIN classes c ON c.id = r.class AND c.unit = r.unit
     LEFT JOIN subjects s ON s.id = r.subject AND s.unit = r.unit
@@ -317,7 +315,6 @@ async function enrich(db: Database, unit: number, entry: Record<string, unknown>
     homeworkText: String(entry.homework ?? ''),
     occurrencesText: String(entry.occurrences ?? ''),
     notes: String(entry.notes ?? ''),
-    meeting: entry.meeting == null ? null : Number(entry.meeting),
     createdAt: entry.createdAt == null ? null : String(entry.createdAt),
     homework: await homework(db, unit, recordId),
     occurrences: await occurrences(db, unit, recordId),

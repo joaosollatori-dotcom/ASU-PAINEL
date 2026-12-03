@@ -312,7 +312,6 @@ export const lessonRecordInputSchema = z.object({
   homework: optionalText,
   occurrences: optionalText,
   notes: optionalText,
-  meeting: optionalInt,
 });
 
 export const homeworkInputSchema = z.object({
@@ -375,22 +374,6 @@ export const invitationInputSchema = z.object({
   channel: z.string().min(1, 'Informe o canal.'),
   destinationClass: optionalInt,
   validDays: optionalInt,
-});
-
-export const meetingInputSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Informe uma data válida no formato AAAA-MM-DD.'),
-  topic: z.string().min(1, 'Informe o tema.'),
-  subject: optionalInt,
-});
-
-export const attendanceBatchSchema = z.object({
-  entries: z.array(
-    z.object({
-      enrollment: z.coerce.number().int(),
-      status: z.string().min(1, 'Informe a presença.'),
-      notes: z.union([z.string(), z.null()]).optional(),
-    }),
-  ),
 });
 
 export const loginInputSchema = z.object({

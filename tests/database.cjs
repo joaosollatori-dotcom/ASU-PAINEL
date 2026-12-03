@@ -50,9 +50,6 @@ test('migrações preservam registros; quantidades mantêm precisão; acessos e 
     await db.exec("UPDATE student_documents SET content=decode('040506','hex'),version=version+1");
     assert.equal((await db.query("SELECT encode(content,'hex') bytes FROM student_document_versions")).rows[0].bytes, '010203');
 
-    await db.exec("INSERT INTO meetings(id,unit,class,held_on,topic) VALUES(1,1,1,'2026-11-28','Encontro');INSERT INTO meeting_attendance(meeting,enrollment) VALUES(1,1);");
-    assert.equal((await db.query('SELECT status FROM meeting_attendance')).rows[0].status, 'Não registrada');
-
     const profiles = await db.query('SELECT code, name FROM access_profiles WHERE active ORDER BY code');
     assert.deepEqual(profiles.rows.map((row) => row.code), ['NETWORK_ADMIN', 'SECRETARY', 'STUDENT', 'TEACHER', 'UNIT_DIRECTOR']);
     assert.equal(profiles.rows.find((row) => row.code === 'NETWORK_ADMIN').name, 'Administrador do sistema');

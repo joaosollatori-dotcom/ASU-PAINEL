@@ -298,6 +298,16 @@ function starsView(stars) {
 }
 function canLeave() { return !dirtyForms.size || confirm("Há alterações não salvas. Deseja descartá-las e sair?"); }
 function saved(form) { dirtyForms.delete(form); }
+function clearFormFields(form) {
+  form.reset();
+  for (const control of form.elements) {
+    if (control instanceof HTMLSelectElement) control.selectedIndex = 0;
+    else if (control instanceof HTMLInputElement) {
+      if (control.type === 'checkbox' || control.type === 'radio') control.checked = false;
+      else if (!['file', 'submit', 'button', 'hidden'].includes(control.type)) control.value = '';
+    } else if (control instanceof HTMLTextAreaElement) control.value = '';
+  }
+}
 function normalizeLoginChallenge(value) {
   if (!value?.challengeId) return null;
   const now = Date.now();
@@ -358,7 +368,7 @@ const navGroups = {
   "Projeto": [["inicio","Visão geral"],["unidades","Unidades"]],
   "Atendimento": [["alunos","Participantes"],["pessoas","Pessoas e responsáveis"]],
   "Inscrições": [["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
-  "Atividades": [["anos","Anos letivos"],["turmas","Turmas"],["calendario","Calendário"],["aulas","Planejamento de aulas"],["encontros","Encontros e presença"],["registros","Diário realizado"]],
+  "Atividades": [["anos","Anos letivos"],["calendario","Calendário"],["aulas","Planejamento de aulas"],["registros","Diário realizado"]],
   "Biblioteca": [["acervo","Obras"],["exemplares","Exemplares"],["emprestimos","Empréstimos"]],
   "Estoque e distribuição": [["materiais","Materiais"],["almoxarifado","Movimentos e entregas"]],
   "Configuração": [["conexao","Conexão com a API"],["manutencao","Manutenção"]],
@@ -371,7 +381,7 @@ const routeTitles = {
   prematriculas:"Pré-matrículas online", matriculas:"Matrículas", "historico-unidade":"Histórico",
   "documentos-aluno":"Documentos", uniformes:"Uniformes", "config-matriculas":"Configuração de matrículas", rematricula:"Rematrícula online",
   anos:"Anos letivos", turmas:"Turmas", disciplinas:"Matérias", calendario:"Calendário", aulas:"Planejamento de aulas", revisao:"Revisão pedagógica", registros:"Diário realizado",
-  eventos:"Eventos", galeria:"Galeria", encontros:"Encontros e presença", diario:"Diário de classe", resultados:"Resultados",
+  eventos:"Eventos", galeria:"Galeria", diario:"Diário de classe", resultados:"Resultados",
   acervo:"Obras", exemplares:"Exemplares", emprestimos:"Empréstimos",
   materiais:"Materiais", almoxarifado:"Estoque e entregas",
   conexao:"Conexão com a API", manutencao:"Manutenção", perfil:"Meu perfil",
@@ -388,7 +398,7 @@ const routePermission = {
   "documentos-aluno":"documents.read", uniformes:"stock.read", "config-matriculas":"enrollment.read",
   anos:"academic.read", turmas:"academic.read", disciplinas:"academic.read",
   calendario:"calendar.read", aulas:"lessons.read", revisao:"lessons.review", registros:"records.read", eventos:"events.read", galeria:"gallery.read",
-  encontros:"grades.read", diario:"grades.read", resultados:"grades.read",
+  diario:"grades.read", resultados:"grades.read",
   acervo:"library.read", exemplares:"library.read", emprestimos:"library.read",
   materiais:"stock.read", almoxarifado:"stock.read",
   usuarios:"users.read", convites:"users.read", solicitacoes:"users.read", perfis:"users.read", auditoria:"audit.read",
@@ -967,16 +977,17 @@ function setupAdvancedSearch(route) {
   const active=Boolean(auth)&&!["rematricula","verificar","solicitar-acesso"].includes(route);
   title.hidden=active;
   widget.hidden=!active;
-  const specificSelector=route==="matriculas"?"#enrollment-history-filter":route==="prematriculas"?"#application-filter":route==="disciplinas"?"#subject-filter":route==="alunos"?"#student-filter":route==="pessoas"?"#people-filter":route==="historico-unidade"?"#history-filter":null;
+  const galleryView=route==="galeria"||(route==="calendario"&&params().get("tab")==="gallery");
+  const specificSelector=route==="matriculas"?"#enrollment-history-filter":route==="prematriculas"?"#application-filter":route==="disciplinas"?"#subject-filter":route==="alunos"?"#student-filter":route==="pessoas"?"#people-filter":route==="historico-unidade"?"#history-filter":galleryView?"#gallery-event-filter-form":null;
   const specificForm=specificSelector?($("#app "+specificSelector)||$(specificSelector)):null;
   const previousSubmits=[...(actions?.querySelectorAll("[data-filter-submit]")||[])];
   previousSubmits.forEach(button=>button.remove());
   slot.replaceChildren();
   if(!active)return;
   const panelTitle=panel.querySelector(".advanced-search-head strong");
-  if(panelTitle)panelTitle.textContent=route==="disciplinas"?"Filtros de matérias":route==="matriculas"?"Filtros de matrículas":route==="prematriculas"?"Filtros de pré-matrículas":route==="alunos"?"Filtros de participantes":route==="pessoas"?"Filtros de pessoas e responsáveis":route==="historico-unidade"?"Filtros de histórico":"Filtros avançados";
+  if(panelTitle)panelTitle.textContent=route==="disciplinas"?"Filtros de matérias":route==="matriculas"?"Filtros de matrículas":route==="prematriculas"?"Filtros de pré-matrículas":route==="alunos"?"Filtros de participantes":route==="pessoas"?"Filtros de pessoas e responsáveis":route==="historico-unidade"?"Filtros de histórico":galleryView?"Filtros da galeria":"Filtros avançados";
   const routeLabel=routeTitles[route]||"nesta página";
-  input.placeholder=route==="matriculas"?"Buscar aluno, turma ou origem...":route==="prematriculas"?"Buscar aluno, responsável, origem ou situação...":route==="disciplinas"?"Buscar matéria, turma ou educador...":route==="alunos"?"Buscar participante, responsável ou contato...":route==="pessoas"?"Buscar pessoa, e-mail, contato ou categoria...":`Buscar em ${routeLabel}...`;
+  input.placeholder=route==="matriculas"?"Buscar aluno, turma ou origem...":route==="prematriculas"?"Buscar aluno, responsável, origem ou situação...":route==="disciplinas"?"Buscar matéria, turma ou educador...":route==="alunos"?"Buscar participante, responsável ou contato...":route==="pessoas"?"Buscar pessoa, e-mail, contato ou categoria...":galleryView?"Buscar título, descrição ou evento...":`Buscar em ${routeLabel}...`;
   input.setAttribute("aria-label",`Buscar em ${routeLabel}`);
   const setPanel=open=>{panel.hidden=!open;toggle.setAttribute("aria-expanded",String(open));if(open)panel.querySelector("select,input")?.focus({preventScroll:true});};
   setPanel(false);
@@ -1770,7 +1781,7 @@ async function yearsPage() {
 }
 
 
-async function classesPage() {
+async function classesPanel() {
   const [classes,years]=await Promise.all([request(`/api/v1/units/${currentUnit}/academic/classes`),request(`/api/v1/units/${currentUnit}/academic/years`)]);
   const canManage=hasPermission("academic.manage");
   window.academicRows=classes;
@@ -1782,12 +1793,16 @@ async function classesPage() {
     const subjectRows=subjects.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Não definido")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${selected.id}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#resultados?class=${selected.id}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-subject="${item.id}" data-name="${esc(item.name)}" aria-label="Excluir ${esc(item.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
     const subjectForm=canManage?`<form class="panel" id="class-subject-form" data-class="${selected.id}"><label>Matéria / aula *<input name="name" required placeholder="Ex.: Matemática"></label><label>Educador<select name="teacher">${options(teachers)}</select></label>${evaluationModeField(selected.evaluationModes||selected.evaluationMode,"Formato de acompanhamento",true)}<button>Adicionar matéria</button></form>`:"";
     const deleteAction=canManage?`<button type="button" class="icon-action danger" data-delete-class="${selected.id}" data-name="${esc(selected.name)}" aria-label="Excluir turma ${esc(selected.name)}" title="Excluir turma">${icons.trash}</button>`:"";
-    const headingActions=`<div class="actions page-heading-actions" data-heading-actions><a class="icon-action" href="#matriculas?class=${selected.id}&new=1" aria-label="Novo participante" title="Novo participante">${icons.plus}</a><a class="icon-action" href="#encontros?class=${selected.id}" aria-label="Encontros e presença" title="Encontros e presença">${icons.attendance}</a>${deleteAction}</div>`;
-    return pageTitle(selected.name, headingActions)+`<p>${esc(selected.yearName)} · ${selected.occupied}/${selected.capacity} inscritos · ${selected.available} vagas</p><h2>Matérias e educadores</h2>${subjectRows?table(["Matéria","Educador","Formato","Ações"],subjectRows):'<p class="notice">Esta turma ainda não tem matérias. Adicione a primeira abaixo.</p>'}${subjectForm}<h2>Participantes</h2>${table(["Pessoa","Situação"],enrollments.filter(item=>item.schoolClass===selected.id).map(item=>`<tr><td><a href="#alunos?student=${item.student}">${esc(item.studentName)}</a></td><td>${esc(item.status)}</td></tr>`).join(""))}<a href="#turmas">Voltar às turmas</a>`;
+    const headingActions=`<div class="actions page-heading-actions" data-heading-actions><a class="icon-action" href="#matriculas?class=${selected.id}&new=1" aria-label="Novo participante" title="Novo participante">${icons.plus}</a>${deleteAction}</div>`;
+    return {content:`<p>${esc(selected.yearName)} · ${selected.occupied}/${selected.capacity} inscritos · ${selected.available} vagas</p><h2>Matérias e educadores</h2>${subjectRows?table(["Matéria","Educador","Formato","Ações"],subjectRows):'<p class="notice">Esta turma ainda não tem matérias. Adicione a primeira abaixo.</p>'}${subjectForm}<h2>Participantes</h2>${table(["Pessoa","Situação"],enrollments.filter(item=>item.schoolClass===selected.id).map(item=>`<tr><td><a href="#alunos?student=${item.student}">${esc(item.studentName)}</a></td><td>${esc(item.status)}</td></tr>`).join(""))}<a href="#anos?tab=turmas">Voltar às turmas</a>`,actions:headingActions,dialog:""};
   }
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-class aria-label="Cadastrar turma" title="Cadastrar turma">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir turmas" title="Imprimir turmas">${icons.print}</button></div>`;
   const dialog=`<dialog id="class-dialog" class="settings-dialog" aria-labelledby="class-dialog-title"><div class="enrollment-action-head"><div><strong id="class-dialog-title">Cadastrar turma</strong></div><button type="button" class="icon-action" data-close-class-dialog aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="stacked-form application-quick-form" id="class-form"><div class="form-grid"><label>Ano letivo *<select name="year" required>${options(years)}</select></label>${input("name","Turma","text",true)}${input("shift","Turno")}${input("capacity","Vagas","number",true,'min="1"')}${evaluationModeField("","Acompanhamento padrão",true)}</div><label>Classes / variações<input name="variations" placeholder="A, B" autocomplete="off"><small>Separe por vírgula. Ex.: A, B cria Esmeralda A e Esmeralda B. Deixe vazio para uma turma sem classe.</small></label><div class="actions"><button type="submit">Cadastrar turma</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`;
-  return pageTitle("Turmas", headingActions)+`${table(["Turma","Classe","Ano","Turno","Ações"],rows)}${dialog}`;
+  return {content:table(["Turma","Classe","Ano","Turno","Ações"],rows),actions:headingActions,dialog};
+}
+
+async function classesPage() {
+  return academicYearsPage("turmas");
 }
 
 async function subjectsPage() {
@@ -1800,7 +1815,7 @@ function yearsPanel(years) {
   const rows=years.map(year=>`<tr><td>${esc(year.name)}</td><td>${year.minGrade.toFixed(1)}</td><td>${year.minAttendance.toFixed(1)}%</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-academic="${year.id}" data-resource="years" aria-label="Editar período ${esc(year.name)}" title="Editar período">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-year="${year.id}" data-name="${esc(year.name)}" aria-label="Excluir ano letivo ${esc(year.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   const actions=`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-year aria-label="Cadastrar ano letivo" title="Cadastrar ano letivo">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir anos letivos" title="Imprimir anos letivos">${icons.print}</button></div>`;
   const dialog=canManage?`<dialog id="year-dialog" class="settings-dialog" aria-labelledby="year-dialog-title"><div class="enrollment-action-head"><div><strong id="year-dialog-title">Cadastrar ano letivo</strong></div><button type="button" class="icon-action" data-close-year-dialog aria-label="Fechar" title="Fechar">${icons.close}</button></div><form class="stacked-form application-quick-form" id="year-form"><div class="form-grid">${input("name","Ano letivo","text",true)}${input("minGrade","Média mínima","number",true,'min="0" max="10" step="0.1"')}${input("minAttendance","Frequência mínima (%)","number",true,'min="0" max="100" step="0.1"')}</div><div class="actions"><button type="submit">Cadastrar ano letivo</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`:"";
-  return {content:`<p>O ano letivo define as médias de referência. Só é possível excluir um ano sem turmas, matrículas ou inscrições.</p>${table(["Ano","Média mínima","Frequência mínima","Ações"],rows)}`,actions,dialog};
+  return {content:table(["Ano","Média mínima","Frequência mínima","Ações"],rows),actions,dialog};
 }
 
 function subjectsPanel(subjects,classes,teachers) {
@@ -1825,9 +1840,13 @@ function vacanciesPanel(classes) {
 }
 
 function educatorsPanel(people) {
+  const canManage=hasPermission("people.update");
   const educators=people.filter(item=>["Professor","Voluntário","Outro"].includes(item.category));
+  const eligible=people.filter(item=>!["Aluno","Fornecedor"].includes(item.category)&&!educators.some(educator=>educator.id===item.id));
   const rows=educators.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.category)}</td><td>${esc(item.phone||item.email||"—")}</td><td class="row-actions"><a class="icon-action" href="#pessoas?person=${item.id}" aria-label="Abrir ficha de ${esc(item.name)}" title="Abrir ficha">${icons.open}</a></td></tr>`).join("");
-  return {content:table(["Educador","Categoria","Contato","Ações"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-print-report aria-label="Imprimir educadores" title="Imprimir educadores">${icons.print}</button></div>`,dialog:""};
+  const form=canManage?`<form class="stacked-form application-quick-form" id="educator-form"><label>Pessoa existente *<select name="person" required ${eligible.length?"":"disabled"}>${options(eligible.map(item=>({...item,name:`${item.name} — ${item.category}`})))}</select></label><small>Não é possível tornar educador alguém com papel Aluno ou Fornecedor.</small>${eligible.length?"":'<p class="notice" role="alert">Não há pessoas elegíveis. Cadastre a pessoa em Pessoas e responsáveis antes de vinculá-la como educador.</p>'}<div class="actions"><button type="submit" ${eligible.length?"":"disabled"}>Tornar educador</button><button type="button" class="button-secondary modal-cancel" data-close-educator>Cancelar</button></div></form>`:"";
+  const dialog=canManage?`<dialog id="educator-dialog" class="settings-dialog" aria-labelledby="educator-dialog-title"><div class="enrollment-action-head"><div><strong id="educator-dialog-title">Novo educador</strong><small>Selecione uma pessoa já cadastrada.</small></div><button type="button" class="icon-action" data-close-educator aria-label="Fechar" title="Fechar">${icons.close}</button></div>${form}</dialog>`:"";
+  return {content:table(["Educador","Categoria","Contato","Ações"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-educator aria-label="Cadastrar educador" title="Cadastrar educador">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir educadores" title="Imprimir educadores">${icons.print}</button></div>`,dialog};
 }
 
 async function academicYearsPage(forcedTab) {
@@ -1837,14 +1856,14 @@ async function academicYearsPage(forcedTab) {
     request(`/api/v1/units/${currentUnit}/academic/subjects`).catch(()=>[]),
     request(`/api/v1/units/${currentUnit}/people`).catch(()=>[])
   ]);
-  const allowed=["anos","vagas","materias","educadores"];
+  const allowed=["anos","turmas","vagas","materias","educadores"];
   const requested=forcedTab||params().get("tab")||"anos";
   const tab=allowed.includes(requested)?requested:"anos";
   const teachers=people.filter(item=>item.category==="Professor");
-  const panel=tab==="vagas"?vacanciesPanel(classes):tab==="materias"?subjectsPanel(subjects,classes,teachers):tab==="educadores"?educatorsPanel(people):yearsPanel(years);
-  const titles={anos:"Anos letivos",vagas:"Vagas",materias:"Matérias",educadores:"Educadores"};
+  const panel=tab==="turmas"?await classesPanel():tab==="vagas"?vacanciesPanel(classes):tab==="materias"?subjectsPanel(subjects,classes,teachers):tab==="educadores"?educatorsPanel(people):yearsPanel(years);
+  const titles={anos:"Anos letivos",turmas:"Turmas",vagas:"Vagas",materias:"Matérias",educadores:"Educadores"};
   const tabs=moduleTabs(allowed.map(key=>({key,label:titles[key],href:`#anos?tab=${key}`})),tab,"Seções de anos letivos");
-  return pageTitle(titles[tab],panel.actions,tab==="materias"?"Matérias":tab==="educadores"?"Educadores":"")+`${tabs}${panel.content}${panel.dialog}`;
+  return pageTitle(titles[tab],panel.actions,tab==="materias"?"Matérias":tab==="educadores"?"Educadores":tab==="turmas"?"Turmas":"")+`${tabs}${panel.content}${panel.dialog||""}`;
 }
 
 
@@ -1887,26 +1906,6 @@ async function enrollmentsPage() {
   return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-new-enrollment aria-label="Nova matrícula" title="Nova matrícula">${icons.plus}</button><button type="button" class="icon-action" data-secondary-action data-print-report aria-label="Imprimir relatório" title="Imprimir relatório">${icons.print}</button><a class="icon-action" data-secondary-action href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`, "Matrículas")+`<form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
 }
 
-async function meetingsPage() {
-  const classes=await request(`/api/v1/units/${currentUnit}/academic/classes`);
-  const schoolClass=Number(params().get("class")||0);
-  const subjectFilter=Number(params().get("subject")||0);
-  const meeting=Number(params().get("meeting")||0);
-  const meetings=schoolClass?await request(`/api/v1/units/${currentUnit}/classes/${schoolClass}/meetings`):[];
-  const subjects=schoolClass?await request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${schoolClass}`):[];
-  const selectedMeeting=meetings.find(item=>item.id===meeting);
-  const visibleMeetings=subjectFilter?meetings.filter(item=>Number(item.subject)===subjectFilter):meetings;
-  const entries=meeting?await request(`/api/v1/units/${currentUnit}/classes/${schoolClass}/meetings/${meeting}/attendance`):[];
-  const subjectOptions=subjects.map(item=>`<option value="${item.id}" ${Number(selectedMeeting?.subject||subjectFilter)===item.id?"selected":""}>${esc(item.name)}${item.teacherName?` — ${esc(item.teacherName)}`:""}</option>`).join("");
-  const filterSubjects=subjects.map(item=>`<option value="${item.id}" ${subjectFilter===item.id?"selected":""}>${esc(item.name)}</option>`).join("");
-  const filterForm=`<form class="panel filter-panel" id="meeting-filter"><label>Turma *<select name="class" required>${options(classes,schoolClass)}</select></label><label>Matéria<select name="subject"><option value="">Todas as matérias</option>${filterSubjects}</select></label><button>Abrir</button></form>`;
-  const meetingForm=schoolClass?`<form class="panel" id="meeting-form" data-class="${schoolClass}" data-meeting="${meeting||""}">${input("date","Data do encontro","date",true,value(selectedMeeting?.date))}${input("topic","Atividade ou tema do encontro","text",true,value(selectedMeeting?.topic))}<label>Matéria${subjects.length?" *":""}<select name="subject" ${subjects.length && !selectedMeeting?"required":""}><option value="">Geral (sem matéria)</option>${subjectOptions}</select></label><button>${meeting?"Salvar encontro":"Criar encontro"}</button>${meeting?`<a href="#encontros?class=${schoolClass}">Novo encontro</a>`:""}</form>`:"";
-  const meetingRows=visibleMeetings.map(item=>`<tr><td>${esc(formatDate(item.date))}</td><td>${esc(item.subjectName||"Geral")}</td><td>${esc(item.topic)}</td><td><a href="#encontros?class=${schoolClass}&meeting=${item.id}">Abrir chamada</a></td></tr>`).join("");
-  const attendanceRows=entries.map(item=>{const present=item.status==="Presente";const absent=item.status==="Ausente"||item.status==="Ausência justificada";return `<div class="attendance-row" data-enrollment="${item.enrollment}"><span class="attendance-name">${esc(item.studentName)}</span><label class="attendance-option"><input type="checkbox" data-attendance-p ${present?"checked":""} aria-label="Presente"><span>P</span></label><label class="attendance-option"><input type="checkbox" data-attendance-f ${absent?"checked":""} aria-label="Faltou"><span>F</span></label><input class="attendance-notes" name="notes_${item.enrollment}" value="${esc(item.notes)}" placeholder="Observações"></div>`;}).join("");
-  const attendance=meeting?`<section class="attendance-block"><h2>Chamada: ${esc(formatDate(selectedMeeting?.date))}${selectedMeeting?.subjectName?` · ${esc(selectedMeeting.subjectName)}`:""}</h2>${entries.length?`<form id="attendance-form" data-class="${schoolClass}" data-meeting="${meeting}"><div class="attendance-list"><div class="attendance-row attendance-head"><span>Participante</span><span>P</span><span>F</span><span>Observações</span></div>${attendanceRows}</div><div class="actions"><button>Salvar chamada</button></div></form>`:'<p class="notice">Este encontro foi criado sem inscrições ativas. Sua lista permanece como registrada na criação.</p>'}</section>`:"";
-  return pageTitle("Encontros e presença")+`<p>Escolha a turma e a matéria. Cada matéria mantém sua própria lista de presença; P = presente e F = faltou.</p>${filterForm}${meetingForm}${schoolClass?table(["Data","Matéria","Atividade","Ação"],meetingRows):'<p>Selecione a turma para consultar ou criar encontros.</p>'}${attendance}`;
-}
-
 async function diaryPage({embedded=false}={}) {
   const classes=await request(`/api/v1/units/${currentUnit}/academic/classes`);
   const params=new URLSearchParams(location.hash.split("?")[1]||"");
@@ -1917,7 +1916,7 @@ async function diaryPage({embedded=false}={}) {
   const selectedSubject=subjects.find(item=>item.id===subjectId);
   const evaluationMode=selectedSubject?.evaluationMode||selectedClass?.evaluationMode;
   const evaluationModeList=evaluationModeValues(selectedSubject?.evaluationModes||selectedSubject?.evaluationMode||selectedClass?.evaluationModes||selectedClass?.evaluationMode);
-  if(evaluationModeList.length && !evaluationModeList.includes("Notas")){const body=`<p>Modalidade: ${esc(evaluationMode)}. O diário com notas não se aplica a esta matéria.</p><a href="#encontros?class=${classId}${subjectId?`&subject=${subjectId}`:""}">Abrir encontros e presença</a>`;return embedded?{content:body,actions:""}:pageTitle("Acompanhamento da matéria")+body;}
+  if(evaluationModeList.length && !evaluationModeList.includes("Notas")){const body=`<p>Modalidade: ${esc(evaluationMode)}. O diário com notas não se aplica a esta matéria.</p>`;return embedded?{content:body,actions:""}:pageTitle("Acompanhamento da matéria")+body;}
   const now=new Date();
   const today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
   const date=params.get("date")||today;
@@ -1982,13 +1981,13 @@ async function resultsPanel() {
   const selectedClass=classes.find(item=>item.id===classId);
   const notesSubjects=subjects.filter(item=>evaluationModeValues(item.evaluationModes||item.evaluationMode).includes("Notas"));
   const actions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-print-report aria-label="Imprimir resultados" title="Imprimir resultados">${icons.print}</button></div>`;
-  if(!evaluationModeValues(selectedClass?.evaluationModes||selectedClass?.evaluationMode).includes("Notas") && !notesSubjects.length)return {content:`<p>Modalidade: ${esc(selectedClass?.evaluationMode||"Não definido")}. Não há resultado classificatório por notas.</p><a href="#encontros?class=${classId}">Consultar encontros e acompanhamento</a>`,actions};
+  if(!evaluationModeValues(selectedClass?.evaluationModes||selectedClass?.evaluationMode).includes("Notas") && !notesSubjects.length)return {content:`<p>Modalidade: ${esc(selectedClass?.evaluationMode||"Não definido")}. Não há resultado classificatório por notas.</p>`,actions};
   const subjectFilter=Number(params.get("subject")||0);
   const results=classId?await request(`/api/v1/units/${currentUnit}/classes/${classId}/results`):[];
   const visible=subjectFilter?results.filter(item=>Number(item.subject)===subjectFilter):results;
   const rows=visible.map(item=>`<tr><td>${esc(item.student_name)}</td><td>${esc(item.subject_name)}</td><td>${item.mean??"—"}</td><td>${item.attendance==null?"—":item.attendance+"%"}</td><td>${esc(item.status)}</td></tr>`).join("");
   const subjectOptions=subjects.map(item=>`<option value="${item.id}" ${subjectFilter===item.id?"selected":""}>${esc(item.name)}</option>`).join("");
-  return {content:`<form class="panel filter-panel" id="results-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><label>Matéria<select name="subject"><option value="">Todas as matérias</option>${subjectOptions}</select></label><button>Consultar</button></form><p>Resultados parciais não indicam aprovação. A classificação final depende dos lançamentos diários registrados.</p>${visible.length?table(["Participante","Matéria","Média","Frequência","Resultado"],rows):'<p class="notice">Não há resultados para esta seleção. Verifique se a turma possui matérias com notas e inscrições ativas; os lançamentos são feitos no diário de cada matéria.</p>'}`,actions};
+  return {content:`<form class="panel filter-panel" id="results-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><label>Matéria<select name="subject"><option value="">Todas as matérias</option>${subjectOptions}</select></label><button>Consultar</button></form>${visible.length?table(["Participante","Matéria","Média","Frequência","Resultado"],rows):'<p class="notice">Não há resultados para esta seleção. Verifique se a turma possui matérias com notas e inscrições ativas; os lançamentos são feitos no diário de cada matéria.</p>'}`,actions};
 }
 
 async function resultsPage() {
@@ -2000,14 +1999,20 @@ async function booksPage() {
   const books=await request(`/api/v1/units/${currentUnit}/library/books`);
   const selected=books.find(book=>book.id===Number(params().get("book")));
   const rows=books.map(book=>`<tr><td>${esc(book.name)}</td><td>${esc(book.author)}</td><td>${esc(book.publisher||"—")}</td><td>${esc(book.media||"—")}</td><td>${esc(book.subject||"—")}</td><td><details><summary>Detalhes e operações</summary><p>Idioma: ${esc(book.language||"Não informado")} · Coleção: ${esc(book.collection||"Não informada")}</p>${[book.digitalUrl,book.videoUrl].filter(url=>/^https?:\/\//i.test(url)).map(url=>`<p><a href="${esc(url)}" target="_blank" rel="noopener">Abrir conteúdo</a></p>`).join("")}<a href="#exemplares?book=${book.id}">Exemplares desta obra / adicionar</a> · <a href="#acervo?book=${book.id}">Editar obra</a></details></td></tr>`).join("");
-  return pageTitle("Obras")+`<form class="panel" id="book-form" data-book="${selected?.id||""}">${input("name","Título","text",true,value(selected?.name))}${input("author","Autor","text",true,value(selected?.author))}${input("publisher","Editora","text",false,value(selected?.publisher))}${input("media","Tipo de mídia","text",false,value(selected?.media))}${input("language","Idioma","text",false,value(selected?.language))}${input("collection","Coleção","text",false,value(selected?.collection))}${input("subject","Assunto ou gênero","text",false,value(selected?.subject))}${input("digitalUrl","Link digital","url",false,value(selected?.digitalUrl))}${input("videoUrl","Link de vídeo","url",false,value(selected?.videoUrl))}<button>${selected?"Salvar obra":"Cadastrar obra"}</button>${selected?'<a href="#acervo">Nova obra</a>':""}</form>${table(["Título","Autor","Editora","Mídia","Assunto","Detalhe"],rows)}`;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-book aria-label="Cadastrar obra" title="Cadastrar obra">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir obras" title="Imprimir obras">${icons.print}</button></div>`;
+  const form=`<form class="stacked-form application-quick-form" id="book-form" data-book="${selected?.id||""}"><div class="form-grid">${input("name","Título","text",true,value(selected?.name))}${input("author","Autor","text",true,value(selected?.author))}${input("publisher","Editora","text",false,value(selected?.publisher))}${input("media","Tipo de mídia","text",false,value(selected?.media))}${input("language","Idioma","text",false,value(selected?.language))}${input("collection","Coleção","text",false,value(selected?.collection))}${input("subject","Assunto ou gênero","text",false,value(selected?.subject))}${input("digitalUrl","Link digital","url",false,value(selected?.digitalUrl))}${input("videoUrl","Link de vídeo","url",false,value(selected?.videoUrl))}</div><div class="actions"><button type="submit">${selected?"Salvar obra":"Cadastrar obra"}</button><button type="button" class="button-secondary modal-cancel" data-close-book>Cancelar</button></div></form>`;
+  const dialog=`<dialog id="book-dialog" class="settings-dialog" aria-labelledby="book-dialog-title"><div class="enrollment-action-head"><div><strong id="book-dialog-title">${selected?"Editar obra":"Cadastrar obra"}</strong></div><button type="button" class="icon-action" data-close-book aria-label="Fechar" title="Fechar">${icons.close}</button></div>${form}</dialog>`;
+  return pageTitle("Obras",headingActions)+table(["Título","Autor","Editora","Mídia","Assunto","Detalhe"],rows)+dialog;
 }
 
 async function copiesPage() {
   const [copies,books]=await Promise.all([request(`/api/v1/units/${currentUnit}/library/copies`),request(`/api/v1/units/${currentUnit}/library/books`)]);
   const selected=copies.find(copy=>copy.id===Number(params().get("copy")));
   const rows=copies.filter(copy=>!params().get("book")||copy.book===Number(params().get("book"))).map(copy=>`<tr><td>${esc(copy.name)}</td><td>${esc(copy.bookName)}</td><td>${copy.available?'Disponível':'Emprestado'}</td><td class="row-actions">${copy.available?`<a class="icon-action" href="#emprestimos?copy=${copy.id}" aria-label="Emprestar exemplar ${esc(copy.name)}" title="Emprestar">${icons.reenroll}</a>`:''}<a class="icon-action" href="#exemplares?copy=${copy.id}" aria-label="Editar exemplar ${esc(copy.name)}" title="Editar">${icons.edit}</a></td></tr>`).join("");
-  return pageTitle("Exemplares")+`<form class="panel" id="copy-form" data-copy="${selected?.id||""}">${input("name","Número de tombo","text",true,value(selected?.name))}<label>Obra<select name="book" required>${options(books,selected?.book??Number(params().get("book")))}</select></label><button>${selected?"Salvar exemplar":"Cadastrar exemplar"}</button>${selected?'<a href="#exemplares">Novo exemplar</a>':""}</form>${table(["Tombo","Obra","Situação","Ações"],rows)}`;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-copy aria-label="Cadastrar exemplar" title="Cadastrar exemplar">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir exemplares" title="Imprimir exemplares">${icons.print}</button></div>`;
+  const form=`<form class="stacked-form application-quick-form" id="copy-form" data-copy="${selected?.id||""}"><div class="form-grid">${input("name","Número de tombo","text",true,value(selected?.name))}<label>Obra<select name="book" required>${options(books,selected?.book??Number(params().get("book")))}</select></label></div><div class="actions"><button type="submit">${selected?"Salvar exemplar":"Cadastrar exemplar"}</button><button type="button" class="button-secondary modal-cancel" data-close-copy>Cancelar</button></div></form>`;
+  const dialog=`<dialog id="copy-dialog" class="settings-dialog" aria-labelledby="copy-dialog-title"><div class="enrollment-action-head"><div><strong id="copy-dialog-title">${selected?"Editar exemplar":"Cadastrar exemplar"}</strong></div><button type="button" class="icon-action" data-close-copy aria-label="Fechar" title="Fechar">${icons.close}</button></div>${form}</dialog>`;
+  return pageTitle("Exemplares",headingActions)+table(["Tombo","Obra","Situação","Ações"],rows)+dialog;
 }
 
 async function loansPage() {
@@ -2026,7 +2031,10 @@ async function materialsPage() {
   const headers=["Código","Material","Unidade","Destinação","Variações","Saldo","Ações"];
   const emptyRow=`<tr>${headers.map(()=>"<td>—</td>").join("")}</tr>`;
   const audience=selected?.audience||"Para alunos";
-  return pageTitle("Materiais")+`<form class="panel" id="item-form" data-item="${selected?.id||""}">${input("code","Código","text",true,value(selected?.code))}${input("name","Material","text",true,value(selected?.name))}${input("measure","Unidade de medida","text",true,value(selected?.measure))}<label>Destinação<select name="audience">${["Para alunos","Uso interno","Geral"].map(value=>`<option ${audience===value?"selected":""}>${value}</option>`).join("")}</select></label><label><input type="checkbox" name="hasVariations" data-variations-toggle ${variations.length?"checked":""}> Este material possui variações</label><label class="variation-field" data-variations-field ${variations.length?"":"hidden"}>Variações (uma por linha, até 50)<textarea name="variations" rows="4" placeholder="P, M, G, GG">${esc(variations.join("\n"))}</textarea><small>As variações aparecem como sugestões de tamanho em Uniformes.</small></label><button>${selected?"Salvar material":"Cadastrar material"}</button>${selected?'<a href="#materiais">Novo material</a>':""}</form>${table(headers,rows||emptyRow)}`;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-item aria-label="Cadastrar material" title="Cadastrar material">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir materiais" title="Imprimir materiais">${icons.print}</button></div>`;
+  const form=`<form class="stacked-form application-quick-form" id="item-form" data-item="${selected?.id||""}"><div class="form-grid">${input("code","Código","text",true,value(selected?.code))}${input("name","Material","text",true,value(selected?.name))}${input("measure","Unidade de medida","text",true,value(selected?.measure))}<label>Destinação<select name="audience">${["Para alunos","Uso interno","Geral"].map(value=>`<option ${audience===value?"selected":""}>${value}</option>`).join("")}</select></label></div><label><input type="checkbox" name="hasVariations" data-variations-toggle ${variations.length?"checked":""}> Este material possui variações</label><label class="variation-field" data-variations-field ${variations.length?"":"hidden"}>Variações (uma por linha, até 50)<textarea name="variations" rows="4" placeholder="P, M, G, GG">${esc(variations.join("\n"))}</textarea><small>As variações aparecem como sugestões de tamanho em Uniformes.</small></label><div class="actions"><button type="submit">${selected?"Salvar material":"Cadastrar material"}</button><button type="button" class="button-secondary modal-cancel" data-close-item>Cancelar</button></div></form>`;
+  const dialog=`<dialog id="item-dialog" class="settings-dialog" aria-labelledby="item-dialog-title"><div class="enrollment-action-head"><div><strong id="item-dialog-title">${selected?"Editar material":"Cadastrar material"}</strong></div><button type="button" class="icon-action" data-close-item aria-label="Fechar" title="Fechar">${icons.close}</button></div>${form}</dialog>`;
+  return pageTitle("Materiais",headingActions)+table(headers,rows||emptyRow)+dialog;
 }
 
 async function stockPage() {
@@ -2131,9 +2139,11 @@ async function eventsPanel() {
   const selected = events.find(item => String(item.id) === params().get("event"));
   const canManage = hasPermission("events.manage");
   const statuses = ["PLANEJADO","EM_ANDAMENTO","CONCLUIDO","CANCELADO"];
-  const rows = events.map(item => `<tr><td>${esc(item.title)}</td><td>${item.startsAt?esc(formatDateTime(item.startsAt)):"—"}</td><td>${esc(item.location||"—")}</td><td>${esc(item.status)}</td><td>${esc(item.checklist||"—")}</td><td class="row-actions"><a class="icon-action" href="#galeria?eventId=${item.id}" aria-label="Galeria do evento ${esc(item.title)}" title="Galeria">${icons.gallery}</a>${canManage?`<a class="icon-action" href="#eventos?event=${item.id}" aria-label="Editar evento ${esc(item.title)}" title="Editar">${icons.edit}</a><button type="button" class="icon-action danger" data-delete-event="${item.id}" aria-label="Excluir evento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
-  const form = canManage ? `<form class="panel" id="event-form" data-event="${selected?.id||""}">${input("title","Nome do evento","text",true,value(selected?.title))}${textarea("description","Descrição",selected?.description||"")}<div class="form-grid"><label>Início<input type="datetime-local" name="startsAt" value="${esc(localDateTime(selected?.startsAt))}"></label><label>Fim<input type="datetime-local" name="endsAt" value="${esc(localDateTime(selected?.endsAt))}"></label><label>Local<input name="location" value="${esc(selected?.location||"")}"></label><label>Situação<select name="status">${statuses.map(status=>`<option ${selected?.status===status?"selected":""}>${status}</option>`).join("")}</select></label></div>${textarea("checklist","Checklist do evento (um item por linha)",selected?.checklist||"")}<button>${selected?"Salvar evento":"Criar evento"}</button>${selected?'<a href="#eventos">Novo evento</a>':""}</form>` : "";
-  return {content:form+table(["Evento","Início","Local","Situação","Checklist","Ações"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-print-report aria-label="Imprimir eventos" title="Imprimir eventos">${icons.print}</button></div>`};
+  window.events=events;
+  const rows = events.map(item => `<tr><td>${esc(item.title)}</td><td>${item.startsAt?esc(formatDateTime(item.startsAt)):"—"}</td><td>${esc(item.location||"—")}</td><td>${esc(item.status)}</td><td>${esc(item.checklist||"—")}</td><td class="row-actions"><a class="icon-action" href="#galeria?eventId=${item.id}" aria-label="Galeria do evento ${esc(item.title)}" title="Galeria">${icons.gallery}</a>${canManage?`<button type="button" class="icon-action" data-edit-event="${item.id}" aria-label="Editar evento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-event="${item.id}" aria-label="Excluir evento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const form = canManage ? `<form class="stacked-form application-quick-form" id="event-form" data-event="${selected?.id||""}">${input("title","Nome do evento","text",true,value(selected?.title))}${textarea("description","Descrição",selected?.description||"")}<div class="form-grid"><label>Início<input type="datetime-local" name="startsAt" value="${esc(localDateTime(selected?.startsAt))}"></label><label>Fim<input type="datetime-local" name="endsAt" value="${esc(localDateTime(selected?.endsAt))}"></label><label>Local<input name="location" value="${esc(selected?.location||"")}"></label><label>Situação<select name="status">${statuses.map(status=>`<option ${selected?.status===status?"selected":""}>${status}</option>`).join("")}</select></label></div>${textarea("checklist","Checklist do evento (um item por linha)",selected?.checklist||"")}<div class="actions"><button type="submit">${selected?"Salvar evento":"Criar evento"}</button><button type="button" class="button-secondary modal-cancel" data-close-event>Cancelar</button></div></form>` : "";
+  const dialog = canManage ? `<dialog id="event-dialog" class="settings-dialog" aria-labelledby="event-dialog-title"><div class="enrollment-action-head"><div><strong id="event-dialog-title">${selected?"Editar evento":"Criar evento"}</strong></div><button type="button" class="icon-action" data-close-event aria-label="Fechar" title="Fechar">${icons.close}</button></div>${form}</dialog>` : "";
+  return {content:table(["Evento","Início","Local","Situação","Checklist","Ações"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-event aria-label="Criar evento" title="Criar evento">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir eventos" title="Imprimir eventos">${icons.print}</button></div>`,dialog};
 }
 
 async function galleryPanel() {
@@ -2143,14 +2153,17 @@ async function galleryPanel() {
     request(`/api/v1/units/${currentUnit}/events`).catch(()=>[])
   ]);
   const canManage = hasPermission("gallery.manage");
-  const cards = items.map(item => {
+  const renderCard = item => {
     const media = item.mediaType === "VIDEO"
       ? (item.hasFile ? `<video controls preload="metadata" src="${esc(galleryMediaUrl(item))}"></video>` : `<a class="video-link" href="${esc(item.url)}" target="_blank" rel="noopener">Assistir vídeo</a>`)
       : `<img src="${esc(galleryMediaUrl(item))}" alt="${esc(item.title)}" loading="lazy">`;
     return `<article class="gallery-card">${media}<div><strong>${esc(item.title)}</strong><small>${item.eventDate?esc(formatDate(item.eventDate)):"—"}${item.eventTitle?` · ${esc(item.eventTitle)}`:""}</small>${item.description?`<p>${esc(item.description)}</p>`:""}${canManage?`<button type="button" class="icon-action danger" data-delete-gallery="${item.id}" aria-label="Remover mídia ${esc(item.title)}" title="Remover">${icons.trash}</button>`:""}</div></article>`;
-  }).join("");
-  const form = canManage ? `<form class="panel" id="gallery-form"><div class="form-grid">${input("title","Título da mídia","text",true)}<label>Evento<select name="eventId"><option value="">Sem evento</option>${events.map(event=>`<option value="${event.id}" ${event.id===eventId?"selected":""}>${esc(event.title)}</option>`).join("")}</select></label><label>Data<input type="date" name="eventDate"></label><label>Tipo<select name="mediaType"><option value="IMAGE">Imagem</option><option value="VIDEO">Vídeo</option></select></label></div>${textarea("description","Descrição")}<label>Arquivo de imagem (até 5 MB)<input type="file" name="file" accept="image/png,image/jpeg,image/webp"></label><label>URL da imagem ou vídeo<input name="url" type="url" placeholder="https://..."></label><button>Adicionar à galeria</button></form>` : "";
-  return {content:`<label>Filtrar por evento<select id="gallery-event-filter"><option value="">Todos os eventos</option>${events.map(event=>`<option value="${event.id}" ${event.id===eventId?"selected":""}>${esc(event.title)}</option>`).join("")}</select></label>${form}<div class="gallery-grid">${cards||'<p class="empty-state">Nenhuma mídia cadastrada.</p>'}</div>`,actions:`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-print-report aria-label="Imprimir galeria" title="Imprimir galeria">${icons.print}</button></div>`};
+  };
+  const groups=[...items.reduce((map,item)=>{const key=item.eventTitle||"Sem evento";if(!map.has(key))map.set(key,[]);map.get(key).push(item);return map;},new Map())].map(([title,group])=>`<section class="gallery-group"><h2>${esc(title)}</h2><div class="gallery-grid">${group.map(renderCard).join("")}</div></section>`).join("");
+  const filterForm=`<form class="panel filter-panel" id="gallery-event-filter-form"><label>Evento<select id="gallery-event-filter" name="eventId"><option value="">Todos os eventos</option>${events.map(event=>`<option value="${event.id}" ${event.id===eventId?"selected":""}>${esc(event.title)}</option>`).join("")}</select></label><button>Filtrar</button></form>`;
+  const form = canManage ? `<form class="stacked-form application-quick-form" id="gallery-form"><div class="form-grid">${input("title","Título da mídia","text",true)}<label>Evento<select name="eventId"><option value="">Sem evento</option>${events.map(event=>`<option value="${event.id}" ${event.id===eventId?"selected":""}>${esc(event.title)}</option>`).join("")}</select></label><label>Data<input type="date" name="eventDate"></label><label>Tipo<select name="mediaType"><option value="IMAGE">Imagem</option><option value="VIDEO">Vídeo</option></select></label></div>${textarea("description","Descrição")}<label>Arquivo de imagem ou vídeo<input type="file" name="file" accept="image/*,video/*"></label><small>Imagens até 5 MB; vídeos até 50 MB. Formatos populares: JPEG, PNG, WebP, GIF, MP4, WebM, OGG e MOV.</small><label>URL da imagem ou vídeo<input name="url" type="url" placeholder="https://..."></label><div class="actions"><button type="submit">Adicionar à galeria</button><button type="button" class="button-secondary modal-cancel" data-close-gallery>Cancelar</button></div></form>` : "";
+  const dialog = canManage ? `<dialog id="gallery-dialog" class="settings-dialog" aria-labelledby="gallery-dialog-title"><div class="enrollment-action-head"><div><strong id="gallery-dialog-title">Adicionar mídia</strong></div><button type="button" class="icon-action" data-close-gallery aria-label="Fechar" title="Fechar">${icons.close}</button></div>${form}</dialog>` : "";
+  return {content:filterForm+(groups||'<p class="empty-state">Nenhuma mídia cadastrada.</p>'),actions:`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-gallery aria-label="Adicionar mídia" title="Adicionar mídia">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir galeria" title="Imprimir galeria">${icons.print}</button></div>`,dialog};
 }
 
 async function eventsPage() {
@@ -2296,18 +2309,6 @@ async function bind(route) {
     if(params().get("edit")==="1"&&!unitDialog.open){const unit=units.find(item=>item.id===Number(params().get("unit")));if(unit)openUnitDialog(unit);}
     unitForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(unitForm));await request(`/api/v1/units${unitForm.dataset.unit?`/${unitForm.dataset.unit}`:""}`,{method:unitForm.dataset.unit?"PUT":"POST",body:JSON.stringify(raw)});unitDialog.close();units=[];unitsLoadedAt=0;history.replaceState(null,"","#unidades");toast("Unidade salva.");await render();}catch(error){reportError(error);}};
   }
-  const meetingFilter=$("#meeting-filter");if(meetingFilter){meetingFilter.dataset.noReturn="true";meetingFilter.onsubmit=event=>{event.preventDefault();const raw=new FormData(meetingFilter);const subject=raw.get("subject");location.hash=`encontros?class=${raw.get("class")}${subject?`&subject=${subject}`:""}`;};}
-  const meetingForm=$("#meeting-form");if(meetingForm)meetingForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(meetingForm));raw.subject=raw.subject?Number(raw.subject):null;const path=`/api/v1/units/${currentUnit}/classes/${meetingForm.dataset.class}/meetings${meetingForm.dataset.meeting?`/${meetingForm.dataset.meeting}`:""}`;const meeting=await request(path,{method:meetingForm.dataset.meeting?"PUT":"POST",body:JSON.stringify(raw)});saved(meetingForm);toast(meetingForm.dataset.meeting?"Encontro atualizado.":"Encontro criado.");location.hash=`encontros?class=${meetingForm.dataset.class}&meeting=${meeting.id}`;}catch(error){reportError(error);}};
-  const attendanceForm=$("#attendance-form");
-  if(attendanceForm){
-    attendanceForm.querySelectorAll(".attendance-row[data-enrollment]").forEach(row=>{
-      const present=row.querySelector("[data-attendance-p]");
-      const absent=row.querySelector("[data-attendance-f]");
-      present.onchange=()=>{if(present.checked)absent.checked=false;};
-      absent.onchange=()=>{if(absent.checked)present.checked=false;};
-    });
-    attendanceForm.onsubmit=async event=>{event.preventDefault();try{const entries=[...attendanceForm.querySelectorAll(".attendance-row[data-enrollment]")].map(row=>({enrollment:Number(row.dataset.enrollment),status:row.querySelector("[data-attendance-p]").checked?"Presente":row.querySelector("[data-attendance-f]").checked?"Ausente":"Não registrada",notes:row.querySelector(".attendance-notes").value}));await request(`/api/v1/units/${currentUnit}/classes/${attendanceForm.dataset.class}/meetings/${attendanceForm.dataset.meeting}/attendance`,{method:"PUT",body:JSON.stringify({entries})});saved(attendanceForm);toast("Chamada salva.");await render();}catch(error){reportError(error);}};
-  }
   const guardianForm=$("#guardian-link-form");
   if(guardianForm)guardianForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(guardianForm));await request(`/api/v1/units/${currentUnit}/students/${guardianForm.dataset.student}/guardians`,{method:"PUT",body:JSON.stringify({...raw,person:Number(raw.person),priority:Number(raw.priority),legalResponsible:raw.legalResponsible==="on",authorizedPickup:raw.authorizedPickup==="on",livesWithStudent:raw.livesWithStudent==="on"})});saved(guardianForm);toast("Vínculo salvo.");await render();}catch(error){reportError(error);}};
   app.querySelectorAll("[data-change-role]").forEach(button=>button.onclick=()=>openRoleDialog(button));
@@ -2335,10 +2336,53 @@ async function bind(route) {
       enrollmentForm.querySelector('[name="student"]')?.focus({preventScroll:true});
     }
   }
-  const bookForm=$("#book-form");if(bookForm)bookForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(bookForm));const path=`/api/v1/units/${currentUnit}/library/books${bookForm.dataset.book?`/${bookForm.dataset.book}`:""}`;await request(path,{method:bookForm.dataset.book?"PUT":"POST",body:JSON.stringify(raw)});saved(bookForm);toast("Obra salva.");await render();}catch(error){reportError(error);}};
-  const copyForm=$("#copy-form");if(copyForm)copyForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(copyForm));const path=`/api/v1/units/${currentUnit}/library/copies${copyForm.dataset.copy?`/${copyForm.dataset.copy}`:""}`;await request(path,{method:copyForm.dataset.copy?"PUT":"POST",body:JSON.stringify({...raw,book:Number(raw.book)})});saved(copyForm);toast("Exemplar salvo.");await render();}catch(error){reportError(error);}};
+  const educatorForm=$("#educator-form");
+  const educatorDialog=$("#educator-dialog");
+  if(educatorDialog&&educatorForm){
+    app.querySelectorAll("[data-open-educator]").forEach(button=>button.onclick=()=>{educatorForm.reset();educatorDialog.showModal();educatorForm.elements.person?.focus({preventScroll:true});});
+    app.querySelectorAll("[data-close-educator]").forEach(button=>button.onclick=()=>educatorDialog.close());
+    educatorForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(educatorForm));await request(`/api/v1/units/${currentUnit}/people/${Number(raw.person)}/role`,{method:"PUT",body:JSON.stringify({role:"Professor"})});saved(educatorForm);educatorDialog.close();pendingFormView=null;lastFormView=null;toast("Pessoa vinculada como educador.");await render();}catch(error){reportError(error);}};
+  }
+  const bookForm=$("#book-form");
+  const bookDialog=$("#book-dialog");
+  const openBookDialog=(edit=false)=>{
+    if(!bookForm||!bookDialog)return;
+    if(!edit){clearFormFields(bookForm);bookForm.dataset.book="";bookDialog.querySelector("#book-dialog-title").textContent="Cadastrar obra";bookForm.querySelector('button[type="submit"]').textContent="Cadastrar obra";}
+    bookDialog.showModal();bookForm.elements.name?.focus({preventScroll:true});
+  };
+  if(bookDialog&&bookForm){
+    app.querySelectorAll("[data-open-book]").forEach(button=>button.onclick=()=>openBookDialog(false));
+    app.querySelectorAll("[data-close-book]").forEach(button=>button.onclick=()=>bookDialog.close());
+    if(bookForm.dataset.book)openBookDialog(true);
+  }
+  if(bookForm)bookForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(bookForm));const path=`/api/v1/units/${currentUnit}/library/books${bookForm.dataset.book?`/${bookForm.dataset.book}`:""}`;await request(path,{method:bookForm.dataset.book?"PUT":"POST",body:JSON.stringify(raw)});saved(bookForm);bookDialog?.close();pendingFormView=null;lastFormView=null;toast("Obra salva.");if(location.hash==="#acervo")await render();else location.hash="acervo";}catch(error){reportError(error);}};
+  const copyForm=$("#copy-form");
+  const copyDialog=$("#copy-dialog");
+  const openCopyDialog=(edit=false)=>{
+    if(!copyForm||!copyDialog)return;
+    if(!edit){clearFormFields(copyForm);copyForm.dataset.copy="";copyDialog.querySelector("#copy-dialog-title").textContent="Cadastrar exemplar";copyForm.querySelector('button[type="submit"]').textContent="Cadastrar exemplar";}
+    copyDialog.showModal();copyForm.elements.name?.focus({preventScroll:true});
+  };
+  if(copyDialog&&copyForm){
+    app.querySelectorAll("[data-open-copy]").forEach(button=>button.onclick=()=>openCopyDialog(false));
+    app.querySelectorAll("[data-close-copy]").forEach(button=>button.onclick=()=>copyDialog.close());
+    if(copyForm.dataset.copy)openCopyDialog(true);
+  }
+  if(copyForm)copyForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(copyForm));const path=`/api/v1/units/${currentUnit}/library/copies${copyForm.dataset.copy?`/${copyForm.dataset.copy}`:""}`;await request(path,{method:copyForm.dataset.copy?"PUT":"POST",body:JSON.stringify({...raw,book:Number(raw.book)})});saved(copyForm);copyDialog?.close();pendingFormView=null;lastFormView=null;toast("Exemplar salvo.");if(location.hash==="#exemplares")await render();else location.hash="exemplares";}catch(error){reportError(error);}};
   submitJson("#loan-form",`/api/v1/units/${currentUnit}/library/loans`,value=>({...value,copy:Number(value.copy),student:Number(value.student)}));
-  const itemForm=$("#item-form");if(itemForm)itemForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(itemForm));const payload={code:raw.code,name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const path=`/api/v1/units/${currentUnit}/stock/items${itemForm.dataset.item?`/${itemForm.dataset.item}`:""}`;await request(path,{method:itemForm.dataset.item?"PUT":"POST",body:JSON.stringify(payload)});saved(itemForm);toast("Material salvo.");await render();}catch(error){reportError(error);}};
+  const itemForm=$("#item-form");
+  const itemDialog=$("#item-dialog");
+  const openItemDialog=(edit=false)=>{
+    if(!itemForm||!itemDialog)return;
+    if(!edit){clearFormFields(itemForm);itemForm.dataset.item="";itemDialog.querySelector("#item-dialog-title").textContent="Cadastrar material";itemForm.querySelector('button[type="submit"]').textContent="Cadastrar material";itemForm.querySelector("[data-variations-field]")?.setAttribute("hidden","");}
+    itemDialog.showModal();itemForm.elements.name?.focus({preventScroll:true});
+  };
+  if(itemDialog&&itemForm){
+    app.querySelectorAll("[data-open-item]").forEach(button=>button.onclick=()=>openItemDialog(false));
+    app.querySelectorAll("[data-close-item]").forEach(button=>button.onclick=()=>itemDialog.close());
+    if(itemForm.dataset.item)openItemDialog(true);
+  }
+  if(itemForm)itemForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(itemForm));const payload={code:raw.code,name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const path=`/api/v1/units/${currentUnit}/stock/items${itemForm.dataset.item?`/${itemForm.dataset.item}`:""}`;await request(path,{method:itemForm.dataset.item?"PUT":"POST",body:JSON.stringify(payload)});saved(itemForm);itemDialog?.close();pendingFormView=null;lastFormView=null;toast("Material salvo.");if(location.hash==="#materiais")await render();else location.hash="materiais";}catch(error){reportError(error);}};
   submitJson("#movement-form",`/api/v1/units/${currentUnit}/stock/movements`,value=>({...value,item:Number(value.item),quantity:Number(value.quantity),person:value.person?Number(value.person):null}));
   const lessonPlanDialog=$("#lesson-plan-dialog");
   const lessonPlanDateFilter=$("#lesson-plan-date-filter");
@@ -2486,19 +2530,51 @@ async function bind(route) {
     lessonRecordForm.scrollIntoView({behavior:"smooth",block:"start"});
     lessonRecordForm.querySelector('[name="date"]').focus({preventScroll:true});
   });
-  if(lessonRecordForm)lessonRecordForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(lessonRecordForm));const payload={...raw,planId:raw.planId?Number(raw.planId):null,classId:Number(raw.classId),subjectId:raw.subjectId?Number(raw.subjectId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,meeting:null};const editing=lessonRecordForm.dataset.edit;await request(`/api/v1/units/${currentUnit}/lesson-records${editing?`/${editing}`:""}`,{method:editing?"PUT":"POST",body:JSON.stringify(payload)});saved(lessonRecordForm);toast(editing?"Aula atualizada.":"Aula registrada.");await render();}catch(error){reportError(error);}};
+  if(lessonRecordForm)lessonRecordForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(lessonRecordForm));const payload={...raw,planId:raw.planId?Number(raw.planId):null,classId:Number(raw.classId),subjectId:raw.subjectId?Number(raw.subjectId):null,teacherId:raw.teacherId?Number(raw.teacherId):null};const editing=lessonRecordForm.dataset.edit;await request(`/api/v1/units/${currentUnit}/lesson-records${editing?`/${editing}`:""}`,{method:editing?"PUT":"POST",body:JSON.stringify(payload)});saved(lessonRecordForm);toast(editing?"Aula atualizada.":"Aula registrada.");await render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-add-homework]").forEach(button=>button.onclick=async()=>{const title=prompt("Título da tarefa:");if(!title)return;const description=prompt("Descrição (opcional):")||"";try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.addHomework}/homework`,{method:"POST",body:JSON.stringify({title,description,dueOn:null})});toast("Tarefa adicionada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-add-occurrence]").forEach(button=>button.onclick=async()=>{const description=prompt("Descrição da ocorrência:");if(!description)return;try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.addOccurrence}/occurrences`,{method:"POST",body:JSON.stringify({description,severity:"BAIXA"})});toast("Ocorrência registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-delete-record]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este registro de aula?"))return;try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.deleteRecord}`,{method:"DELETE"});toast("Registro excluído.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-delete-plan]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este planejamento?"))return;try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${button.dataset.deletePlan}`,{method:"DELETE"});toast("Planejamento excluído.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-delete-plan-attachment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o arquivo "${button.dataset.name}"?`))return;try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${button.dataset.plan}/attachments/${button.dataset.deletePlanAttachment}`,{method:"DELETE"});toast("Arquivo removido.");await render();}catch(error){reportError(error);}});
   const eventForm=$("#event-form");
-  if(eventForm)eventForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(eventForm));const payload={...raw,startsAt:raw.startsAt||null,endsAt:raw.endsAt||null};const id=eventForm.dataset.event;await request(`/api/v1/units/${currentUnit}/events${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});saved(eventForm);toast("Evento salvo.");location.hash="eventos";await render();}catch(error){reportError(error);}};
+  const eventDialog=$("#event-dialog");
+  const openEventDialog=(item=null)=>{
+    if(!eventForm||!eventDialog)return;
+    clearFormFields(eventForm);
+    eventForm.dataset.event=item?.id||"";
+    eventDialog.querySelector("#event-dialog-title").textContent=item?"Editar evento":"Criar evento";
+    eventForm.querySelector('button[type="submit"]').textContent=item?"Salvar evento":"Criar evento";
+    if(item){for(const name of ["title","description","startsAt","endsAt","location","status","checklist"]){const control=eventForm.elements[name];if(!control)continue;control.value=name==="startsAt"||name==="endsAt"?localDateTime(item[name]):item[name]??"";}}
+    eventDialog.showModal();eventForm.elements.title?.focus({preventScroll:true});
+  };
+  if(eventDialog&&eventForm){
+    app.querySelectorAll("[data-open-event]").forEach(button=>button.onclick=()=>openEventDialog());
+    app.querySelectorAll("[data-edit-event]").forEach(button=>button.onclick=()=>openEventDialog((window.events||[]).find(item=>item.id===Number(button.dataset.editEvent))));
+    app.querySelectorAll("[data-close-event]").forEach(button=>button.onclick=()=>eventDialog.close());
+    if(eventForm.dataset.event)openEventDialog((window.events||[]).find(item=>item.id===Number(eventForm.dataset.event)));
+  }
+  if(eventForm)eventForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(eventForm));const payload={...raw,startsAt:raw.startsAt||null,endsAt:raw.endsAt||null};const id=eventForm.dataset.event;await request(`/api/v1/units/${currentUnit}/events${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});saved(eventForm);eventDialog?.close();pendingFormView=null;lastFormView=null;toast("Evento salvo.");if(location.hash==="#eventos")await render();else location.hash="eventos";}catch(error){reportError(error);}};
   document.querySelectorAll("[data-delete-event]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este evento?"))return;try{await request(`/api/v1/units/${currentUnit}/events/${button.dataset.deleteEvent}`,{method:"DELETE"});toast("Evento excluído.");await render();}catch(error){reportError(error);}});
   const galleryForm=$("#gallery-form");
-  if(galleryForm)galleryForm.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(galleryForm);if(!data.get("eventId"))data.delete("eventId");if(!data.get("url"))data.delete("url");if(!data.get("file")?.size)data.delete("file");await request(`/api/v1/units/${currentUnit}/gallery`,{method:"POST",body:data});saved(galleryForm);toast("Mídia adicionada.");await render();}catch(error){reportError(error);}};
+  const galleryDialog=$("#gallery-dialog");
+  const openGalleryDialog=()=>{if(!galleryForm||!galleryDialog)return;clearFormFields(galleryForm);galleryForm.elements.eventId.value=params().get("eventId")||"";galleryDialog.showModal();galleryForm.elements.title?.focus({preventScroll:true});};
+  if(galleryDialog&&galleryForm){
+    app.querySelectorAll("[data-open-gallery]").forEach(button=>button.onclick=openGalleryDialog);
+    app.querySelectorAll("[data-close-gallery]").forEach(button=>button.onclick=()=>galleryDialog.close());
+    galleryForm.elements.file?.addEventListener("change",()=>{const file=galleryForm.elements.file.files?.[0];if(file)galleryForm.elements.mediaType.value=file.type.startsWith("video/")?"VIDEO":"IMAGE";});
+  }
+  if(galleryForm)galleryForm.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(galleryForm);if(!data.get("eventId"))data.delete("eventId");if(!data.get("url"))data.delete("url");if(!data.get("file")?.size)data.delete("file");await request(`/api/v1/units/${currentUnit}/gallery`,{method:"POST",body:data});saved(galleryForm);galleryDialog?.close();pendingFormView=null;lastFormView=null;toast("Mídia adicionada.");await render();}catch(error){reportError(error);}};
   const galleryFilter=$("#gallery-event-filter");
-  if(galleryFilter)galleryFilter.onchange=()=>{location.hash=galleryFilter.value?`galeria?eventId=${galleryFilter.value}`:"galeria";};
+  const galleryFilterForm=$("#gallery-event-filter-form");
+  const applyGalleryFilter=()=>{
+    const inCalendarTab=location.hash.startsWith("#calendario")&&params().get("tab")==="gallery";
+    const query=new URLSearchParams();
+    if(inCalendarTab)query.set("tab","gallery");
+    if(galleryFilter?.value)query.set("eventId",galleryFilter.value);
+    location.hash=`${inCalendarTab?"calendario":"galeria"}${query.toString()?`?${query}`:""}`;
+  };
+  if(galleryFilter)galleryFilter.onchange=applyGalleryFilter;
+  if(galleryFilterForm)galleryFilterForm.onsubmit=event=>{event.preventDefault();applyGalleryFilter();};
   document.querySelectorAll("[data-delete-gallery]").forEach(button=>button.onclick=async()=>{if(!confirm("Remover esta mídia?"))return;try{await request(`/api/v1/units/${currentUnit}/gallery/${button.dataset.deleteGallery}`,{method:"DELETE"});toast("Mídia removida.");await render();}catch(error){reportError(error);}});
   const resetForm=$("#reset-form");
   if(resetForm)resetForm.onsubmit=async event=>{event.preventDefault();if(!confirm("Isso removerá todos os dados operacionais. Continuar?"))return;try{const raw=Object.fromEntries(new FormData(resetForm));await request("/api/v1/access/maintenance/reset",{method:"POST",body:JSON.stringify({confirmation:raw.confirmation})});auth=null;location.hash="entrar";toast("Dados operacionais removidos.");await render();}catch(error){reportError(error);}};
@@ -2597,7 +2673,7 @@ async function bind(route) {
   operationForm($("#unit-transfer-form"),raw=>`/api/v1/units/${currentUnit}/enrollments/${raw.enrollment}/unit-transfer`,raw=>({destinationUnit:Number(raw.destinationUnit),destinationClass:Number(raw.destinationClass)}));
   const invitationForm=$("#invitation-form"); if(invitationForm)invitationForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(invitationForm));const invitation=await request(`/api/v1/units/${currentUnit}/enrollments/${raw.enrollment}/reenrollment-invitations`,{method:"POST",body:JSON.stringify({guardian:null,channel:raw.channel,destinationClass:raw.destinationClass?Number(raw.destinationClass):null,validDays:Number(raw.validDays)})});const link=`${location.origin}${location.pathname}#rematricula?token=${invitation.token}`;if(navigator.clipboard)try{await navigator.clipboard.writeText(link);}catch{}prompt("Link de rematrícula (copiado quando permitido):",link);saved(invitationForm);toast("Link gerado. O envio ao destinatário deve ser feito por você.");await render();}catch(error){reportError(error);}};
   operationForm($("#reenrollment-accept-form"),raw=>`/api/v1/reenrollment/${$("#reenrollment-accept-form").dataset.token}/accept`,raw=>({destinationClass:Number(raw.destinationClass)}));
-  const routeForm=(selector,target)=>{const form=$(selector);if(form){form.dataset.noReturn="true";form.onsubmit=event=>{event.preventDefault();location.hash=target(new FormData(form));};}};
+  const routeForm=(selector,target)=>{const form=$(selector);if(form){form.dataset.noReturn="true";form.noValidate=true;form.onsubmit=event=>{event.preventDefault();const next=target(new FormData(form));if(location.hash===`#${next}`)render();else location.hash=next;};}};
   routeForm("#diary-filter",form=>`diario?class=${form.get("class")}&subject=${form.get("subject")}&date=${form.get("date")}&tab=${form.get("tab")||"diario"}`);
   routeForm("#stock-filter",form=>`almoxarifado?from=${form.get("from")}&to=${form.get("to")}&direction=${encodeURIComponent(form.get("direction"))}`);
   routeForm("#results-filter",form=>`resultados?class=${form.get("class")}&subject=${form.get("subject")||""}`);
@@ -3288,7 +3364,7 @@ async function render() {
     if(route!=="conexao") await loadUnits();
     if(version!==renderVersion)return;
     if(route!=="conexao"&&!units.length){app.innerHTML=pageTitle("Sem unidades disponíveis")+'<p class="notice" role="alert">Nenhuma unidade está disponível para o seu acesso. Procure o administrador do sistema.</p>';renderFooter();return;}
-    const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"historico-unidade":unitHistoryPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,calendario:academicStructurePage,aulas:lessonPlansPage,revisao:reviewQueuePage,registros:lessonRecordsPage,eventos:eventsPage,galeria:galleryPage,encontros:meetingsPage,diario:()=>lessonPlansPage("diario"),resultados:resultsPage,acervo:booksPage,exemplares:copiesPage,emprestimos:loansPage,materiais:materialsPage,almoxarifado:stockPage,conexao:connectionPage,manutencao:maintenancePage,perfil:profilePage,usuarios:usersPage,convites:invitationsPage,solicitacoes:accessRequestsPage,perfis:profilesPage,auditoria:auditPage};
+    const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"historico-unidade":unitHistoryPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,calendario:academicStructurePage,aulas:lessonPlansPage,revisao:reviewQueuePage,registros:lessonRecordsPage,eventos:eventsPage,galeria:galleryPage,diario:()=>lessonPlansPage("diario"),resultados:resultsPage,acervo:booksPage,exemplares:copiesPage,emprestimos:loansPage,materiais:materialsPage,almoxarifado:stockPage,conexao:connectionPage,manutencao:maintenancePage,perfil:profilePage,usuarios:usersPage,convites:invitationsPage,solicitacoes:accessRequestsPage,perfis:profilesPage,auditoria:auditPage};
     const html=await (renderers[route]||dashboard)();
     if(version!==renderVersion)return;
     app.innerHTML=html;
@@ -3689,7 +3765,7 @@ function enhancePage(route) {
     try{await request(`/api/v1/units/${currentUnit}/academic/subjects/${button.dataset.deleteSubject}`,{method:"DELETE"});lastFormView=null;pendingFormView=null;toast("Matéria excluída.");await render();}catch(error){reportError(error);}
   });
   app.querySelectorAll("[data-delete-class]").forEach(button=>button.onclick=async()=>{
-    if(!confirm(`Excluir a turma "${button.dataset.name}"? A ação só será permitida se não houver matrículas; matérias e encontros sem participantes serão removidos.`))return;
+    if(!confirm(`Excluir a turma "${button.dataset.name}"? A ação só será permitida se não houver matrículas; matérias sem participantes serão removidas.`))return;
     try{await request(`/api/v1/units/${currentUnit}/academic/classes/${button.dataset.deleteClass}`,{method:"DELETE"});lastFormView=null;pendingFormView=null;toast("Turma excluída.");location.hash="turmas";await render();}catch(error){reportError(error);}
   });
   app.querySelectorAll("[data-delete-year]").forEach(button=>button.onclick=async()=>{

@@ -114,6 +114,12 @@ export async function roles(db: Database, unit: number, id: number): Promise<str
 async function changeRoleImpl(db: Database, unit: number, id: number, role: string): Promise<Person> {
   const person = await requirePerson(db, unit, id);
   if (!PERSON_ROLES.includes(role as (typeof PERSON_ROLES)[number])) throw new BusinessError('Papel inválido. Escolha um dos papéis disponíveis na lista.');
+  if (role === 'Professor') {
+    const currentRoles = await roles(db, unit, id);
+    if (currentRoles.includes('Aluno') || currentRoles.includes('Fornecedor')) {
+      throw new BusinessError('Não é possível tornar educador alguém com papel Aluno ou Fornecedor. Altere o papel atual antes de continuar.');
+    }
+  }
   if (role === 'Aluno' && person.birth.trim() === '') throw new BusinessError('Complete o nascimento antes de vincular como participante.');
   if (person.category !== role) {
     await db.execute(sql`UPDATE people SET category = ${role} WHERE unit = ${unit} AND id = ${id}`);

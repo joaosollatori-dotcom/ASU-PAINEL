@@ -632,37 +632,6 @@ export const applicationDocuments = pgTable('application_documents', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const meetings = pgTable('meetings', {
-  id: serial('id').primaryKey(),
-  unit: integer('unit').notNull(),
-  class: integer('class').notNull(),
-  heldOn: date('held_on').notNull(),
-  topic: text('topic').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  subject: integer('subject'),
-});
-
-export const meetingAttendance = pgTable(
-  'meeting_attendance',
-  {
-    meeting: integer('meeting').notNull(),
-    enrollment: integer('enrollment').notNull(),
-    status: text('status').notNull().default('Não registrada'),
-    notes: text('notes').notNull().default(''),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [primaryKey({ columns: [table.meeting, table.enrollment] })],
-);
-
-export const meetingAttendanceHistory = pgTable('meeting_attendance_history', {
-  id: bigserial('id', { mode: 'number' }).primaryKey(),
-  meeting: integer('meeting').notNull(),
-  enrollment: integer('enrollment').notNull(),
-  previousStatus: text('previous_status').notNull(),
-  previousNotes: text('previous_notes').notNull(),
-  changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
-});
-
 export const personRoles = pgTable(
   'person_roles',
   {
@@ -893,7 +862,6 @@ export const lessonRecords = pgTable('lesson_records', {
   homework: text('homework').notNull().default(''),
   occurrences: text('occurrences').notNull().default(''),
   notes: text('notes').notNull().default(''),
-  meeting: bigint('meeting', { mode: 'number' }),
   createdBy: uuid('created_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

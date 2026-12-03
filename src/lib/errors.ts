@@ -82,19 +82,25 @@ export interface DatabaseErrorInfo {
 }
 
 export function unwrapDatabaseError(error: unknown): DatabaseErrorInfo {
+  const info: DatabaseErrorInfo = { code: '', message: '', constraint: '' };
   let current: unknown = error;
   for (let depth = 0; depth < 5 && current; depth += 1) {
     const candidate = current as { code?: unknown; message?: unknown; constraint?: unknown; cause?: unknown };
     if (typeof candidate.code === 'string') {
-      return {
-        code: candidate.code,
-        message: typeof candidate.message === 'string' ? candidate.message : '',
-        constraint: typeof candidate.constraint === 'string' ? candidate.constraint : '',
-      };
+      if (!info.code) info.code = candidate.code;
+      info.message = typeof candidate.message === 'string' ? candidate.message : '';
+    } else if (!info.message && typeof candidate.message === 'string') {
+      info.message = candidate.message;
     }
+    if (!info.constraint && typeof candidate.constraint === 'string') info.constraint = candidate.constraint;
+    if (!info.constraint && info.message) {
+      const match = info.message.match(/constraint\s+"([^"]+)"/i);
+      if (match) info.constraint = match[1];
+    }
+    if (info.code && info.constraint) break;
     current = candidate.cause;
   }
-  return {};
+  return info.code ? info : {};
 }
 
 export const CHECK_CONSTRAINT_MESSAGES: Record<string, string> = {
@@ -126,7 +132,6 @@ export const CHECK_CONSTRAINT_MESSAGES: Record<string, string> = {
   lesson_plan_reviews_action_check: 'A ação de revisão deve ser Enviar, Iniciar análise, Aprovar, Devolver ou Comentar.',
   lesson_plans_level_check: 'O nível do planejamento deve ser Anual, Período, Mensal, Semanal ou Aula.',
   lesson_plans_status_check: 'A situação do planejamento deve ser Rascunho, Enviado, Em análise, Aprovado, Devolvido ou Arquivado.',
-  meeting_attendance_status_check: 'A presença deve ser Não registrada, Presente, Ausente ou Ausência justificada.',
   permission_scopes_code_check: 'O código do escopo deve ser OWN, CLASS, UNIT ou NETWORK.',
   person_roles_role_check: 'O papel da pessoa deve ser Aluno, Responsável, Professor, Voluntário, Funcionário, Fornecedor ou Outro.',
   reenrollment_invitations_channel_check: 'O canal do convite deve ser Link, E-mail ou WhatsApp.',

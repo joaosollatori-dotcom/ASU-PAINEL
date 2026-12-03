@@ -298,7 +298,6 @@ async function removeEmptyClassVariation(db: Database, unit: number, schoolClass
     SELECT
       (SELECT count(*) FROM enrollments WHERE class = ${schoolClass.id}) enrollments,
       (SELECT count(*) FROM subjects WHERE class = ${schoolClass.id} AND unit = ${unit}) subjects,
-      (SELECT count(*) FROM meetings WHERE class = ${schoolClass.id} AND unit = ${unit}) meetings,
       (SELECT count(*) FROM class_schedules WHERE class = ${schoolClass.id} AND unit = ${unit}) schedules,
       (SELECT count(*) FROM lesson_plans WHERE class = ${schoolClass.id} AND unit = ${unit}) plans,
       (SELECT count(*) FROM lesson_records WHERE class = ${schoolClass.id} AND unit = ${unit}) records,
@@ -339,9 +338,6 @@ async function deleteClassImpl(db: Database, unit: number, id: number): Promise<
   await requireClass(db, unit, id);
   const enrollments = Number(await scalar<number>(db, sql`SELECT count(*) FROM enrollments WHERE class = ${id}`));
   if (enrollments > 0) throw new BusinessError('Não é possível excluir uma turma com matrículas. Cancele ou transfira as matrículas primeiro.');
-  await db.execute(sql`DELETE FROM meeting_attendance_history WHERE meeting IN (SELECT id FROM meetings WHERE class = ${id})`);
-  await db.execute(sql`DELETE FROM meeting_attendance WHERE meeting IN (SELECT id FROM meetings WHERE class = ${id})`);
-  await db.execute(sql`DELETE FROM meetings WHERE class = ${id}`);
   await db.execute(sql`UPDATE enrollment_applications SET desired_class = NULL WHERE desired_class = ${id}`);
   await db.execute(sql`UPDATE reenrollment_invitations SET destination_class = NULL WHERE destination_class = ${id}`);
   await db.execute(sql`DELETE FROM subjects WHERE class = ${id} AND unit = ${unit}`);

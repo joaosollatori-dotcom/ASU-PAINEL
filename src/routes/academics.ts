@@ -5,7 +5,6 @@ import { requirePermission } from '../auth/middleware';
 import { fileResponse, noContent } from '../lib/http';
 import {
   academicCalendarInputSchema,
-  attendanceBatchSchema,
   classScheduleInputSchema,
   homeworkInputSchema,
   lessonPlanCommentInputSchema,
@@ -13,13 +12,11 @@ import {
   lessonMaterialInputSchema,
   lessonPlanInputSchema,
   lessonRecordInputSchema,
-  meetingInputSchema,
   occurrenceInputSchema,
   diaryEntryInputSchema,
 } from '../lib/validation';
 import { parseBody, parseValue } from '../lib/validation';
 import { diary, removeDiaryEntry, results, saveDiary, saveDiaryEntry } from '../services/grades';
-import { attendance, create as createMeeting, list as listMeetings, saveAttendance, update as updateMeeting } from '../services/meetings';
 import {
   addAttachment,
   approve as approveLessonPlan,
@@ -126,29 +123,6 @@ academics.delete('/api/v1/units/:unitId/classes/:classId/diary/:subject/:date/en
 academics.get('/api/v1/units/:unitId/classes/:classId/results', requirePermission('grades.read'), async (c) =>
   c.json(await results(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('classId')))),
 );
-
-academics.get('/api/v1/units/:unitId/classes/:schoolClass/meetings', requirePermission('grades.read'), async (c) =>
-  c.json(await listMeetings(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('schoolClass')))),
-);
-
-academics.post('/api/v1/units/:unitId/classes/:schoolClass/meetings', requirePermission('grades.write'), async (c) => {
-  const input = await parseBody(c, meetingInputSchema);
-  return c.json(await createMeeting(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('schoolClass')), input.date, input.topic, input.subject ?? null), 201);
-});
-
-academics.put('/api/v1/units/:unitId/classes/:schoolClass/meetings/:meeting', requirePermission('grades.write'), async (c) => {
-  const input = await parseBody(c, meetingInputSchema);
-  return c.json(await updateMeeting(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('schoolClass')), Number(c.req.param('meeting')), input.date, input.topic, input.subject ?? null));
-});
-
-academics.get('/api/v1/units/:unitId/classes/:schoolClass/meetings/:meeting/attendance', requirePermission('grades.read'), async (c) =>
-  c.json(await attendance(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('schoolClass')), Number(c.req.param('meeting')))),
-);
-
-academics.put('/api/v1/units/:unitId/classes/:schoolClass/meetings/:meeting/attendance', requirePermission('grades.write'), async (c) => {
-  const input = await parseBody(c, attendanceBatchSchema);
-  return c.json(await saveAttendance(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('schoolClass')), Number(c.req.param('meeting')), input.entries));
-});
 
 academics.get('/api/v1/units/:unitId/lesson-plans', requirePermission('lessons.read'), async (c) => {
   const classId = c.req.query('classId');

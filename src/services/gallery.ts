@@ -64,17 +64,27 @@ async function createImpl(db: Database, unit: number, input: GalleryInput, file:
   let data: Uint8Array | null = null;
   let mime = '';
   const url = clean(input.url);
-  if (mediaType === 'IMAGE') {
-    if (file && file.size > 0) {
-      if (file.size > 5 * 1024 * 1024) throw new BusinessError('A imagem deve ter no máximo 5 MB. Envie um arquivo menor.');
-      mime = clean(file.type).toLowerCase();
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) throw new BusinessError('Envie uma imagem JPEG, PNG ou WebP.');
-      data = new Uint8Array(await file.arrayBuffer());
-    } else if (!validUrl(url)) {
-      throw new BusinessError('Envie uma imagem ou informe uma URL de imagem.');
+  if (file && file.size > 0) {
+    const limit = mediaType === 'IMAGE' ? 5 * 1024 * 1024 : 50 * 1024 * 1024;
+    if (file.size > limit) {
+      throw new BusinessError(mediaType === 'IMAGE'
+        ? 'A imagem deve ter no máximo 5 MB. Envie um arquivo menor.'
+        : 'O vídeo deve ter no máximo 50 MB. Envie um arquivo menor.');
     }
+    mime = clean(file.type).toLowerCase();
+    const allowed = mediaType === 'IMAGE'
+      ? ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/svg+xml']
+      : ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'video/x-msvideo', 'video/mpeg'];
+    if (!allowed.includes(mime)) {
+      throw new BusinessError(mediaType === 'IMAGE'
+        ? 'Envie uma imagem JPEG, PNG, WebP, GIF, BMP ou SVG.'
+        : 'Envie um vídeo MP4, WebM, OGG, MOV, AVI ou MPEG.');
+    }
+    data = new Uint8Array(await file.arrayBuffer());
   } else if (!validUrl(url)) {
-    throw new BusinessError('Informe uma URL de vídeo válida.');
+    throw new BusinessError(mediaType === 'IMAGE'
+      ? 'Envie uma imagem ou informe uma URL de imagem.'
+      : 'Envie um vídeo ou informe uma URL de vídeo.');
   }
   const eventDate = parseDate(input.eventDate);
   const id = await scalar<number>(db, sql`

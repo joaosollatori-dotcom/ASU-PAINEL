@@ -42,7 +42,7 @@ export async function diary(
   await requireClass(db, unit, classId);
   const selected = (await subjects(db, unit, classId)).find((entry) => entry.id === subjectId);
   if (!selected) throw new BusinessError('Disciplina não pertence à turma selecionada. Selecione uma matéria da turma.');
-  if (!selected.evaluationModes.includes('Notas')) throw new BusinessError('Esta matéria não utiliza notas. Use Encontros e presença.');
+  if (!selected.evaluationModes.includes('Notas')) throw new BusinessError('Esta matéria não utiliza notas. Use o acompanhamento por frequência no diário.');
   const lessonDate = validDate(date);
   const day = await row<Record<string, unknown>>(db, sql`
     SELECT id, had_class "hadClass"

@@ -9,7 +9,6 @@ import { createYear, createClass, createSubject, deleteSubject, updateClass, cla
 import { createStudent, requireStudent, search as searchStudents, stars } from '../src/services/students';
 import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportPdf, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
 import { diary, results, saveDiary } from '../src/services/grades';
-import { attendance, create as createMeeting, saveAttendance } from '../src/services/meetings';
 import { createItem, items, move } from '../src/services/stock';
 import { createBook, createCopy, giveBack, loan } from '../src/services/library';
 import { deleteDocument, deleteUniform, documents, documentsOverview, replaceFile, requestUniform, swapUniform, uniforms, updateUniformStatus, upload, versions } from '../src/services/student-operations';
@@ -132,15 +131,6 @@ test('matrícula, diário diário e resultado', async () => {
   const absent = await diary(db, 1, schoolClass.id, subject.id, '2031-03-04');
   assert.equal(absent.students[0].attendance, 'F');
   assert.equal(absent.students[0].grade, null);
-});
-
-test('encontros e presença', async () => {
-  const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
-  const meeting = await createMeeting(db, 1, schoolClass.id, '2031-03-01', 'Roda de conversa', null);
-  const roster = await attendance(db, 1, schoolClass.id, meeting.id);
-  assert.equal(roster.length, 1);
-  const saved = await saveAttendance(db, 1, schoolClass.id, meeting.id, [{ enrollment: roster[0].enrollment, status: 'Presente', notes: '' }]);
-  assert.equal(saved[0].status, 'Presente');
 });
 
 test('estoque com saldo e distribuição', async () => {
@@ -326,6 +316,8 @@ test('fases de matrícula: cria e bloqueia nome ou ordem duplicados', async () =
 test('erros do banco são encontrados dentro de causas encadeadas', () => {
   const error = new Error('Failed query', { cause: { code: '23505', constraint: 'enrollment_phases_unit_year_position_key', message: 'duplicate key' } });
   assert.deepEqual(unwrapDatabaseError(error), { code: '23505', constraint: 'enrollment_phases_unit_year_position_key', message: 'duplicate key' });
+  const nested = new Error('Failed query', { cause: { code: '23514', cause: { constraint: 'lesson_plans_level_check', message: 'violates check constraint "lesson_plans_level_check"' } } });
+  assert.deepEqual(unwrapDatabaseError(nested), { code: '23514', constraint: 'lesson_plans_level_check', message: 'violates check constraint "lesson_plans_level_check"' });
 });
 
 test('violações de check informam o campo e a regra', () => {
@@ -357,7 +349,10 @@ test('eventos, galeria e planejamento', async () => {
   assert.equal((await listEvents(db, 1)).length, 1);
   const gallery = await createGallery(db, 1, { title: 'Foto', mediaType: 'IMAGE', eventId: event.id }, new File([new Uint8Array([1])], 'foto.png', { type: 'image/png' }));
   assert.equal(gallery.hasFile, true);
-  assert.equal((await listGallery(db, 1, event.id)).length, 1);
+  const video = await createGallery(db, 1, { title: 'Vídeo', mediaType: 'VIDEO', eventId: event.id }, new File([new Uint8Array([2])], 'filme.mp4', { type: 'video/mp4' }));
+  assert.equal(video.hasFile, true);
+  assert.equal(video.mimeType, 'video/mp4');
+  assert.equal((await listGallery(db, 1, event.id)).length, 2);
   const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
   const subject = (await subjects(db, 1, schoolClass.id))[0];
   const plan = await createLessonPlan(db, 1, await planInput(1, { classId: schoolClass.id, subjectId: subject.id, title: 'Plano', referenceStart: '2031-06-01', referenceEnd: '2031-06-30' }));
@@ -436,6 +431,7 @@ test('pessoas: cadastro, busca, edição e troca de papel', async () => {
   assert.ok((await roles(db, 1, person.id)).includes('Professor'));
   assert.equal((await searchPeople(db, 1, 'Zé', 'Professor', '')).length, 1);
   const candidate = await createStudent(db, 1, { name: 'Rita Papel', birth: '2012-01-01', mother: { name: 'Mãe Rita', phone: '11911112222' } });
+  await assert.rejects(() => changeRole(db, 1, candidate.student.id, 'Professor'), /Aluno ou Fornecedor/);
   const changed = await changeRole(db, 1, candidate.student.id, 'Voluntário');
   assert.equal(changed.category, 'Voluntário');
   assert.equal((await searchStudents(db, 1, 'Rita')).length, 0);

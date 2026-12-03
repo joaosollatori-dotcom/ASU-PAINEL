@@ -147,7 +147,6 @@ export interface StarRating {
   label: string;
   averageGrade: number | null;
   attendance: number | null;
-  meetingAttendance: number | null;
 }
 
 export async function search(db: Database, unit: number, queryText: string): Promise<StudentSummary[]> {
@@ -207,26 +206,21 @@ export async function stars(db: Database, unit: number, studentId: number): Prom
        WHERE e.unit = ${unit} AND e.student = ${studentId} AND dd.had_class) average_grade,
       (SELECT 100.0 * count(*) FILTER (WHERE de.attendance = 'P') / nullif(count(*), 0)
        FROM diary_entries de JOIN enrollments e ON e.id = de.enrollment
-       WHERE e.unit = ${unit} AND e.student = ${studentId}) attendance,
-      (SELECT 100.0 * count(*) FILTER (WHERE a.status = 'Presente') / nullif(count(*), 0)
-       FROM meeting_attendance a JOIN enrollments e ON e.id = a.enrollment
-       WHERE e.unit = ${unit} AND e.student = ${studentId}) meeting_attendance
+       WHERE e.unit = ${unit} AND e.student = ${studentId}) attendance
   `);
   const grade = decimal(found?.average_grade);
   const attendance = decimal(found?.attendance);
-  const meetings = decimal(found?.meeting_attendance);
   const gradeScore = grade == null ? 0 : Math.max(0, Math.min(5, grade / 2.0));
   const attendanceScore = attendance == null ? 0 : Math.max(0, Math.min(5, attendance / 20.0));
-  const meetingScore = meetings == null ? 0 : Math.max(0, Math.min(5, meetings / 20.0));
-  const components = (grade == null ? 0 : 1) + (attendance == null ? 0 : 1) + (meetings == null ? 0 : 1);
-  let score = components === 0 ? 0 : (gradeScore * 0.5 + attendanceScore * 0.3 + meetingScore * 0.2)
-    / (0.5 * (grade == null ? 0 : 1) + 0.3 * (attendance == null ? 0 : 1) + 0.2 * (meetings == null ? 0 : 1));
+  const components = (grade == null ? 0 : 1) + (attendance == null ? 0 : 1);
+  let score = components === 0 ? 0 : (gradeScore * 0.5 + attendanceScore * 0.5)
+    / (0.5 * (grade == null ? 0 : 1) + 0.5 * (attendance == null ? 0 : 1));
   score = Math.round(score * 10) / 10;
   const stars = Math.max(0, Math.min(5, Math.round(score)));
   const label = components === 0 ? 'Sem dados suficientes'
     : score >= 4.5 ? 'Excelente' : score >= 3.5 ? 'Muito bom' : score >= 2.5 ? 'Bom'
     : score >= 1.5 ? 'Atenção' : 'Em construção';
-  return { stars, score, label, averageGrade: round(grade), attendance: round(attendance), meetingAttendance: round(meetings) };
+  return { stars, score, label, averageGrade: round(grade), attendance: round(attendance) };
 }
 
 function decimal(value: unknown): number | null {

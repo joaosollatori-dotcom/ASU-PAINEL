@@ -582,6 +582,9 @@ test('diário diário exige teve aula, marca P/F e imprime o planejamento',async
   assert.equal(await page.locator('#diary-autosave').isVisible(),true);
   const write=writes.find(item=>item.path==='/api/v1/units/1/classes/20/diary');assert.ok(write);
   assert.deepEqual(JSON.parse(write.body),{subject:50,date:'2026-03-01',hadClass:true,entries:[{enrollment:1,grade:8.5,attendance:'P'},{enrollment:2,grade:7,attendance:'F'}]});
+  await page.locator('#diary-filter [name="date"]').fill('2026-03-02');
+  await page.locator('#diary-filter button').click();
+  await page.waitForFunction(()=>location.hash.includes('date=2026-03-02'));
   await page.unroute('**/classes/20/diary*');
 });
 test('diário de classe salva o registro da aula e lança ocorrências automaticamente',async()=>{
@@ -727,7 +730,8 @@ test('uniformes usa ícones para entregar e devolver',async()=>{
   assert.ok(writes.some(item=>item.path.endsWith('/uniforms/71')));
 });
 test('materiais cadastram variações até 50',async()=>{
-  await open('materiais?new=1');
+  await open('materiais');
+  await page.locator('[data-open-item]').click();
   const field=page.locator('#item-form [data-variations-field]');
   assert.equal(await field.isHidden(),true);
   await page.locator('#item-form [data-variations-toggle]').check();
@@ -736,7 +740,7 @@ test('materiais cadastram variações até 50',async()=>{
   await page.locator('#item-form [name="name"]').fill('Camiseta infantil');
   await page.locator('#item-form [name="measure"]').fill('un');
   await page.locator('#item-form [name="variations"]').fill(Array.from({length:51},(_,index)=>`V${index+1}`).join('\n'));
-  await page.locator('#item-form button').click();
+  await page.locator('#item-form button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('salvo'));
   const itemWrite=writes.find(item=>item.path.endsWith('/stock/items'));assert.ok(itemWrite);
   const variations=JSON.parse(itemWrite.body).variations;
@@ -758,24 +762,6 @@ test('estoque cadastra material com variações dentro da movimentação',async(
   const inlineWrite=writes.filter(item=>item.path.endsWith('/stock/items')).at(-1);assert.ok(inlineWrite);
   assert.deepEqual(JSON.parse(inlineWrite.body).variations,['Único']);
 });
-test('presença começa não registrada e salva por encontro com observação',async()=>{
-  await page.route('**/meetings*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:70,date:'2026-11-28',topic:'Encontro'}])}));
-  await page.route('**/meetings/70/attendance',route=>{
-    if(route.request().method()==='PUT'){writes.push({path:route.request().url(),body:route.request().postData()});}
-    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{enrollment:30,studentName:'Participante',status:'Não registrada',notes:''}])});
-  });
-  await open('encontros?class=20&meeting=70');const attendanceRow=page.locator('.attendance-row[data-enrollment="30"]');
-  assert.equal(await attendanceRow.locator('[data-attendance-p]').isChecked(),false);assert.equal(await attendanceRow.locator('[data-attendance-f]').isChecked(),false);
-  await attendanceRow.locator('[data-attendance-p]').check();await attendanceRow.locator('.attendance-notes').fill('Acompanhamento');await page.locator('#attendance-form button').click();
-  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Chamada salva.');assert.deepEqual(JSON.parse(writes[0].body).entries,[{enrollment:30,status:'Presente',notes:'Acompanhamento'}]);
-});
-test('atividade sem notas conduz a encontros e não apresenta boletim',async()=>{
-  await page.route('**/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(classes.map(item=>({...item,evaluationMode:'Frequência',evaluationModes:['Frequência']})))}));
-  await page.route('**/academic/subjects*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:50,schoolClass:20,name:'Matemática',teacherName:'Educador',evaluationMode:'Frequência',evaluationModes:['Frequência']}])}));
-  await open('resultados?class=20');assert.match(await page.locator('#app').innerText(),/Não há resultado classificatório/);assert.equal(await page.locator('#app a[href="#encontros?class=20"]').count(),1);
-  await page.unroute('**/academic/classes');
-  await page.unroute('**/academic/subjects*');
-});
 test('pendência de documento não exige arquivo fictício',async()=>{
   await open('documentos-aluno?student=2');
   assert.equal(await page.locator('[data-expectation]').count(),2);
@@ -796,9 +782,59 @@ test('saúde distingue desconhecimento e ausência declarada',async()=>{
   await open('alunos?new=1');assert.equal(await page.locator('[name="allergiesState"]').inputValue(),'Não informado');assert.equal(await page.locator('[name="allergies"]').isDisabled(),true);
   await page.locator('details').filter({has:page.locator('[name="allergiesState"]')}).locator('summary').click();await page.locator('[name="allergiesState"]').selectOption('Descrição informada');assert.equal(await page.locator('[name="allergies"]').isDisabled(),false);
 });
+test('galeria e eventos usam modais, agrupamento e filtro universal',async()=>{
+  const events=[{id:70,title:'Festa Junina',startsAt:'2026-06-01T10:00',location:'Pátio',status:'PLANEJADO',checklist:'Som'},{id:71,title:'Mostra Cultural',startsAt:'2026-09-10T09:00',location:'Auditório',status:'PLANEJADO',checklist:''}];
+  await page.route('**/events',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(events)}));
+  await page.route('**/gallery*',route=>{
+    if(route.request().method()==='POST'){writes.push({path:route.request().url(),body:route.request().postData()});return route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:90})});}
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+      {id:80,title:'Foto da festa',mediaType:'IMAGE',eventId:70,eventTitle:'Festa Junina',eventDate:'2026-06-01',hasFile:true,url:''},
+      {id:81,title:'Vídeo da mostra',mediaType:'VIDEO',eventId:71,eventTitle:'Mostra Cultural',eventDate:'2026-09-10',hasFile:false,url:'https://example.com/video.mp4'}
+    ])});
+  });
+  await open('galeria');
+  assert.equal(await page.locator('.gallery-group').count(),2);
+  assert.equal(await page.locator('#advanced-filter-slot #gallery-event-filter-form').count(),1);
+  await page.locator('[data-open-gallery]').click();
+  assert.equal(await page.locator('#gallery-dialog').evaluate(dialog=>dialog.open),true);
+  assert.match(await page.locator('#gallery-form input[type="file"]').getAttribute('accept'),/video/);
+  await page.locator('#gallery-form [name="title"]').fill('Novo vídeo');
+  await page.locator('#gallery-form [name="eventId"]').selectOption('70');
+  await page.locator('#gallery-form [name="mediaType"]').selectOption('VIDEO');
+  await page.locator('#gallery-form [name="url"]').fill('https://example.com/novo.mp4');
+  await page.locator('#gallery-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Mídia adicionada'));
+  const galleryWrite=writes.find(item=>item.path.endsWith('/gallery'));assert.ok(galleryWrite);assert.match(galleryWrite.body,/name="mediaType"\r?\n\r?\nVIDEO/);
+  await open('eventos');
+  await page.locator('[data-open-event]').waitFor();
+  assert.equal(await page.locator('[data-open-event]').count(),1);
+  await page.locator('[data-open-event]').click();
+  assert.equal(await page.locator('#event-dialog').evaluate(dialog=>dialog.open),true);
+  await page.locator('[data-close-event]').first().click();
+  await page.locator('[data-edit-event="70"]').click();
+  assert.equal(await page.locator('#event-form [name="title"]').inputValue(),'Festa Junina');
+});
+
+test('obras e educadores cadastram por modal com ações no título',async()=>{
+  await page.route('**/api/v1/units/1/people',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([...people,{id:80,unit:1,name:'Pessoa Nova',birth:'1990-01-01',category:'Funcionário',phone:'',email:''}])}));
+  await open('acervo');
+  assert.equal(await page.locator('[data-open-book]').count(),1);
+  await page.locator('[data-open-book]').click();
+  assert.equal(await page.locator('#book-dialog').evaluate(dialog=>dialog.open),true);
+  assert.equal(await page.locator('#book-form').isVisible(),true);
+  await page.locator('[data-close-book]').first().click();
+  await go('anos?tab=educadores');
+  await page.locator('[data-open-educator]').click();
+  const options=await page.locator('#educator-form [name="person"] option').allTextContents();
+  assert.ok(options.some(text=>text.includes('Pessoa Nova')));
+  await page.locator('#educator-form [name="person"]').selectOption('80');
+  await page.locator('#educator-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('educador'));
+  const roleWrite=writes.find(item=>item.path.endsWith('/people/80/role'));assert.ok(roleWrite);assert.deepEqual(JSON.parse(roleWrite.body),{role:'Professor'});
+});
 test('todas as áreas abrem sem erro de execução',async()=>{
  await open('inicio');
- for(const route of ['unidades','pessoas','alunos','prematriculas','matriculas','historico-unidade','documentos-aluno','uniformes','config-matriculas','anos','turmas','disciplinas','encontros','diario','resultados','acervo','exemplares','emprestimos','materiais','almoxarifado','conexao']){
+ for(const route of ['unidades','pessoas','alunos','prematriculas','matriculas','historico-unidade','documentos-aluno','uniformes','config-matriculas','anos','turmas','disciplinas','diario','resultados','acervo','exemplares','emprestimos','materiais','almoxarifado','conexao']){
   await go(route);assert.equal(await page.locator('#app .operation-error').count(),0,route);assert.doesNotMatch(await page.locator('#app h1').innerText(),/Não foi possível/);assert.doesNotMatch(await page.locator('#app').innerText(),/cód\./,route);assert.equal(await page.locator('#app .status').count(),0,route);assert.deepEqual(errors,[],route);
  }
  if(process.env.ASU_SCREENSHOT){await go('alunos?student=2');await page.screenshot({path:process.env.ASU_SCREENSHOT,fullPage:true});}
@@ -1843,7 +1879,7 @@ test('planejamento usa modal, filtra por data, imprime e reutiliza por linha',as
 
 test('anos letivos reúne vagas, matérias e educadores em abas',async()=>{
   await open('anos');
-  assert.deepEqual(await page.locator('.module-tabs .diary-tab').allTextContents(),['Anos letivos','Vagas','Matérias','Educadores']);
+  assert.deepEqual(await page.locator('.module-tabs .diary-tab').allTextContents(),['Anos letivos','Turmas','Vagas','Matérias','Educadores']);
   await page.locator('.module-tabs a[href="#anos?tab=vagas"]').click();
   await page.locator('#app h1').filter({hasText:'Vagas'}).waitFor();
   assert.deepEqual(await page.locator('#app table thead th').allTextContents(),['Turma','Classe','Ano','Turno','Capacidade','Ocupação','Disponíveis','Ações']);
@@ -1899,7 +1935,7 @@ test('sidebar mantém apenas os módulos que ainda têm página própria',async(
   await open('inicio');
   const nav=await page.locator('#main-nav').innerText();
   for(const label of ['Matérias e educadores','Revisão pedagógica','Eventos','Galeria','Diário de classe','Resultados'])assert.doesNotMatch(nav,new RegExp(label));
-  assert.match(nav,/Turmas/);
+  assert.doesNotMatch(nav,/Turmas/);
   assert.match(nav,/Calendário/);
   assert.match(nav,/Planejamento de aulas/);
 });
