@@ -25,6 +25,7 @@ import { addRoles, changeRole, createPerson, roles, search as searchPeople, upda
 import { developmentContext } from '../src/auth/context';
 import { createRequiredDocument, expectations, requiredDocuments, saveExpectation } from '../src/services/student-operations';
 import { unwrapDatabaseError } from '../src/lib/errors';
+import { ensurePedagogicalSchema } from '../src/db/schema-bootstrap';
 import { eventInputSchema, lessonPlanInputSchema, parseValue } from '../src/lib/validation';
 
 const root = path.join(import.meta.dirname, '..');
@@ -452,4 +453,13 @@ test('validação aceita campos opcionais ausentes', () => {
   assert.deepEqual(plan.bnccSkills, []);
   const event = parseValue(eventInputSchema, { title: 'Evento mínimo' });
   assert.equal(event.status, '');
+});
+
+test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
+  await pglite.exec('ALTER TABLE asu.lesson_plans ENABLE ROW LEVEL SECURITY');
+  await ensurePedagogicalSchema(db);
+  const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
+  assert.equal(rls.rows[0].relrowsecurity, false);
+  const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
+  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'pedagogical-20261203']);
 });

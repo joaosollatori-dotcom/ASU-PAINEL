@@ -24,6 +24,7 @@ npx wrangler deploy --dry-run --outdir=dist
 - Colunas `bigint`/`numeric` chegam como string pelo `postgres.js`; converta com `Number()`.
 - `src/db/schema.ts` serve ao `drizzle-kit`; o runtime usa SQL tipado.
 - Mutações que gravam em mais de uma tabela usam `withTransaction`/`transaction` de `src/db/client.ts`.
+- O schema `asu` não é exposto pelo PostgREST (apenas `public`/`graphql_public`), então RLS nele não protege nada externamente e bloqueia o Worker, que usa um único usuário e valida permissões no código. `20261203120000_disable_asu_rls.sql` e o bootstrap (`ensurePedagogicalSchema`) desabilitam RLS no schema; não reative.
 - Cada requisição usa um cliente `postgres.js` com `max: 1`; não abra outra conexão dentro de uma transação.
 - Testes de serviço usam PGlite com um adaptador que devolve `result.rows` (o `postgres.js` devolve array direto).
 
