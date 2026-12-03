@@ -2550,6 +2550,29 @@ function enhanceClassPickers(root = document, { refresh = false } = {}) {
   });
 }
 
+function enhanceSubjectPicker(root = document) {
+  const classSelect = root.querySelector('select[name="classId"]');
+  const subjectSelect = root.querySelector('select[name="subjectId"]');
+  if (!classSelect || !subjectSelect || subjectSelect.dataset.subjectReady) return;
+  subjectSelect.dataset.subjectReady = "1";
+  const placeholder = subjectSelect.querySelector('option[value=""]')?.textContent || "Selecione a matéria";
+  const subjects = [...subjectSelect.options].filter(option => option.value).map(option => ({
+    id: option.value,
+    classId: String(option.dataset.class || ""),
+    label: option.textContent,
+  }));
+  const apply = () => {
+    const classId = classSelect.value;
+    const current = subjectSelect.value;
+    const linked = classId ? subjects.filter(item => item.classId === classId) : [];
+    subjectSelect.innerHTML = `<option value="">${esc(placeholder)}</option>` + linked.map(item =>
+      `<option value="${item.id}" ${item.id === current ? "selected" : ""}>${esc(item.label)}</option>`).join("");
+    if (!linked.some(item => item.id === current)) subjectSelect.value = "";
+  };
+  classSelect.addEventListener("change", apply);
+  apply();
+}
+
 function enhanceTagFields(root) {
   for (const field of root.querySelectorAll("[data-tag-field]")) {
     if (field.dataset.tagReady) continue;
@@ -2739,6 +2762,7 @@ function enhancePage(route) {
     form.addEventListener("invalid",event=>{const section=event.target.closest("details");if(section)section.open=true;},true);
   }
   enhanceClassPickers(app);
+  enhanceSubjectPicker(app);
   enhanceTagFields(app);
   enhanceResourceFields(app);
   app.oninput = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
