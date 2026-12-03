@@ -39,6 +39,22 @@ let yearA: number;
 let classA: number;
 let classB: number;
 let teacher: number;
+let subjectB: number;
+
+const planTexts = {
+  objective: 'Objetivo da aula',
+  bnccSkills: ['EF05MA03'],
+  methodology: 'Metodologia',
+  activities: 'Atividades',
+  provocation: 'Pergunta provocadora',
+  referencesText: 'Referências e materiais',
+  warmup: 'Acolhida',
+  creation: 'Criação',
+  sharing: 'Compartilhamento',
+  resources: 'Recursos',
+  evaluation: 'Avaliação',
+  notes: 'Observações',
+};
 let student: number;
 let subjectA: number;
 
@@ -96,6 +112,7 @@ before(async () => {
   teacher = professor.id;
   const subject = await createSubject(db, unitA, { schoolClass: classA, name: 'Matemática', teacher, evaluationMode: 'Notas' });
   subjectA = subject.id;
+  subjectB = (await createSubject(db, unitA, { schoolClass: classB, name: 'Matemática', evaluationMode: 'Notas' })).id;
   const aluno = await createStudent(db, unitA, { name: 'Aluno Arquitetura', birth: '2010-01-01', mother: { name: 'Mãe Arquitetura', phone: '11999998888' } });
   student = aluno.student.id;
   await createEnrollment(db, unitA, student, classA, 'Teste de arquitetura');
@@ -137,47 +154,45 @@ test('estrutura acadêmica: períodos, calendário, horários e aulas programada
 
 test('planejamento multinível, versões e fluxo de aprovação', async () => {
   const period = (await periods(db, unitA, yearA))[0];
+  const basePlan = { ...planTexts, classId: classA, subjectId: subjectA, teacherId: teacher, periodId: period.id, scheduledOn: '2026-03-02' };
   const annual = await createPlan(db, unitA, {
+    ...basePlan,
     title: 'Planejamento anual',
     level: 'ANNUAL',
-    teacherId: teacher,
     referenceStart: '2026-02-01',
     referenceEnd: '2026-12-15',
   });
   const byPeriod = await createPlan(db, unitA, {
+    ...basePlan,
     title: 'Planejamento do 1º bimestre',
     level: 'PERIOD',
     parentId: annual.id,
-    periodId: period.id,
-    teacherId: teacher,
     referenceStart: '2026-02-01',
     referenceEnd: '2026-04-30',
   });
   const monthly = await createPlan(db, unitA, {
+    ...basePlan,
     title: 'Planejamento de março',
     level: 'MONTHLY',
     parentId: byPeriod.id,
-    teacherId: teacher,
     referenceStart: '2026-03-01',
     referenceEnd: '2026-03-31',
   });
   const weekly = await createPlan(db, unitA, {
+    ...basePlan,
     title: 'Semana de 2 a 6 de março',
     level: 'WEEKLY',
     parentId: monthly.id,
-    teacherId: teacher,
     referenceStart: '2026-03-02',
     referenceEnd: '2026-03-06',
   });
   const lesson = await createPlan(db, unitA, {
+    ...basePlan,
     title: 'Aula de frações',
     level: 'LESSON',
     parentId: weekly.id,
-    classId: classA,
-    subjectId: subjectA,
-    teacherId: teacher,
-    scheduledOn: '2026-03-02',
-    bnccSkills: ['EF05MA03'],
+    referenceStart: '2026-03-02',
+    referenceEnd: '2026-03-06',
     methodology: 'Resolução de problemas',
     activities: 'Jogo de frações',
   });
@@ -192,13 +207,12 @@ test('planejamento multinível, versões e fluxo de aprovação', async () => {
   assert.equal((await planVersions(db, unitA, lesson.id)).length, 1);
 
   const revised = await updatePlan(db, unitA, lesson.id, {
+    ...basePlan,
     title: 'Aula de frações revisada',
     level: 'LESSON',
     parentId: weekly.id,
-    classId: classA,
-    subjectId: subjectA,
-    teacherId: teacher,
-    scheduledOn: '2026-03-02',
+    referenceStart: '2026-03-02',
+    referenceEnd: '2026-03-06',
     bnccSkills: ['EF05MA03', 'EF05MA04'],
     objective: 'Comparar frações.',
   });
@@ -215,7 +229,7 @@ test('planejamento multinível, versões e fluxo de aprovação', async () => {
   await commentPlan(db, unitA, lesson.id, 'Comentário da coordenação.');
   assert.equal((await planReviews(db, unitA, lesson.id)).at(-1)?.action, 'COMMENT');
 
-  const copied = await copyPlan(db, unitA, lesson.id, { title: 'Cópia da aula', classId: classB, subjectId: null });
+  const copied = await copyPlan(db, unitA, lesson.id, { title: 'Cópia da aula', classId: classB, subjectId: subjectB });
   assert.match(copied.title, /Cópia da aula/);
   assert.equal(copied.status, 'RASCUNHO');
   assert.equal(copied.classId, classB);
@@ -242,35 +256,47 @@ test('materiais didáticos: cadastro e vínculo com o planejamento', async () =>
   const content = await materialFile(db, unitA, withFile.id, withFile.files[0].id);
   assert.deepEqual([...content.content], [1, 2, 3]);
 
+  const period = (await periods(db, unitA, yearA))[0];
   const plan = await createPlan(db, unitA, {
+    ...planTexts,
     title: 'Aula com materiais',
     level: 'LESSON',
     classId: classA,
     subjectId: subjectA,
     teacherId: teacher,
+    periodId: period.id,
+    scheduledOn: '2026-03-02',
     materialIds: [material.id],
   });
   assert.deepEqual(plan.materialIds, [material.id]);
 
   const updated = await updatePlan(db, unitA, plan.id, {
+    ...planTexts,
     title: plan.title,
     level: 'LESSON',
     classId: classA,
     subjectId: subjectA,
     teacherId: teacher,
+    periodId: period.id,
+    scheduledOn: '2026-03-02',
     materialIds: [],
   });
   assert.deepEqual(updated.materialIds, []);
 });
 
 test('diário realizado: registro, atividades e ocorrências', async () => {
+  const period = (await periods(db, unitA, yearA))[0];
   const plan = await createPlan(db, unitA, {
+    ...planTexts,
     title: 'Aula para registro',
     level: 'LESSON',
     classId: classA,
     subjectId: subjectA,
     teacherId: teacher,
+    periodId: period.id,
     scheduledOn: '2026-03-09',
+    referenceStart: '2026-03-09',
+    referenceEnd: '2026-03-09',
   });
   const record = await createRecord(db, unitA, {
     planId: plan.id,

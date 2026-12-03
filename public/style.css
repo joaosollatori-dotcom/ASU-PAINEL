@@ -342,6 +342,7 @@ form.panel label > .field-caption, .form-grid label > .field-caption { display: 
 .form-grid small, form.panel label small { color: var(--text-tertiary); font-size: 11px; font-weight: 400; line-height: 1.4; }
 .tag-field { grid-column: 1 / -1; display: grid; gap: 6px; color: var(--text-secondary); font-size: 13px; font-weight: 500; }
 .tag-field > .field-caption { display: flex; align-items: flex-end; min-height: 36px; }
+.tag-field.is-invalid .tag-entry input { border-color: #d92d20; }
 .tag-entry input { width: 100%; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .tag-item { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 4px 4px 12px; border: 1px solid var(--separator); border-radius: 999px; background: var(--fill); color: var(--text); font-size: 13px; font-weight: 500; }

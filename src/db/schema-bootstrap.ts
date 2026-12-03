@@ -112,6 +112,23 @@ const MATERIALS_STATEMENTS: string[] = [
 
 const PEDAGOGICAL_KEY = 'pedagogical-20261203';
 const RLS_KEY = 'asu-rls-20261203';
+const LEGACY_KEY = 'lesson-plans-legacy-20261203';
+const SECTION_KEY = 'lesson-plans-section-20261203';
+
+// Bancos antigos criaram estas colunas como NOT NULL; o serviço passou a preenchê-las.
+const LEGACY_COLUMNS = [
+  'ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS school_class INTEGER NOT NULL DEFAULT 0',
+  "ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS period_type TEXT NOT NULL DEFAULT ''",
+  'ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS starts_on DATE NOT NULL DEFAULT CURRENT_DATE',
+  'ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS ends_on DATE NOT NULL DEFAULT CURRENT_DATE',
+];
+
+// A turma é opcional no formulário; a classe é derivada da turma escolhida.
+const SECTION_COLUMNS = [
+  "ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS section TEXT NOT NULL DEFAULT ''",
+  'ALTER TABLE lesson_plans ALTER COLUMN school_class DROP NOT NULL',
+  "UPDATE lesson_plans lp SET section = coalesce(c.section, '') FROM classes c WHERE c.id = lp.class AND c.unit = lp.unit AND lp.section = ''",
+];
 
 // O schema `asu` não é exposto pelo PostgREST (apenas public/graphql_public) e o
 // Worker usa um único usuário, aplicando autorização no código. RLS aqui não
@@ -139,8 +156,14 @@ export function ensurePedagogicalSchema(db: Database): Promise<void> {
     await applyMaterials(db).catch((error) => {
       console.error('Falha ao aplicar o esquema de materiais:', error);
     });
-    await disableAsuRls(db).catch((error) => {
+    await runOnce(db, RLS_KEY, DISABLE_RLS).catch((error) => {
       console.error('Falha ao desabilitar RLS no esquema asu:', error);
+    });
+    await runOnce(db, LEGACY_KEY, LEGACY_COLUMNS).catch((error) => {
+      console.error('Falha ao garantir colunas legadas de lesson_plans:', error);
+    });
+    await runOnce(db, SECTION_KEY, SECTION_COLUMNS).catch((error) => {
+      console.error('Falha ao garantir a coluna de classe em lesson_plans:', error);
     });
   })();
   return ready;
@@ -182,9 +205,11 @@ async function applyMaterials(db: Database): Promise<void> {
   await markApplied(db, MATERIALS_KEY);
 }
 
-async function disableAsuRls(db: Database): Promise<void> {
+async function runOnce(db: Database, key: string, statements: string | string[]): Promise<void> {
   await markerTable(db);
-  if (await applied(db, RLS_KEY)) return;
-  await db.execute(sql.raw(DISABLE_RLS));
-  await markApplied(db, RLS_KEY);
+  if (await applied(db, key)) return;
+  for (const statement of Array.isArray(statements) ? statements : [statements]) {
+    await db.execute(sql.raw(statement));
+  }
+  await markApplied(db, key);
 }

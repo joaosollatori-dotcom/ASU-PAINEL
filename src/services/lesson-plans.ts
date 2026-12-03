@@ -35,6 +35,11 @@ export interface LessonPlan {
   periodName: string;
   referenceStart: string | null;
   referenceEnd: string | null;
+  schoolClass: number | null;
+  periodType: string;
+  startsOn: string | null;
+  endsOn: string | null;
+  section: string;
   objective: string;
   provocation: string;
   referencesText: string;
@@ -70,7 +75,7 @@ export interface LessonPlanInput {
   classId?: number | null;
   subjectId?: number | null;
   teacherId?: number | null;
-  title: string;
+  title?: string;
   scheduledOn?: string | null;
   status?: string;
   level?: string | null;
@@ -209,7 +214,10 @@ export async function list(db: Database, unit: number, filter: number | null | L
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT lp.id, lp.unit, lp.class "classId", lp.subject "subjectId", lp.teacher "teacherId", lp.title,
            lp.scheduled_on "scheduledOn", lp.status, lp.level, lp.parent "parentId", lp.period "periodId",
-           lp.reference_start "referenceStart", lp.reference_end "referenceEnd", lp.objective, lp.provocation,
+           lp.reference_start "referenceStart", lp.reference_end "referenceEnd",
+           lp.school_class "schoolClass", lp.period_type "periodType", lp.starts_on "startsOn", lp.ends_on "endsOn",
+           lp.section,
+           lp.objective, lp.provocation,
            lp.references_text "referencesText", lp.warmup, lp.creation, lp.sharing, lp.resources, lp.methodology,
            lp.activities, lp.evaluation, lp.notes, lp.bncc_skills "bnccSkills", lp.current_version "currentVersion",
            lp.approved_version "approvedVersion", lp.submitted_at "submittedAt", lp.approved_at "approvedAt",
@@ -260,6 +268,11 @@ function toPlan(entry: Record<string, unknown>): LessonPlan {
     periodName: String(entry.periodName ?? ''),
     referenceStart: dateOnly(entry.referenceStart),
     referenceEnd: dateOnly(entry.referenceEnd),
+    schoolClass: entry.schoolClass == null ? null : Number(entry.schoolClass),
+    periodType: String(entry.periodType ?? ''),
+    startsOn: dateOnly(entry.startsOn),
+    endsOn: dateOnly(entry.endsOn),
+    section: String(entry.section ?? ''),
     objective: String(entry.objective ?? ''),
     provocation: String(entry.provocation ?? ''),
     referencesText: String(entry.referencesText ?? ''),
@@ -317,14 +330,20 @@ export async function get(db: Database, unit: number, id: number): Promise<Lesso
 
 async function createImpl(db: Database, unit: number, input: LessonPlanInput): Promise<LessonPlan> {
   await requireUnit(db, unit);
-  const level = normalizeLevel(input.level) ?? 'LESSON';
-  await validate(db, unit, level, input);
+  const level = normalizeLevel(input.level);
+  if (!level) throw new BusinessError('Selecione o nível do planejamento.');
+  const section = await validate(db, unit, level, input);
+  const title = clean(input.title) || 'Planejamento sem título';
   const id = await scalar<number>(db, sql`
-    INSERT INTO lesson_plans(unit, class, subject, teacher, title, scheduled_on, status, level, parent, period,
-      reference_start, reference_end, objective, provocation, references_text, warmup, creation, sharing, resources,
-      methodology, activities, evaluation, notes, bncc_skills, current_version)
-    VALUES (${unit}, ${input.classId ?? null}, ${input.subjectId ?? null}, ${input.teacherId ?? null}, ${input.title.trim()},
-      ${parseDate(input.scheduledOn)}, 'RASCUNHO', ${level}, ${input.parentId ?? null}, ${input.periodId ?? null},
+    INSERT INTO lesson_plans(unit, class, school_class, section, subject, teacher, title, scheduled_on, starts_on, ends_on,
+      period_type, status, level, parent, period, reference_start, reference_end, objective, provocation,
+      references_text, warmup, creation, sharing, resources, methodology, activities, evaluation, notes,
+      bncc_skills, current_version)
+    VALUES (${unit}, ${input.classId ?? null}, ${input.classId ?? null}, ${section}, ${input.subjectId ?? null}, ${input.teacherId ?? null},
+      ${title}, ${parseDate(input.scheduledOn)},
+      coalesce(${parseDate(input.referenceStart)}::date, ${parseDate(input.scheduledOn)}::date, current_date),
+      coalesce(${parseDate(input.referenceEnd)}::date, ${parseDate(input.scheduledOn)}::date, ${parseDate(input.referenceStart)}::date, current_date),
+      ${level}, 'RASCUNHO', ${level}, ${input.parentId ?? null}, ${input.periodId ?? null},
       ${parseDate(input.referenceStart)}, ${parseDate(input.referenceEnd)}, ${clean(input.objective)}, ${clean(input.provocation)},
       ${clean(input.referencesText)}, ${clean(input.warmup)}, ${clean(input.creation)}, ${clean(input.sharing)},
       ${clean(input.resources)}, ${clean(input.methodology)}, ${clean(input.activities)}, ${clean(input.evaluation)},
@@ -342,11 +361,17 @@ async function updateImpl(db: Database, unit: number, id: number, input: LessonP
     throw new BusinessError('O planejamento está em análise e não pode ser editado.');
   }
   const level = normalizeLevel(input.level) ?? current.level;
-  await validate(db, unit, level, input);
+  const section = await validate(db, unit, level, input);
+  const title = clean(input.title) || current.title || 'Planejamento sem título';
   const nextVersion = current.currentVersion + 1;
   await db.execute(sql`
-    UPDATE lesson_plans SET class = ${input.classId ?? null}, subject = ${input.subjectId ?? null},
-      teacher = ${input.teacherId ?? null}, title = ${input.title.trim()}, scheduled_on = ${parseDate(input.scheduledOn)},
+    UPDATE lesson_plans SET class = ${input.classId ?? null}, school_class = ${input.classId ?? null},
+      section = ${section},
+      subject = ${input.subjectId ?? null},
+      teacher = ${input.teacherId ?? null}, title = ${title}, scheduled_on = ${parseDate(input.scheduledOn)},
+      starts_on = coalesce(${parseDate(input.referenceStart)}::date, ${parseDate(input.scheduledOn)}::date, current_date),
+      ends_on = coalesce(${parseDate(input.referenceEnd)}::date, ${parseDate(input.scheduledOn)}::date, ${parseDate(input.referenceStart)}::date, current_date),
+      period_type = ${level},
       level = ${level}, parent = ${input.parentId ?? null}, period = ${input.periodId ?? null},
       reference_start = ${parseDate(input.referenceStart)}, reference_end = ${parseDate(input.referenceEnd)},
       objective = ${clean(input.objective)}, provocation = ${clean(input.provocation)},
@@ -369,10 +394,41 @@ async function removeImpl(db: Database, unit: number, id: number): Promise<void>
   if (changed == null) throw new NotFoundError('Planejamento não encontrado nesta unidade.');
 }
 
-async function validate(db: Database, unit: number, level: LessonLevel, input: LessonPlanInput): Promise<void> {
-  if (!input || !input.title || input.title.trim() === '') throw new BusinessError('Informe o título do planejamento.');
-  if (input.classId != null && !(await exists(db, sql`SELECT EXISTS(SELECT 1 FROM classes WHERE id = ${input.classId} AND unit = ${unit})`))) {
-    throw new BusinessError('Turma inválida para esta unidade.');
+const REQUIRED_TEXTS: Array<[string, (input: LessonPlanInput) => string]> = [
+  ['o objetivo', (input) => clean(input.objective)],
+  ['as habilidades BNCC', (input) => normalizeSkills(input.bnccSkills).join(', ')],
+  ['a metodologia', (input) => clean(input.methodology)],
+  ['as atividades', (input) => clean(input.activities)],
+  ['a pergunta provocadora', (input) => clean(input.provocation)],
+  ['a avaliação', (input) => clean(input.evaluation)],
+  ['as observações', (input) => clean(input.notes)],
+];
+
+async function validate(db: Database, unit: number, level: LessonLevel, input: LessonPlanInput): Promise<string> {
+  const start = parseDate(input.referenceStart);
+  const end = parseDate(input.referenceEnd);
+  if (start && end && start > end) throw new BusinessError('O fim da referência deve ser posterior ao início.');
+  if (!clean(input.title)) throw new BusinessError('Informe o título do planejamento.');
+  if (input.classId == null) throw new BusinessError('Selecione a turma.');
+  if (input.subjectId == null) throw new BusinessError('Selecione a matéria.');
+  if (input.teacherId == null) throw new BusinessError('Selecione o educador.');
+  if (input.periodId == null) throw new BusinessError('Selecione o período.');
+  if (!parseDate(input.scheduledOn)) throw new BusinessError('Informe a data da aula.');
+  for (const [label, read] of REQUIRED_TEXTS) {
+    if (!read(input)) throw new BusinessError(`Informe ${label}.`);
+  }
+  let section = '';
+  if (input.classId != null) {
+    const found = await row<Record<string, unknown>>(db, sql`
+      SELECT c.section, c.group_name "groupName",
+             (SELECT count(*) FROM classes s WHERE s.unit = c.unit AND s.group_name = c.group_name) siblings
+      FROM classes c WHERE c.id = ${input.classId} AND c.unit = ${unit}
+    `);
+    if (!found) throw new BusinessError('Turma inválida para esta unidade.');
+    section = clean(found.section);
+    if (!section && clean(found.groupName) && Number(found.siblings) > 1) {
+      throw new BusinessError('Selecione a classe da turma.');
+    }
   }
   if (input.subjectId != null) {
     if (input.classId == null || !(await exists(db, sql`
@@ -399,9 +455,7 @@ async function validate(db: Database, unit: number, level: LessonLevel, input: L
     if (!parent) throw new BusinessError('Planejamento superior não encontrado nesta unidade.');
     if (String(parent.level) !== expected) throw new BusinessError(`O planejamento superior deve ser do nível ${expected}.`);
   }
-  if (input.referenceStart != null && input.referenceEnd != null && input.referenceStart > input.referenceEnd) {
-    throw new BusinessError('O fim da referência deve ser posterior ao início.');
-  }
+  return section;
 }
 
 async function syncSkills(db: Database, unit: number, planId: number, skills: string[] | undefined): Promise<void> {
@@ -520,8 +574,8 @@ async function copyImpl(
     subjectId: input.subjectId === undefined ? source.subjectId : input.subjectId,
     teacherId: source.teacherId,
     scheduledOn: input.scheduledOn === undefined ? source.scheduledOn : input.scheduledOn,
-    referenceStart: source.referenceStart,
-    referenceEnd: source.referenceEnd,
+    referenceStart: source.referenceStart ?? source.startsOn ?? source.scheduledOn,
+    referenceEnd: source.referenceEnd ?? source.endsOn ?? source.scheduledOn ?? source.startsOn,
     objective: source.objective,
     provocation: source.provocation,
     referencesText: source.referencesText,
