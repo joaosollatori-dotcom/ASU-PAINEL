@@ -3,7 +3,7 @@ import { cors } from 'hono/cors';
 import type { AppEnv } from './types';
 import { config } from './env';
 import { sql } from './db/client';
-import { HttpError, unwrapDatabaseError } from './lib/errors';
+import { checkConstraintMessage, HttpError, unwrapDatabaseError } from './lib/errors';
 import {
   accessUnitMiddleware,
   authMiddleware,
@@ -116,7 +116,7 @@ app.onError((error, c) => {
           : 'Já existe um registro com estes dados. Verifique os campos únicos.'
       : databaseError.code === '23503'
         ? 'A operação depende de um vínculo que não existe. Revise a seleção.'
-        : 'Um valor informado não atende às regras do cadastro.';
+        : checkConstraintMessage(databaseError.constraint);
     return c.json(
       {
         timestamp: new Date().toISOString(),

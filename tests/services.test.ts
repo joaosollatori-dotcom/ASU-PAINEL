@@ -25,7 +25,7 @@ import type { AppConfig } from '../src/env';
 import { addRoles, changeRole, createPerson, roles, search as searchPeople, updatePerson } from '../src/services/people';
 import { developmentContext } from '../src/auth/context';
 import { createRequiredDocument, expectations, requiredDocuments, saveExpectation } from '../src/services/student-operations';
-import { unwrapDatabaseError } from '../src/lib/errors';
+import { checkConstraintMessage, unwrapDatabaseError } from '../src/lib/errors';
 import { ensurePedagogicalSchema } from '../src/db/schema-bootstrap';
 import { eventInputSchema, lessonPlanInputSchema, parseValue } from '../src/lib/validation';
 
@@ -326,6 +326,13 @@ test('fases de matrícula: cria e bloqueia nome ou ordem duplicados', async () =
 test('erros do banco são encontrados dentro de causas encadeadas', () => {
   const error = new Error('Failed query', { cause: { code: '23505', constraint: 'enrollment_phases_unit_year_position_key', message: 'duplicate key' } });
   assert.deepEqual(unwrapDatabaseError(error), { code: '23505', constraint: 'enrollment_phases_unit_year_position_key', message: 'duplicate key' });
+});
+
+test('violações de check informam o campo e a regra', () => {
+  assert.equal(checkConstraintMessage('diary_entries_grade_check'), 'A nota deve estar entre 0 e 10.');
+  assert.equal(checkConstraintMessage('classes_capacity_check'), 'A capacidade da turma deve ser maior que zero.');
+  assert.equal(checkConstraintMessage('years_min_attendance_check'), 'A frequência mínima deve estar entre 0 e 100.');
+  assert.match(checkConstraintMessage('nova_regra_check'), /nova regra/);
 });
 
 test('pré-matrícula de aluno existente', async () => {
