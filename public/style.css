@@ -438,6 +438,11 @@ form.panel.filter-panel > button:only-child { margin-top: 0; }
 .field-required-error { display: block; margin-top: 4px; font-weight: 600; }
 .has-required-error .file-control,
 .has-required-error .tag-entry { border-color: var(--danger); }
+.field-full { width: 100%; grid-column: 1 / -1; }
+.field-full textarea { width: 100%; box-sizing: border-box; }
+.tag-limit { display: block; margin-top: 4px; color: var(--text-tertiary); font-size: 12px; }
+.lesson-attachments-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.attachment-counter { color: var(--text-tertiary); font-size: 12px; font-weight: 600; }
 
 /* Divulgação progressiva */
 details { margin: 16px 0; overflow: clip; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); }
