@@ -60,6 +60,8 @@
   --page-gutter: clamp(20px, 4vw, 48px);
   --modal-gap: clamp(8px, 2.5vw, 20px);
   --modal-padding: clamp(14px, 2.5vw, 24px);
+  --modal-width: 90vw;
+  --modal-max-height: 90dvh;
   --control-height: 44px;
   --transition: 180ms cubic-bezier(.2, .8, .2, 1);
 }
@@ -315,7 +317,7 @@ td form.panel { display: inline-block; margin: 0; padding: 0; border: 0; backgro
 .enrollment-action-operations > strong { display: block; margin-bottom: 7px; color: var(--text-secondary); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .enrollment-action-operations .row-actions { flex-wrap: nowrap; gap: 5px; }
 .enrollment-action-operations .muted { margin: 0; font-size: 12px; }
-.enrollment-modal { width: 90vw; height: fit-content; max-width: 90vw; max-height: 90dvh; margin: auto; padding: var(--modal-padding); border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overflow: auto; }
+.enrollment-modal { box-sizing: border-box; width: var(--modal-width); height: fit-content; min-width: min(20rem, var(--modal-width)); max-width: var(--modal-width); max-height: var(--modal-max-height); margin: auto; padding: var(--modal-padding); border: 1px solid var(--separator); border-radius: var(--radius-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overflow: auto; overscroll-behavior: contain; }
 .enrollment-modal::backdrop { background: rgba(0, 0, 0, .45); backdrop-filter: blur(2px); }
 .enrollment-modal .enrollment-action-head { margin-bottom: 12px; }
 .enrollment-modal .enrollment-action-form { margin: 0; }
@@ -515,7 +517,7 @@ body.auth-mode .content-frame { width: 100%; max-width: 460px; padding: 0; }
 .unit-option span { color: var(--text-secondary); font-size: 12px; }
 
 /* Diálogos: todos os modais usam o conteúdo como base, com limites de viewport e respiro. */
-dialog { width: 90vw; height: fit-content; min-width: min(20rem, 90vw); max-width: 90vw; max-height: 90vh; max-height: 90dvh; margin: auto; padding: var(--modal-padding); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--separator); border-radius: var(--radius-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
+dialog { box-sizing: border-box; width: var(--modal-width); height: fit-content; min-width: min(20rem, var(--modal-width)); max-width: var(--modal-width); max-height: 90vh; max-height: var(--modal-max-height); margin: auto; padding: var(--modal-padding); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--separator); border-radius: var(--radius-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
 dialog::backdrop { background: rgba(0, 0, 0, .36); backdrop-filter: blur(4px); }
 .person-dialog .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -623,6 +625,14 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .dashboard-block { padding: 16px; }
   form.panel, form.panel:not(.filter-panel), .form-grid, .filter-panel { grid-template-columns: minmax(0, 1fr); }
   form.panel { padding: 16px; gap: 14px; }
+  dialog .form-grid,
+  dialog .settings-inline-grid,
+  dialog .print-config-grid,
+  dialog .application-process-grid,
+  dialog .application-student-grid,
+  dialog .application-detail-grid,
+  dialog .role-grid,
+  dialog .calendar-event-entry,
   #document-dialog #document-form { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   form.panel.filter-panel { width: 100%; padding: 12px 14px; gap: 10px; }
   form.panel.filter-panel > label, form.panel.filter-panel > label:first-child { flex: 1 1 120px; width: auto; }

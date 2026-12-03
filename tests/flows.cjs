@@ -832,6 +832,24 @@ test('obras e educadores cadastram por modal com ações no título',async()=>{
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('educador'));
   const roleWrite=writes.find(item=>item.path.endsWith('/people/80/role'));assert.ok(roleWrite);assert.deepEqual(JSON.parse(roleWrite.body),{role:'Professor'});
 });
+test('todos os modais usam o mesmo padrão de 90% da viewport',async()=>{
+  const expected=page.viewportSize().width*0.9;
+  await open('unidades');
+  await page.locator('[data-print-report]').first().click();
+  const print=page.locator('dialog.print-dialog');
+  await print.waitFor();
+  const printBox=await print.boundingBox();
+  assert.ok(Math.abs(printBox.width-expected)<=1,`impressão: ${printBox.width}px`);
+  await print.locator('[data-cancel]').first().click();
+  await print.waitFor({state:'detached'});
+  await open('pessoas');
+  await page.locator('[data-change-role]').first().click();
+  const role=page.locator('dialog.role-dialog');
+  await role.waitFor();
+  const roleBox=await role.boundingBox();
+  assert.ok(Math.abs(roleBox.width-expected)<=1,`papel: ${roleBox.width}px`);
+  await role.locator('[data-cancel]').first().click();
+});
 test('todas as áreas abrem sem erro de execução',async()=>{
  await open('inicio');
  for(const route of ['unidades','pessoas','alunos','prematriculas','matriculas','historico-unidade','documentos-aluno','uniformes','config-matriculas','anos','turmas','disciplinas','diario','resultados','acervo','exemplares','emprestimos','materiais','almoxarifado','conexao']){
