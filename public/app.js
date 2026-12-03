@@ -1662,7 +1662,7 @@ async function lessonPlansPage() {
   const attachmentBlock = selected ? `<section class="dashboard-block"><h2>Arquivos anexados</h2>${attachments.length?table(["Arquivo","Tamanho","Ações"],attachments.map(item=>`<tr><td>${esc(item.fileName)}</td><td>${Math.max(1,Math.round(item.sizeBytes/1024))} KB</td><td class="row-actions"><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/attachments/${item.id}/download" aria-label="Baixar ${esc(item.fileName)}" title="Baixar">${icons.download||icons.open}</a>${canManage?`<button type="button" class="icon-action danger" data-delete-plan-attachment="${item.id}" data-plan="${selected.id}" data-name="${esc(item.fileName)}" aria-label="Excluir ${esc(item.fileName)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("")):'<p class="notice">Nenhum arquivo anexado a este planejamento.</p>'}</section>` : "";
   const versionBlock = selected && Array.isArray(versionList) && versionList.length ? `<section class="dashboard-block"><h2>Versões</h2>${table(["Versão","Situação","Criada em"],versionList.map(item=>`<tr><td>v${item.version}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
   const reviewBlock = selected && Array.isArray(reviewList) && reviewList.length ? `<section class="dashboard-block"><h2>Histórico de revisão</h2>${table(["Ação","Comentário","Quando"],reviewList.map(item=>`<tr><td>${esc(item.action)}</td><td>${esc(item.comment||"—")}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
-  return pageTitle("Planejamento de aulas")+`<p>Organize o planejamento anual, por período, mensal, semanal e por aula, com BNCC, versões e aprovação.</p>${form}${attachmentBlock}${versionBlock}${reviewBlock}${table(["Título","Nível","Turma","Educador","Data","Situação","Versão","Ações"],rows)}`;
+  return pageTitle("Planejamento de aulas")+`${form}${attachmentBlock}${versionBlock}${reviewBlock}${table(["Título","Nível","Turma","Educador","Data","Situação","Versão","Ações"],rows)}`;
 }
 
 async function eventsPage() {
@@ -2542,10 +2542,6 @@ function enhancePage(route) {
     if(name.includes("phone")) {control.placeholder="(00) 90000-0000";control.inputMode="tel";}
     if(name==="postalcode"){control.placeholder="00000-000";control.inputMode="numeric";}
     if(name==="state"||name.endsWith("rgstate"))control.placeholder="Ex.: AC";
-    if(control.type==="date") {
-      const display=document.createElement("small");control.after(display);
-      const show=()=>display.textContent=control.value?`Data selecionada: ${formatDate(control.value)}`:"";control.addEventListener("change",show);show();
-    }
   }
   for(const select of app.querySelectorAll('select[name$="State"]')) {
     const description=app.querySelector(`[name="${select.name.slice(0,-5)}"]`);
