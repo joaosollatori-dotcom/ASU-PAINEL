@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { sql, type Database } from '../src/db/client';
-import { createYear, createClass, createSubject, classes, subjects } from '../src/services/academic';
+import { createYear, createClass, createSubject, classes, subjects, periods } from '../src/services/academic';
 import { createStudent, requireStudent, search as searchStudents, stars } from '../src/services/students';
 import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportPdf, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
 import { closePeriod, diary, results, saveDiary } from '../src/services/grades';
@@ -16,7 +16,7 @@ import { deleteDocument, deleteUniform, documents, documentsOverview, replaceFil
 import { addApplicationDocument, acceptInvitation, convertApplication, createApplication, createInvitation, createPhase, phases, preEnroll, saveSettings, updateApplicationStatus } from '../src/services/enrollment-operations';
 import { create as createEvent, list as listEvents } from '../src/services/events';
 import { create as createGallery, list as listGallery } from '../src/services/gallery';
-import { addAttachment, attachmentFile, attachments, create as createLessonPlan, removeAttachment } from '../src/services/lesson-plans';
+import { addAttachment, attachmentFile, attachments, create as createLessonPlan, removeAttachment, type LessonPlanInput } from '../src/services/lesson-plans';
 import { insights } from '../src/services/intelligence';
 import { createUnit, dashboard } from '../src/services/network';
 import { contextFor, users, profiles, permissionCatalog, auditLog, invitations, profilePermissions, userPermissions, me, requestAccess, createInvitation as createAccessInvitation } from '../src/auth/access-service';
@@ -40,6 +40,31 @@ function wrap(base: any): Database {
     },
     transaction: async (fn: any) => base.transaction((tx: any) => fn(wrap(tx))),
   } as unknown as Database;
+}
+
+async function planInput(unit: number, extra: Partial<LessonPlanInput> = {}): Promise<LessonPlanInput> {
+  const teacher = await createPerson(db, unit, { category: 'Professor', name: `Educador ${crypto.randomUUID()}` });
+  const period = (await periods(db, unit))[0];
+  return {
+    title: 'Planejamento de teste',
+    level: 'LESSON',
+    teacherId: teacher.id,
+    periodId: period.id,
+    scheduledOn: '2026-03-02',
+    objective: 'Objetivo',
+    bnccSkills: ['EF05MA03'],
+    methodology: 'Metodologia',
+    activities: 'Atividades',
+    provocation: 'Provocação',
+    referencesText: 'Referências',
+    warmup: 'Acolhida',
+    creation: 'Criação',
+    sharing: 'Compartilhamento',
+    resources: 'Recursos',
+    evaluation: 'Avaliação',
+    notes: 'Observações',
+    ...extra,
+  };
 }
 
 before(async () => {
@@ -291,7 +316,8 @@ test('eventos, galeria e planejamento', async () => {
   assert.equal(gallery.hasFile, true);
   assert.equal((await listGallery(db, 1, event.id)).length, 1);
   const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
-  const plan = await createLessonPlan(db, 1, { classId: schoolClass.id, title: 'Plano', status: 'RASCUNHO' });
+  const subject = (await subjects(db, 1, schoolClass.id))[0];
+  const plan = await createLessonPlan(db, 1, await planInput(1, { classId: schoolClass.id, subjectId: subject.id, title: 'Plano', referenceStart: '2031-06-01', referenceEnd: '2031-06-30' }));
   assert.equal(plan.title, 'Plano');
   const attachment = await addAttachment(db, 1, plan.id, new File([new Uint8Array([1, 2, 3])], 'plano.pdf', { type: 'application/pdf' }));
   assert.equal(attachment.fileName, 'plano.pdf');
@@ -462,5 +488,50 @@ test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
   const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
   assert.equal(rls.rows[0].relrowsecurity, false);
   const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
-  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'lesson-materials-20261203', 'pedagogical-20261203']);
+  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'pedagogical-20261203']);
+});
+
+test('planejamento preenche as colunas legadas e aceita referências opcionais', async () => {
+  await pglite.exec(`ALTER TABLE asu.lesson_plans ALTER COLUMN school_class DROP DEFAULT;
+    ALTER TABLE asu.lesson_plans ALTER COLUMN period_type DROP DEFAULT;
+    ALTER TABLE asu.lesson_plans ALTER COLUMN starts_on DROP DEFAULT;
+    ALTER TABLE asu.lesson_plans ALTER COLUMN ends_on DROP DEFAULT;`);
+  const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
+  const subject = (await subjects(db, 1, schoolClass.id))[0];
+  const plan = await createLessonPlan(db, 1, await planInput(1, { classId: schoolClass.id, subjectId: subject.id, level: 'ANNUAL' }));
+  assert.equal(plan.title, 'Planejamento de teste');
+  assert.equal(plan.schoolClass, schoolClass.id);
+  assert.equal(plan.periodType, 'ANNUAL');
+  assert.equal(plan.startsOn, '2026-03-02');
+  assert.equal(plan.endsOn, '2026-03-02');
+  assert.equal(plan.section, schoolClass.section);
+  await assert.rejects(
+    async () => createLessonPlan(db, 1, await planInput(1, { classId: schoolClass.id, subjectId: subject.id, objective: '' })),
+    /Informe o objetivo/,
+  );
+  await assert.rejects(
+    async () => createLessonPlan(db, 1, await planInput(1, { classId: schoolClass.id, subjectId: subject.id, referenceStart: '2026-05-01', referenceEnd: '2026-04-01' })),
+    /posterior ao início/,
+  );
+});
+
+test('planejamento deriva a classe da turma e exige classe quando há variações', async () => {
+  const year = await createYear(db, 1, { name: '2035', periods: 4, minGrade: 6, minAttendance: 75 });
+  await createClass(db, 1, { year: year.id, name: 'Rubi', variations: ['A', 'B'], shift: 'Tarde', capacity: 20 });
+  const sections = (await classes(db, 1)).filter((item) => item.groupName === 'Rubi' && item.year === year.id);
+  assert.equal(sections.length, 2);
+  const subject = await createSubject(db, 1, { schoolClass: sections[1].id, name: 'Matemática' });
+  const plan = await createLessonPlan(db, 1, await planInput(1, { classId: sections[1].id, subjectId: subject.id }));
+  assert.equal(plan.section, sections[1].section);
+  assert.equal(plan.schoolClass, sections[1].id);
+  const legacy = await pglite.query(`INSERT INTO asu.classes(unit, year, name, group_name, section, course, stage, grade, shift, capacity, evaluation_mode)
+    VALUES (1, ${year.id}, 'Jade', 'Jade', '', '', '', '', 'Tarde', 20, 'Não definido') RETURNING id`);
+  await pglite.query(`INSERT INTO asu.classes(unit, year, name, group_name, section, course, stage, grade, shift, capacity, evaluation_mode)
+    VALUES (1, ${year.id}, 'Jade A', 'Jade', 'A', '', '', '', 'Tarde', 20, 'Não definido')`);
+  const legacyId = Number(legacy.rows[0].id);
+  const legacySubject = await createSubject(db, 1, { schoolClass: legacyId, name: 'Matemática' });
+  await assert.rejects(
+    async () => createLessonPlan(db, 1, await planInput(1, { classId: legacyId, subjectId: legacySubject.id })),
+    /Selecione a classe/,
+  );
 });

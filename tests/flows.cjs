@@ -810,8 +810,43 @@ test('seleção de turma Esmeralda revela o campo classe A ou B',async()=>{
   assert.equal(await selects.nth(2).inputValue(),'21');
 });
 
+test('planejamento de aulas exige a classe quando a turma tem variações',async()=>{
+  await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:20,unit:1,year:10,yearName:'2026',name:'Esmeralda A',groupName:'Esmeralda',section:'A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9},
+    {id:21,unit:1,year:10,yearName:'2026',name:'Esmeralda B',groupName:'Esmeralda',section:'B',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:0,available:10}
+  ])}));
+  await open('aulas');
+  const picker=page.locator('#lesson-plan-form .class-picker');
+  await picker.waitFor();
+  const selects=picker.locator('select');
+  const section=picker.locator('.class-picker-section');
+  assert.equal(await section.isVisible(),false);
+  await selects.nth(0).selectOption({label:'Esmeralda'});
+  assert.equal(await section.isVisible(),true);
+  assert.equal(await selects.nth(1).evaluate(element=>element.required),true);
+  await selects.nth(1).selectOption('21');
+  assert.equal(await selects.nth(2).inputValue(),'21');
+  assert.equal(await page.locator('#lesson-plan-form [name="title"]').evaluate(element=>element.required),true);
+  assert.equal(await page.locator('#lesson-plan-form [name="level"]').evaluate(element=>element.required),true);
+  assert.equal(await page.locator('#lesson-plan-form [name="scheduledOn"]').evaluate(element=>element.required),true);
+  assert.equal(await page.locator('#lesson-plan-form [name="objective"]').evaluate(element=>element.required),true);
+  assert.equal(await page.locator('#lesson-plan-form [name="referenceStart"]').evaluate(element=>element.required),false);
+  assert.equal(await page.locator('#lesson-plan-form [name="referenceEnd"]').evaluate(element=>element.required),false);
+  assert.match(await section.innerText(),/Classe \*/);
+  const labels=await page.locator('#lesson-plan-form label').allTextContents();
+  assert.ok(labels.some(text=>text.trim().startsWith('Título do planejamento *')),'título marcado como obrigatório');
+  assert.ok(labels.some(text=>text.trim().startsWith('Objetivo da aula *')),'objetivo marcado como obrigatório');
+  assert.ok(labels.some(text=>text.trim().startsWith('Turma *')),'turma marcada como obrigatória');
+  assert.ok(labels.some(text=>/Início da referência/.test(text)),'referência presente');
+  assert.ok(!labels.some(text=>/Título do planejamento/.test(text)&&/opcional/.test(text)),'título não pode ser opcional');
+  assert.ok(!labels.some(text=>/Data da aula/.test(text)&&/opcional/.test(text)),'data da aula não pode ser opcional');
+});
+
 test('planejamento de aulas anexa arquivos e lista os existentes',async()=>{
-  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',subjectId:null,subjectName:'',teacherId:null,teacherName:'',title:'Plano com anexo',scheduledOn:'2026-03-01',status:'RASCUNHO',objective:'',provocation:'',referencesText:'',warmup:'',creation:'',sharing:'',resources:'',evaluation:'',notes:'',createdAt:'2026-03-01T10:00:00Z'};
+  await page.route('**/api/v1/units/1/academic/periods',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:60,unit:1,year:10,name:'1º Bimestre',kind:'BIMESTRE',startsOn:'2026-02-01',endsOn:'2026-04-30'}
+  ])}));
+  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',section:'A',subjectId:50,subjectName:'Matemática',teacherId:1,teacherName:'Educador',level:'LESSON',periodId:60,periodName:'1º Bimestre',title:'Plano com anexo',scheduledOn:'2026-03-01',referenceStart:'2026-03-01',referenceEnd:'2026-03-31',startsOn:'2026-03-01',endsOn:'2026-03-31',status:'RASCUNHO',objective:'Objetivo',provocation:'Provocação',referencesText:'Referências',warmup:'Acolhida',creation:'Criação',sharing:'Compartilhamento',resources:'Recursos',methodology:'Metodologia',activities:'Atividades',evaluation:'Avaliação',notes:'Observações',bnccSkills:['EF05MA03'],createdAt:'2026-03-01T10:00:00Z'};
   await page.route(/\/api\/v1\/units\/1\/lesson-plans(?:\/.*)?$/,route=>{
     const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method();
     const reply=value=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});
