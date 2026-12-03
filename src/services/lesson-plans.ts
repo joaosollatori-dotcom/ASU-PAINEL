@@ -3,6 +3,7 @@ import { BusinessError, NotFoundError } from '../lib/errors';
 import { fileBytes, safeFileName } from '../lib/http';
 import { clean, dateOnly, defaulted } from '../lib/values';
 import { requireUnit } from './network';
+import { setPlanMaterials } from './lesson-materials';
 
 export type LessonLevel = 'ANNUAL' | 'PERIOD' | 'MONTHLY' | 'WEEKLY' | 'LESSON';
 
@@ -46,6 +47,7 @@ export interface LessonPlan {
   evaluation: string;
   notes: string;
   bnccSkills: string[];
+  materialIds: number[];
   currentVersion: number;
   approvedVersion: number | null;
   submittedAt: string | null;
@@ -88,6 +90,7 @@ export interface LessonPlanInput {
   evaluation?: string;
   notes?: string;
   bnccSkills?: string[];
+  materialIds?: number[];
 }
 
 export interface LessonPlanFilter {
@@ -211,6 +214,9 @@ export async function list(db: Database, unit: number, filter: number | null | L
            lp.activities, lp.evaluation, lp.notes, lp.bncc_skills "bnccSkills", lp.current_version "currentVersion",
            lp.approved_version "approvedVersion", lp.submitted_at "submittedAt", lp.approved_at "approvedAt",
            lp.returned_at "returnedAt", lp.created_at "createdAt",
+           COALESCE((SELECT json_agg(lpm.material ORDER BY lpm.material)
+                     FROM lesson_plan_materials lpm
+                     WHERE lpm.unit = lp.unit AND lpm.lesson_plan = lp.id), '[]'::json) "materialIds",
            c.name "className", s.name "subjectName", p.name "teacherName", parent.title "parentTitle",
            period.name "periodName"
     FROM lesson_plans lp
@@ -266,6 +272,7 @@ function toPlan(entry: Record<string, unknown>): LessonPlan {
     evaluation: String(entry.evaluation ?? ''),
     notes: String(entry.notes ?? ''),
     bnccSkills: toStringArray(entry.bnccSkills),
+    materialIds: toNumberArray(entry.materialIds),
     currentVersion: Number(entry.currentVersion ?? 1),
     approvedVersion: entry.approvedVersion == null ? null : Number(entry.approvedVersion),
     submittedAt: entry.submittedAt == null ? null : String(entry.submittedAt),
@@ -273,6 +280,20 @@ function toPlan(entry: Record<string, unknown>): LessonPlan {
     returnedAt: entry.returnedAt == null ? null : String(entry.returnedAt),
     createdAt: entry.createdAt == null ? null : String(entry.createdAt),
   };
+}
+
+function toNumberArray(value: unknown): number[] {
+  const parsed = typeof value === 'string' && value.trim() !== '' ? safeJson(value) : value;
+  if (!Array.isArray(parsed)) return [];
+  return parsed.map(Number).filter((item) => Number.isFinite(item));
+}
+
+function safeJson(value: string): unknown {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return [];
+  }
 }
 
 function toStringArray(value: unknown): string[] {
@@ -310,6 +331,7 @@ async function createImpl(db: Database, unit: number, input: LessonPlanInput): P
       ${clean(input.notes)}, ${JSON.stringify(normalizeSkills(input.bnccSkills))}::jsonb, 1) RETURNING id
   `);
   await syncSkills(db, unit, Number(id), input.bnccSkills);
+  await setPlanMaterials(db, unit, Number(id), input.materialIds);
   await snapshotVersion(db, unit, Number(id));
   return get(db, unit, Number(id));
 }
@@ -336,6 +358,7 @@ async function updateImpl(db: Database, unit: number, id: number, input: LessonP
     WHERE unit = ${unit} AND id = ${id}
   `);
   await syncSkills(db, unit, id, input.bnccSkills);
+  await setPlanMaterials(db, unit, id, input.materialIds);
   await snapshotVersion(db, unit, id, nextVersion);
   return get(db, unit, id);
 }
@@ -511,6 +534,7 @@ async function copyImpl(
     evaluation: source.evaluation,
     notes: source.notes,
     bnccSkills: source.bnccSkills,
+    materialIds: source.materialIds,
   });
 }
 

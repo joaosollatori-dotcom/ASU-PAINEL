@@ -98,6 +98,18 @@ const STATEMENTS: string[] = [
   "DO $$\nDECLARE table_name TEXT;\nBEGIN\n    FOR table_name IN SELECT unnest(ARRAY[\n        'lesson_plan_versions','lesson_plan_reviews','lesson_plan_comments','lesson_plan_skills',\n        'lesson_plan_resources','lesson_records','homework_assignments','classroom_occurrences'\n    ])\n    LOOP\n        EXECUTE format('DROP POLICY IF EXISTS %I ON asu.%I', table_name || '_authenticated_unit', table_name);\n        EXECUTE format(\n            'CREATE POLICY %I ON asu.%I FOR ALL TO authenticated USING (\n                EXISTS (SELECT 1 FROM asu.user_access ua\n                    WHERE ua.user_id = nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid\n                      AND ua.unit = asu.%I.unit AND ua.active AND ua.status = ''ACTIVE''\n                      AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)\n                      AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))\n            ) WITH CHECK (\n                EXISTS (SELECT 1 FROM asu.user_access ua\n                    WHERE ua.user_id = nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid\n                      AND ua.unit = asu.%I.unit AND ua.active AND ua.status = ''ACTIVE''\n                      AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)\n                      AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))\n            )',\n            table_name || '_authenticated_unit', table_name, table_name, table_name\n        );\n    END LOOP;\nEND $$"
 ];
 
+const MATERIALS_KEY = 'lesson-materials-20261203';
+const MATERIALS_STATEMENTS: string[] = [
+  "SET search_path TO asu, public",
+  "CREATE TABLE IF NOT EXISTS lesson_materials (\n    id BIGSERIAL PRIMARY KEY,\n    unit INTEGER NOT NULL REFERENCES units,\n    source TEXT NOT NULL DEFAULT '',\n    author TEXT NOT NULL DEFAULT '',\n    youtube_url TEXT NOT NULL DEFAULT '',\n    instagram_url TEXT NOT NULL DEFAULT '',\n    site_url TEXT NOT NULL DEFAULT '',\n    created_by UUID,\n    created_at TIMESTAMPTZ NOT NULL DEFAULT now()\n)",
+  "CREATE INDEX IF NOT EXISTS lesson_materials_unit_idx ON lesson_materials(unit, source)",
+  "CREATE TABLE IF NOT EXISTS lesson_material_files (\n    id BIGSERIAL PRIMARY KEY,\n    unit INTEGER NOT NULL REFERENCES units,\n    material BIGINT NOT NULL REFERENCES lesson_materials(id) ON DELETE CASCADE,\n    file_name TEXT NOT NULL,\n    mime_type TEXT NOT NULL DEFAULT '',\n    size_bytes INTEGER NOT NULL CHECK(size_bytes > 0),\n    content BYTEA NOT NULL,\n    created_at TIMESTAMPTZ NOT NULL DEFAULT now()\n)",
+  "CREATE INDEX IF NOT EXISTS lesson_material_files_material_idx ON lesson_material_files(material)",
+  "CREATE INDEX IF NOT EXISTS lesson_material_files_unit_idx ON lesson_material_files(unit)",
+  "CREATE TABLE IF NOT EXISTS lesson_plan_materials (\n    unit INTEGER NOT NULL REFERENCES units ON DELETE CASCADE,\n    lesson_plan BIGINT NOT NULL REFERENCES lesson_plans(id) ON DELETE CASCADE,\n    material BIGINT NOT NULL REFERENCES lesson_materials(id) ON DELETE CASCADE,\n    PRIMARY KEY (lesson_plan, material)\n)",
+  "CREATE INDEX IF NOT EXISTS lesson_plan_materials_material_idx ON lesson_plan_materials(material)",
+];
+
 const PEDAGOGICAL_KEY = 'pedagogical-20261203';
 const RLS_KEY = 'asu-rls-20261203';
 
@@ -123,6 +135,9 @@ export function ensurePedagogicalSchema(db: Database): Promise<void> {
   ready ??= (async () => {
     await apply(db).catch((error) => {
       console.error('Falha ao aplicar o esquema pedagógico:', error);
+    });
+    await applyMaterials(db).catch((error) => {
+      console.error('Falha ao aplicar o esquema de materiais:', error);
     });
     await disableAsuRls(db).catch((error) => {
       console.error('Falha ao desabilitar RLS no esquema asu:', error);
@@ -156,6 +171,15 @@ async function apply(db: Database): Promise<void> {
     await db.execute(sql.raw(statement));
   }
   await markApplied(db, PEDAGOGICAL_KEY);
+}
+
+async function applyMaterials(db: Database): Promise<void> {
+  await markerTable(db);
+  if (await applied(db, MATERIALS_KEY)) return;
+  for (const statement of MATERIALS_STATEMENTS) {
+    await db.execute(sql.raw(statement));
+  }
+  await markApplied(db, MATERIALS_KEY);
 }
 
 async function disableAsuRls(db: Database): Promise<void> {

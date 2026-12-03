@@ -451,6 +451,7 @@ test('validação aceita campos opcionais ausentes', () => {
   assert.equal(plan.title, 'Plano mínimo');
   assert.equal(plan.status, '');
   assert.deepEqual(plan.bnccSkills, []);
+  assert.deepEqual(plan.materialIds, []);
   const event = parseValue(eventInputSchema, { title: 'Evento mínimo' });
   assert.equal(event.status, '');
 });
@@ -461,5 +462,5 @@ test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
   const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
   assert.equal(rls.rows[0].relrowsecurity, false);
   const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
-  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'pedagogical-20261203']);
+  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'lesson-materials-20261203', 'pedagogical-20261203']);
 });

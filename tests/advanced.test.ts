@@ -23,6 +23,7 @@ import {
   copy as copyPlan,
   queue as reviewQueue,
 } from '../src/services/lesson-plans';
+import { create as createLessonMaterial, materialFile } from '../src/services/lesson-materials';
 import { create as createRecord, list as listRecords, addHomework, addOccurrence } from '../src/services/lesson-records';
 import { contextFor, permissionsFor, profileCodesFor, profiles, updateAccess } from '../src/auth/access-service';
 import { scopeFor, canAccessResource } from '../src/auth/authorization';
@@ -222,6 +223,44 @@ test('planejamento multinível, versões e fluxo de aprovação', async () => {
   await submit(db, unitA, lesson.id);
   const queue = await reviewQueue(db, unitA, { status: 'ENVIADO' });
   assert.ok(queue.some((item) => item.id === lesson.id));
+});
+
+test('materiais didáticos: cadastro e vínculo com o planejamento', async () => {
+  const material = await createLessonMaterial(db, unitA, {
+    source: 'Vídeo sobre frações',
+    author: 'Professora Arquitetura',
+    youtubeUrl: 'https://youtu.be/exemplo',
+  }, [], null);
+  assert.equal(material.source, 'Vídeo sobre frações');
+  assert.equal(material.author, 'Professora Arquitetura');
+  assert.equal(material.files.length, 0);
+
+  const file = new File([new Uint8Array([1, 2, 3])], 'material.txt', { type: 'text/plain' });
+  const withFile = await createLessonMaterial(db, unitA, { source: 'Material com arquivo' }, [file], null);
+  assert.equal(withFile.files.length, 1);
+  assert.equal(withFile.files[0].fileName, 'material.txt');
+  const content = await materialFile(db, unitA, withFile.id, withFile.files[0].id);
+  assert.deepEqual([...content.content], [1, 2, 3]);
+
+  const plan = await createPlan(db, unitA, {
+    title: 'Aula com materiais',
+    level: 'LESSON',
+    classId: classA,
+    subjectId: subjectA,
+    teacherId: teacher,
+    materialIds: [material.id],
+  });
+  assert.deepEqual(plan.materialIds, [material.id]);
+
+  const updated = await updatePlan(db, unitA, plan.id, {
+    title: plan.title,
+    level: 'LESSON',
+    classId: classA,
+    subjectId: subjectA,
+    teacherId: teacher,
+    materialIds: [],
+  });
+  assert.deepEqual(updated.materialIds, []);
 });
 
 test('diário realizado: registro, atividades e ocorrências', async () => {

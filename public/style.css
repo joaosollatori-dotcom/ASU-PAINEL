@@ -351,6 +351,25 @@ form.panel label > .field-caption, .form-grid label > .field-caption { display: 
 .tag-item .icon-action svg { width: 13px; height: 13px; }
 .tag-item .icon-action.danger { background: transparent; }
 .tag-edit-input { min-height: 28px; padding: 3px 8px; font-size: 13px; border-radius: 999px; }
+.resource-field { grid-column: 1 / -1; display: grid; gap: 8px; color: var(--text-secondary); font-size: 13px; font-weight: 500; }
+.resource-field > .field-caption { display: flex; align-items: flex-end; min-height: 36px; }
+.resource-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--separator); }
+.resource-tab { min-height: 34px; padding: 6px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.resource-tab:hover { background: var(--fill); color: var(--text); }
+.resource-tab.is-active { color: var(--text); border-bottom-color: var(--accent); }
+.resource-panel { display: grid; gap: 8px; }
+.resource-panel[hidden] { display: none; }
+.resource-search { width: 100%; }
+.resource-list { display: grid; gap: 2px; max-height: 220px; overflow: auto; padding: 4px; border: 1px solid var(--separator); border-radius: var(--radius-sm); }
+.resource-option { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 8px; color: var(--text); font-size: 13px; font-weight: 500; }
+.resource-option:hover { background: var(--fill); }
+.resource-option input { margin-top: 2px; }
+.resource-option span { display: grid; gap: 2px; }
+.resource-option small { color: var(--text-tertiary); font-size: 11px; font-weight: 400; overflow-wrap: anywhere; }
+.resource-empty { margin: 0; padding: 6px 8px; }
+.resource-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: start; }
+.resource-form .file-field { grid-column: 1 / -1; }
+.resource-form .actions { grid-column: 1 / -1; margin: 0; }
 input, select, textarea, button { min-width: 0; min-height: var(--control-height); padding: 9px 12px; border: 1px solid var(--separator-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 15px; font-weight: 400; line-height: 1.4; transition: border-color var(--transition), box-shadow var(--transition), background var(--transition); }
 input::placeholder, textarea::placeholder { color: var(--text-tertiary); }
 input:hover, select:hover, textarea:hover { border-color: var(--text-tertiary); }

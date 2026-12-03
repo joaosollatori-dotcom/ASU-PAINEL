@@ -252,6 +252,15 @@ export const lessonPlanInputSchema = z.object({
   evaluation: optionalText,
   notes: optionalText,
   bnccSkills: z.array(z.string()).optional().default([]),
+  materialIds: z.array(z.number().int()).optional().default([]),
+});
+
+export const lessonMaterialInputSchema = z.object({
+  source: z.string().min(1, 'Informe a origem do material.'),
+  author: optionalText,
+  youtubeUrl: optionalText,
+  instagramUrl: optionalText,
+  siteUrl: optionalText,
 });
 
 export const lessonPlanCommentInputSchema = z.object({

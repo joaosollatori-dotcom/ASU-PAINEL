@@ -852,6 +852,35 @@ export const lessonPlanResources = pgTable('lesson_plan_resources', {
   url: text('url').notNull().default(''),
 });
 
+export const lessonMaterials = pgTable('lesson_materials', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  source: text('source').notNull().default(''),
+  author: text('author').notNull().default(''),
+  youtubeUrl: text('youtube_url').notNull().default(''),
+  instagramUrl: text('instagram_url').notNull().default(''),
+  siteUrl: text('site_url').notNull().default(''),
+  createdBy: uuid('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const lessonMaterialFiles = pgTable('lesson_material_files', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  unit: integer('unit').notNull(),
+  material: bigint('material', { mode: 'number' }).notNull(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull().default(''),
+  sizeBytes: integer('size_bytes').notNull(),
+  content: bytea('content').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const lessonPlanMaterials = pgTable('lesson_plan_materials', {
+  unit: integer('unit').notNull(),
+  lessonPlan: bigint('lesson_plan', { mode: 'number' }).notNull(),
+  material: bigint('material', { mode: 'number' }).notNull(),
+}, (table) => [primaryKey({ columns: [table.lessonPlan, table.material] })]);
+
 export const lessonRecords = pgTable('lesson_records', {
   id: bigserial('id', { mode: 'number' }).primaryKey(),
   unit: integer('unit').notNull(),

@@ -11,12 +11,13 @@ import {
   homeworkInputSchema,
   lessonPlanCommentInputSchema,
   lessonPlanCopyInputSchema,
+  lessonMaterialInputSchema,
   lessonPlanInputSchema,
   lessonRecordInputSchema,
   meetingInputSchema,
   occurrenceInputSchema,
 } from '../lib/validation';
-import { parseBody } from '../lib/validation';
+import { parseBody, parseValue } from '../lib/validation';
 import { closePeriod, diary, results, saveDiary } from '../services/grades';
 import { attendance, create as createMeeting, list as listMeetings, saveAttendance, update as updateMeeting } from '../services/meetings';
 import {
@@ -39,6 +40,7 @@ import {
   update as updateLessonPlan,
   versions as lessonPlanVersions,
 } from '../services/lesson-plans';
+import { create as createLessonMaterial, list as listLessonMaterials, materialFile } from '../services/lesson-materials';
 import {
   addHomework,
   addOccurrence,
@@ -159,6 +161,37 @@ academics.delete('/api/v1/units/:unitId/lesson-plans/:id/attachments/:attachment
     Number(c.req.param('attachment')),
   );
   return noContent(c);
+});
+
+academics.get('/api/v1/units/:unitId/lesson-materials', requirePermission('lessons.read'), async (c) =>
+  c.json(await listLessonMaterials(c.get('db'), Number(c.req.param('unitId')), c.req.query('query') ?? '')),
+);
+
+academics.post('/api/v1/units/:unitId/lesson-materials', requirePermission('lessons.manage'), async (c) => {
+  const form = await c.req.formData();
+  const field = (name: string) => {
+    const value = form.get(name);
+    return typeof value === 'string' ? value : '';
+  };
+  const input = parseValue(lessonMaterialInputSchema, {
+    source: field('source'),
+    author: field('author'),
+    youtubeUrl: field('youtubeUrl'),
+    instagramUrl: field('instagramUrl'),
+    siteUrl: field('siteUrl'),
+  });
+  const files = form.getAll('files').filter((value): value is File => value instanceof File && value.size > 0);
+  return c.json(await createLessonMaterial(c.get('db'), Number(c.req.param('unitId')), input, files, c.get('auth').userId), 201);
+});
+
+academics.get('/api/v1/units/:unitId/lesson-materials/:id/files/:file/download', requirePermission('lessons.read'), async (c) => {
+  const result = await materialFile(
+    c.get('db'),
+    Number(c.req.param('unitId')),
+    Number(c.req.param('id')),
+    Number(c.req.param('file')),
+  );
+  return fileResponse(c, result.content, result.mimeType, result.fileName);
 });
 
 academics.get('/api/v1/units/:unitId/intelligence/insights', requirePermission('intelligence.read'), async (c) =>
