@@ -26,7 +26,7 @@ export async function diary(db: Database, unit: number, classId: number, subject
   const year = await requireYear(db, unit, schoolClass.year);
   const selected = (await subjects(db, unit, classId)).find((entry) => entry.id === subjectId);
   if (!selected) throw new BusinessError('Disciplina não pertence à turma selecionada.');
-  if (selected.evaluationMode !== 'Notas') throw new BusinessError('Esta matéria não utiliza notas. Use Encontros e presença.');
+  if (!selected.evaluationModes.includes('Notas')) throw new BusinessError('Esta matéria não utiliza notas. Use Encontros e presença.');
   if (period < 1 || period > year.periods) throw new BusinessError('Etapa fora do período configurado.');
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT e.id enrollment, p.name "studentName", ${subjectId}::int subject, s.name "subjectName",
@@ -79,12 +79,12 @@ export async function closePeriod(db: Database, unit: number, classId: number, p
   if (period < 1 || period > year.periods) throw new BusinessError('Etapa avaliativa inválida.');
   const expected = Number(await scalar<number>(db, sql`
     SELECT count(*) FROM enrollments e CROSS JOIN subjects s
-    WHERE e.unit = ${unit} AND e.class = ${classId} AND e.status = 'Ativa' AND s.unit = ${unit} AND s.class = ${classId} AND s.evaluation_mode = 'Notas'
+    WHERE e.unit = ${unit} AND e.class = ${classId} AND e.status = 'Ativa' AND s.unit = ${unit} AND s.class = ${classId} AND s.evaluation_mode LIKE '%Notas%'
   `));
   const registered = Number(await scalar<number>(db, sql`
     SELECT count(*) FROM marks m JOIN enrollments e ON e.id = m.enrollment AND e.unit = ${unit}
     JOIN subjects s ON s.id = m.subject AND s.unit = ${unit}
-    WHERE e.class = ${classId} AND s.class = ${classId} AND s.evaluation_mode = 'Notas' AND m.period = ${period} AND e.status = 'Ativa'
+    WHERE e.class = ${classId} AND s.class = ${classId} AND s.evaluation_mode LIKE '%Notas%' AND m.period = ${period} AND e.status = 'Ativa'
   `));
   if (expected === 0 || registered !== expected) {
     throw new BusinessError(`Existem lançamentos pendentes. Esperados: ${expected}, registrados: ${registered}.`);
@@ -94,7 +94,7 @@ export async function closePeriod(db: Database, unit: number, classId: number, p
 
 export async function results(db: Database, unit: number, classId: number): Promise<Record<string, unknown>[]> {
   const schoolClass = await requireClass(db, unit, classId);
-  if (schoolClass.evaluationMode !== 'Notas' && !(await subjects(db, unit, classId)).some((entry) => entry.evaluationMode === 'Notas')) {
+  if (!schoolClass.evaluationModes.includes('Notas') && !(await subjects(db, unit, classId)).some((entry) => entry.evaluationModes.includes('Notas'))) {
     return [];
   }
   const year = await requireYear(db, unit, schoolClass.year);
@@ -113,7 +113,7 @@ export async function results(db: Database, unit: number, classId: number): Prom
     FROM enrollments e JOIN people p ON p.id = e.student AND p.unit = e.unit
     JOIN subjects s ON s.class = e.class AND s.unit = e.unit
     LEFT JOIN marks m ON m.enrollment = e.id AND m.subject = s.id AND m.period BETWEEN 1 AND ${year.periods}
-    WHERE e.unit = ${unit} AND e.class = ${classId} AND e.status = 'Ativa' AND s.evaluation_mode = 'Notas'
+    WHERE e.unit = ${unit} AND e.class = ${classId} AND e.status = 'Ativa' AND s.evaluation_mode LIKE '%Notas%'
     GROUP BY e.id, p.id, p.name, s.id, s.name ORDER BY p.name, s.name
   `);
 }

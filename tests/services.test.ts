@@ -488,7 +488,7 @@ test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
   const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
   assert.equal(rls.rows[0].relrowsecurity, false);
   const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
-  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'pedagogical-20261203']);
+  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'evaluation-modes-20261203', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'pedagogical-20261203']);
 });
 
 test('planejamento preenche as colunas legadas e aceita referências opcionais', async () => {
@@ -613,6 +613,30 @@ test('isolamento entre unidades, turmas e classes', async () => {
   await assert.rejects(() => attachments(db, unitB.id, plan.id), /não encontrado/);
   const crossUnitInput = await planInput(unitA.id, { classId: classB.id, subjectId: subjectB.id });
   await assert.rejects(() => createLessonPlan(db, unitA.id, crossUnitInput), /Turma inválida/);
+});
+
+test('acompanhamento exige ao menos duas modalidades e combina variáveis', async () => {
+  const year = await createYear(db, 1, { name: '2042', periods: 4, minGrade: 6, minAttendance: 75 });
+  const schoolClass = await createClass(db, 1, {
+    year: year.id,
+    name: 'Multimodal',
+    shift: 'Tarde',
+    capacity: 10,
+    evaluationModes: ['Notas', 'Frequência'],
+  });
+  assert.deepEqual(schoolClass.evaluationModes, ['Notas', 'Frequência']);
+  assert.equal(schoolClass.evaluationMode, 'Notas, Frequência');
+  await assert.rejects(
+    () => createClass(db, 1, { year: year.id, name: 'Modalidade única', shift: 'Tarde', capacity: 10, evaluationModes: ['Notas'] }),
+    /pelo menos duas/,
+  );
+  const subject = await createSubject(db, 1, { schoolClass: schoolClass.id, name: 'Matemática', evaluationModes: ['Notas', 'Descritivo'] });
+  assert.deepEqual(subject.evaluationModes, ['Notas', 'Descritivo']);
+  await assert.rejects(
+    () => createSubject(db, 1, { schoolClass: schoolClass.id, name: 'Arte', evaluationModes: ['Descritivo'] }),
+    /pelo menos duas/,
+  );
+  assert.deepEqual(await diary(db, 1, schoolClass.id, subject.id, 1), []);
 });
 
 test('planejamento deriva a classe da turma e exige classe quando há variações', async () => {

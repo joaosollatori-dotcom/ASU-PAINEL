@@ -90,6 +90,7 @@ async function studentPortal(db: Database, context: AuthContext, unit: number): 
       name: subject.name,
       teacherName: subject.teacherName,
       evaluationMode: subject.evaluationMode,
+      evaluationModes: subject.evaluationModes,
     })),
     marks,
     agenda,

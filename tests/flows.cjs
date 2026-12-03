@@ -269,7 +269,7 @@ test('documentos anexa novo arquivo em modal ao lado da impressão',async()=>{
   await page.locator('#document-form [name="documentType"]').fill('RG');
   await page.locator('#document-form [name="displayName"]').fill('RG do aluno');
   await page.locator('#document-form [name="file"]').setInputFiles({name:'rg.pdf',mimeType:'application/pdf',buffer:Buffer.from('pdf')});
-  await page.locator('#document-form button').click();
+  await page.locator('#document-form button:not([type="button"])').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Documento salvo'));
   await page.locator('#app[aria-busy]').waitFor({state:'detached'});
   const write=writes.find(item=>item.path.endsWith('/students/2/documents'));
@@ -497,7 +497,7 @@ test('uniformes usa nomes completos, sugestões e baixa estoque sem vínculo man
   assert.deepEqual(sizes,['P','M','G']);
   await page.locator('#uniform-form [name="size"]').fill('M');
   await page.locator('#uniform-form [name="quantity"]').fill('2');
-  await page.locator('#uniform-form button').click();
+  await page.locator('#uniform-form button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('registrada'));
   const write=writes.find(item=>item.path.endsWith('/students/1/uniforms'));assert.ok(write);
   assert.deepEqual(JSON.parse(write.body),{item:'Camiseta',size:'M',quantity:2,enrollment:null,notes:''});
@@ -666,7 +666,8 @@ test('anos letivos e turmas usam cadastro em modal e ações de ícone',async()=
   await page.locator('#class-form [name="shift"]').fill('Tarde');
   await page.locator('#class-form [name="capacity"]').fill('12');
   await page.locator('#class-form [name="year"]').selectOption('10');
-  await page.locator('#class-form [name="evaluationMode"]').selectOption('Notas');
+  await page.locator('#class-form [name="evaluationModes"][value="Notas"]').check();
+  await page.locator('#class-form [name="evaluationModes"][value="Frequência"]').check();
   await page.locator('#class-form button[type="submit"]').click();
   await classDialog.waitFor({state:'hidden'});
   const classWrite=writes.find(item=>item.path.endsWith('/academic/classes'));assert.ok(classWrite);assert.equal(JSON.parse(classWrite.body).name,'Grupo B');
@@ -777,7 +778,8 @@ test('turmas cadastra variações de classe em uma única operação',async()=>{
   await dialog.locator('[name="name"]').fill('Esmeralda');
   await dialog.locator('[name="shift"]').fill('Tarde');
   await dialog.locator('[name="capacity"]').fill('20');
-  await dialog.locator('[name="evaluationMode"]').selectOption('Notas');
+  await dialog.locator('[name="evaluationModes"][value="Notas"]').check();
+  await dialog.locator('[name="evaluationModes"][value="Frequência"]').check();
   await dialog.locator('[data-variations-toggle]').check();
   await dialog.locator('[name="variations"]').fill('A, B');
   await dialog.locator('button[type="submit"]').click();
@@ -787,6 +789,7 @@ test('turmas cadastra variações de classe em uma única operação',async()=>{
   const payload=JSON.parse(write.body);
   assert.equal(payload.name,'Esmeralda');
   assert.deepEqual(payload.variations,['A','B']);
+  assert.deepEqual(payload.evaluationModes,['Notas','Frequência']);
   assert.equal(payload.year,10);
 });
 
@@ -801,27 +804,54 @@ test('modal de turma remove curso, etapa e nível e usa vagas',async()=>{
   assert.match(await dialog.innerText(),/Vagas/);
   assert.equal(await dialog.locator('[data-variations-toggle]').count(),1);
   assert.equal(await dialog.locator('[data-variations-field]').count(),1);
+  assert.equal(await dialog.locator('[name="evaluationMode"]').count(),0);
+  assert.equal(await dialog.locator('[name="evaluationModes"]').count(),4);
+  assert.equal(await dialog.locator('.actions .modal-cancel').count(),1);
+  assert.equal(await dialog.locator('form > .modal-cancel').count(),0);
   assert.deepEqual(await page.locator('#app table thead th').allTextContents(),['Turma','Classe','Ano','Turno','Ocupação','Vagas','Ações']);
 });
 
+test('modal de turma exige duas formas de acompanhamento',async()=>{
+  await open('turmas');
+  await page.locator('[data-open-class]').click();
+  const dialog=page.locator('#class-dialog');
+  await dialog.locator('[name="year"]').selectOption('10');
+  await dialog.locator('[name="name"]').fill('Modalidade única');
+  await dialog.locator('[name="shift"]').fill('Tarde');
+  await dialog.locator('[name="capacity"]').fill('10');
+  await dialog.locator('[name="evaluationModes"][value="Notas"]').check();
+  await dialog.locator('button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('pelo menos duas'));
+  assert.equal(writes.filter(item=>item.path.endsWith('/academic/classes')).length,0);
+  assert.equal(await dialog.evaluate(element=>element.open),true);
+});
 test('edição de turma exibe e envia as variações existentes',async()=>{
   await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
-    {id:20,unit:1,year:10,yearName:'2026',name:'Esmeralda A',groupName:'Esmeralda',section:'A',shift:'Tarde',capacity:10,occupied:1,available:9,evaluationMode:'Notas'},
-    {id:21,unit:1,year:10,yearName:'2026',name:'Esmeralda B',groupName:'Esmeralda',section:'B',shift:'Tarde',capacity:10,occupied:0,available:10,evaluationMode:'Notas'}
+    {id:20,unit:1,year:10,yearName:'2026',name:'Esmeralda A',groupName:'Esmeralda',section:'A',shift:'Tarde',capacity:10,occupied:1,available:9,evaluationMode:'Notas, Frequência',evaluationModes:['Notas','Frequência']},
+    {id:21,unit:1,year:10,yearName:'2026',name:'Esmeralda B',groupName:'Esmeralda',section:'B',shift:'Tarde',capacity:10,occupied:0,available:10,evaluationMode:'Notas, Frequência',evaluationModes:['Notas','Frequência']}
   ])}));
   await open('turmas');
+  assert.equal(await page.locator('#app table tbody tr').count(),2);
+  assert.match(await page.locator('#app table tbody tr').first().innerText(),/Esmeralda/);
+  assert.match(await page.locator('#app table tbody tr').first().innerText(),/2026/);
   await page.locator('[data-edit-academic="20"]').click();
   const dialog=page.locator('dialog[open]');
   await dialog.waitFor();
+  assert.equal(await dialog.locator('.modal-cancel').count(),1);
+  assert.equal(await dialog.locator('.actions .modal-cancel').count(),1);
+  assert.equal(await dialog.locator('form > .modal-cancel').count(),0);
   assert.equal(await dialog.locator('[data-variations-toggle]').isChecked(),true);
   assert.equal(await dialog.locator('[data-variations-field]').isVisible(),true);
   assert.equal(await dialog.locator('[name="variations"]').inputValue(),'A, B');
+  assert.equal(await dialog.locator('[name="evaluationModes"][value="Notas"]').isChecked(),true);
+  assert.equal(await dialog.locator('[name="evaluationModes"][value="Frequência"]').isChecked(),true);
   await dialog.locator('[name="variations"]').fill('A, B, C');
   await dialog.locator('button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Cadastro atualizado.');
   const write=writes.filter(item=>item.path.endsWith('/academic/classes/20')).at(-1);
   assert.ok(write);
   assert.deepEqual(JSON.parse(write.body).variations,['A','B','C']);
+  assert.deepEqual(JSON.parse(write.body).evaluationModes,['Notas','Frequência']);
 });
 
 test('planejamento não exibe aviso de matéria sem vínculo',async()=>{
@@ -1414,7 +1444,9 @@ test('turma reúne várias matérias e permite excluir turma e ano',async()=>{
   await open('turmas?class=20');
   assert.match(await page.locator('#app').innerText(),/Matérias e educadores/);
   await page.locator('#class-subject-form [name="name"]').fill('Língua Portuguesa');
-  await page.locator('#class-subject-form button').click();
+  await page.locator('#class-subject-form [name="evaluationModes"][value="Notas"]').check();
+  await page.locator('#class-subject-form [name="evaluationModes"][value="Descritivo"]').check();
+  await page.locator('#class-subject-form button:not([type="button"])').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Matéria adicionada.'));
   const subjectWrite=writes.find(item=>item.path.endsWith('/academic/subjects'));
   assert.equal(JSON.parse(subjectWrite.body).schoolClass,20);

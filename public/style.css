@@ -956,3 +956,18 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 @media (prefers-reduced-motion: reduce) {
   .settings-phase, .settings-document, .settings-main > .settings-card, .settings-aside > * { animation: none !important; transition: none !important; }
 }
+
+.mode-picker { grid-column: 1 / -1; display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.mode-picker legend { padding: 0; color: var(--text-secondary); font-size: 13px; font-weight: 700; }
+.mode-picker-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.mode-picker .mode-chip { display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid var(--separator); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; }
+.mode-picker .mode-chip:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.mode-picker .mode-chip input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.mode-picker small { color: var(--text-secondary); font-size: 12px; font-weight: 500; }
+dialog .actions, dialog .settings-inline-actions, dialog .form-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; margin: 4px 0 0; padding-top: 4px; }
+dialog .actions > button, dialog .settings-inline-actions > button, dialog .form-actions > button { width: 100%; min-height: 40px; }
+dialog .modal-cancel { width: 100%; }
+dialog form > .modal-cancel { grid-column: 1 / -1; width: 100%; margin-top: 4px; }
+@media (max-width: 520px) {
+  dialog .actions, dialog .settings-inline-actions, dialog .form-actions { grid-template-columns: minmax(0, 1fr); }
+}

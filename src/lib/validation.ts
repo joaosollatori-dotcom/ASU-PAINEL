@@ -93,6 +93,8 @@ export const academicYearInputSchema = z.object({
   minAttendance: z.coerce.number().min(0).max(100),
 });
 
+const evaluationModesSchema = z.array(z.string().min(1)).min(2, 'Selecione pelo menos duas formas de acompanhamento.').max(4).optional();
+
 export const classInputSchema = z.object({
   year: z.coerce.number().int(),
   name: z.string().min(1, 'Informe o nome.'),
@@ -104,6 +106,7 @@ export const classInputSchema = z.object({
   shift: z.string().min(1, 'Informe o turno.'),
   capacity: z.coerce.number().int().min(1),
   evaluationMode: optionalText,
+  evaluationModes: evaluationModesSchema,
 });
 
 export const subjectInputSchema = z.object({
@@ -111,6 +114,7 @@ export const subjectInputSchema = z.object({
   name: z.string().min(1, 'Informe o nome.'),
   teacher: optionalInt,
   evaluationMode: optionalText,
+  evaluationModes: evaluationModesSchema,
 });
 
 export const personInputSchema = z.object({
