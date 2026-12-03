@@ -826,7 +826,7 @@ test('planejamento de aulas exige a classe quando a turma tem variações',async
   assert.equal(await selects.nth(1).evaluate(element=>element.required),true);
   await selects.nth(1).selectOption('21');
   assert.equal(await selects.nth(2).inputValue(),'21');
-  assert.equal(await page.locator('#lesson-plan-form [name="title"]').evaluate(element=>element.required),true);
+  assert.equal(await page.locator('#lesson-plan-form [name="title"]').evaluate(element=>element.required),false);
   assert.equal(await page.locator('#lesson-plan-form [name="level"]').evaluate(element=>element.required),true);
   assert.equal(await page.locator('#lesson-plan-form [name="scheduledOn"]').evaluate(element=>element.required),true);
   assert.equal(await page.locator('#lesson-plan-form [name="objective"]').evaluate(element=>element.required),true);
@@ -834,19 +834,30 @@ test('planejamento de aulas exige a classe quando a turma tem variações',async
   assert.equal(await page.locator('#lesson-plan-form [name="referenceEnd"]').evaluate(element=>element.required),false);
   assert.match(await section.innerText(),/Classe \*/);
   const labels=await page.locator('#lesson-plan-form label').allTextContents();
-  assert.ok(labels.some(text=>text.trim().startsWith('Título do planejamento *')),'título marcado como obrigatório');
+  assert.ok(labels.some(text=>text.trim()==='Título do planejamento'),'título sem marca de obrigatório');
   assert.ok(labels.some(text=>text.trim().startsWith('Objetivo da aula *')),'objetivo marcado como obrigatório');
   assert.ok(labels.some(text=>text.trim().startsWith('Turma *')),'turma marcada como obrigatória');
   assert.ok(labels.some(text=>/Início da referência/.test(text)),'referência presente');
-  assert.ok(!labels.some(text=>/Título do planejamento/.test(text)&&/opcional/.test(text)),'título não pode ser opcional');
-  assert.ok(!labels.some(text=>/Data da aula/.test(text)&&/opcional/.test(text)),'data da aula não pode ser opcional');
+  assert.ok(!labels.some(text=>/Título do planejamento/.test(text)&&/opcional/.test(text)),'título não pode exibir opcional');
+  assert.ok(!labels.some(text=>/Data da aula/.test(text)&&/opcional/.test(text)),'data da aula não pode exibir opcional');
+  assert.equal(await page.locator('#lesson-plan-form [name="provocation"]').evaluate(element=>element.tagName),'INPUT');
+  assert.equal(await page.locator('#lesson-plan-form [name="evaluation"]').evaluate(element=>element.tagName),'INPUT');
+  assert.equal(await page.locator('#lesson-plan-form [data-tag-field="bnccSkills"]').getAttribute('data-max-items'),'15');
+  assert.equal(await page.locator('#lesson-plan-form [data-tag-field="methodology"]').getAttribute('data-max-items'),'5');
+  assert.equal(await page.locator('#lesson-plan-form [data-tag-field="activities"]').getAttribute('data-max-items'),'10');
+  assert.equal(await page.locator('#lesson-plan-form .field-full textarea[name="notes"]').count(),1);
+  assert.equal(await page.locator('#lesson-plan-form [data-attachment-counter]').innerText(),'0/5');
+  assert.match(await page.locator('#lesson-plan-form').innerText(),/50 MB/);
 });
 
 test('planejamento de aulas anexa arquivos e lista os existentes',async()=>{
+  await page.route('**/api/v1/units/1/people',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    ...people,{id:9,unit:1,name:'Professor Fictício',category:'Professor'}
+  ])}));
   await page.route('**/api/v1/units/1/academic/periods',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
     {id:60,unit:1,year:10,name:'1º Bimestre',kind:'BIMESTRE',startsOn:'2026-02-01',endsOn:'2026-04-30'}
   ])}));
-  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',section:'A',subjectId:50,subjectName:'Matemática',teacherId:1,teacherName:'Educador',level:'LESSON',periodId:60,periodName:'1º Bimestre',title:'Plano com anexo',scheduledOn:'2026-03-01',referenceStart:'2026-03-01',referenceEnd:'2026-03-31',startsOn:'2026-03-01',endsOn:'2026-03-31',status:'RASCUNHO',objective:'Objetivo',provocation:'Provocação',referencesText:'Referências',warmup:'Acolhida',creation:'Criação',sharing:'Compartilhamento',resources:'Recursos',methodology:'Metodologia',activities:'Atividades',evaluation:'Avaliação',notes:'Observações',bnccSkills:['EF05MA03'],createdAt:'2026-03-01T10:00:00Z'};
+  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',section:'A',subjectId:50,subjectName:'Matemática',teacherId:9,teacherName:'Professor Fictício',level:'LESSON',periodId:60,periodName:'1º Bimestre',title:'Plano com anexo',scheduledOn:'2026-03-01',referenceStart:'2026-03-01',referenceEnd:'2026-03-31',startsOn:'2026-03-01',endsOn:'2026-03-31',status:'RASCUNHO',objective:'Objetivo',provocation:'Provocação',referencesText:'Referências',warmup:'Acolhida',creation:'Criação',sharing:'Compartilhamento',resources:'Recursos',methodology:'Metodologia',activities:'Atividades',evaluation:'Avaliação',notes:'Observações',bnccSkills:['EF05MA03'],createdAt:'2026-03-01T10:00:00Z'};
   await page.route(/\/api\/v1\/units\/1\/lesson-plans(?:\/.*)?$/,route=>{
     const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method();
     const reply=value=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});
@@ -857,6 +868,7 @@ test('planejamento de aulas anexa arquivos e lista os existentes',async()=>{
   });
   await open('aulas?plan=99');
   assert.equal(await page.locator('#lesson-plan-form [name="attachments"][multiple]').count(),1);
+  assert.equal(await page.locator('#lesson-plan-form [data-attachment-counter]').innerText(),'1/5');
   assert.match(await page.locator('#app').innerText(),/roteiro\.pdf/);
   assert.equal(await page.locator('a[href$="/lesson-plans/99/attachments/7/download"]').count(),1);
   await page.locator('#lesson-plan-form [name="attachments"]').setInputFiles([

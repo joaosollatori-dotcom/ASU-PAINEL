@@ -15,6 +15,11 @@ const PARENT_LEVEL: Partial<Record<LessonLevel, LessonLevel>> = {
   LESSON: 'WEEKLY',
 };
 const STATUSES = ['RASCUNHO', 'ENVIADO', 'EM_ANALISE', 'APROVADO', 'DEVOLVIDO', 'ARQUIVADO'];
+const MAX_BNCC_SKILLS = 15;
+const MAX_METHODOLOGY_ITEMS = 5;
+const MAX_ACTIVITIES_ITEMS = 10;
+const MAX_LESSON_PLAN_ATTACHMENTS = 5;
+const MAX_LESSON_PLAN_ATTACHMENT_SIZE = 50 * 1024 * 1024;
 
 export interface LessonPlan {
   id: number;
@@ -149,7 +154,13 @@ export async function attachments(db: Database, unit: number, planId: number): P
 
 async function addAttachmentImpl(db: Database, unit: number, planId: number, file: File | null): Promise<LessonPlanAttachment> {
   await requirePlan(db, unit, planId);
-  const content = await fileBytes(file);
+  const total = Number(await scalar<number>(db, sql`
+    SELECT count(*)::int FROM lesson_plan_attachments WHERE unit = ${unit} AND lesson_plan = ${planId}
+  `) ?? 0);
+  if (total >= MAX_LESSON_PLAN_ATTACHMENTS) {
+    throw new BusinessError(`O planejamento permite no máximo ${MAX_LESSON_PLAN_ATTACHMENTS} anexos.`);
+  }
+  const content = await fileBytes(file, MAX_LESSON_PLAN_ATTACHMENT_SIZE);
   const id = await scalar<number>(db, sql`
     INSERT INTO lesson_plan_attachments(unit, lesson_plan, file_name, mime_type, size_bytes, content)
     VALUES (${unit}, ${planId}, ${safeFileName(file?.name)}, ${defaulted(file?.type, 'application/octet-stream')},
@@ -399,12 +410,19 @@ const REQUIRED_TEXTS: Array<[string, (input: LessonPlanInput) => string]> = [
   ['as habilidades BNCC', (input) => normalizeSkills(input.bnccSkills).join(', ')],
   ['a metodologia', (input) => clean(input.methodology)],
   ['as atividades', (input) => clean(input.activities)],
-  ['a pergunta provocadora', (input) => clean(input.provocation)],
-  ['a avaliação', (input) => clean(input.evaluation)],
   ['as observações', (input) => clean(input.notes)],
 ];
 
 async function validate(db: Database, unit: number, level: LessonLevel, input: LessonPlanInput): Promise<string> {
+  if (normalizeSkills(input.bnccSkills).length > MAX_BNCC_SKILLS) {
+    throw new BusinessError(`Informe no máximo ${MAX_BNCC_SKILLS} habilidades.`);
+  }
+  if (itemCount(input.methodology) > MAX_METHODOLOGY_ITEMS) {
+    throw new BusinessError(`Informe no máximo ${MAX_METHODOLOGY_ITEMS} itens na metodologia.`);
+  }
+  if (itemCount(input.activities) > MAX_ACTIVITIES_ITEMS) {
+    throw new BusinessError(`Informe no máximo ${MAX_ACTIVITIES_ITEMS} itens nas atividades.`);
+  }
   const start = parseDate(input.referenceStart);
   const end = parseDate(input.referenceEnd);
   if (start && end && start > end) throw new BusinessError('O fim da referência deve ser posterior ao início.');
@@ -649,6 +667,10 @@ function normalizeStatus(value: unknown): string | null {
 
 function normalizeSkills(skills: string[] | undefined): string[] {
   return [...new Set((skills ?? []).map((skill) => clean(skill)).filter(Boolean))];
+}
+
+function itemCount(value: string | null | undefined): number {
+  return clean(value).split(/\r?\n/).map((item) => item.trim()).filter(Boolean).length;
 }
 
 function parseDate(value: string | null | undefined): string | null {

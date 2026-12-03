@@ -363,11 +363,11 @@ const table = (headers, rows, options = {}) => {
 };
 const input = (name,label,type="text",required=true,extra="") => `<label>${esc(label)}${required?" *":""}<input name="${name}" type="${type}" ${required?"required":""} ${extra}></label>`;
 const fileField = (name,label,{required=true,accept="",help="",multiple=false}={}) => `<label class="file-field"><span data-file-label>${esc(label)}${required?" *":""}</span><span class="file-control"><input name="${name}" type="file" ${required?"required":""} ${multiple?"multiple":""} ${accept?`accept="${esc(accept)}"`:""}><span class="file-action">Escolher arquivo</span><span class="file-name" data-file-name>Nenhum arquivo selecionado</span></span>${help?`<small>${esc(help)}</small>`:""}</label>`;
-const textarea = (name,label,value="",required=false) => `<label>${esc(label)}${required?" *":""}<textarea name="${name}" ${required?"required":""}>${esc(value)}</textarea></label>`;
-const tagField = (name, label, values = [], { multiline = false, required = false } = {}) => {
+const textarea = (name,label,value="",required=false,className="") => `<label${className?` class="${esc(className)}"`:""}>${esc(label)}${required?" *":""}<textarea name="${name}" ${required?"required":""}>${esc(value)}</textarea></label>`;
+const tagField = (name, label, values = [], { multiline = false, required = false, max = 0 } = {}) => {
   const items = Array.isArray(values) ? values : String(values || "").split("\n").map(item => item.trim()).filter(Boolean);
   const serialized = items.join(multiline ? "\n" : ", ");
-  return `<div class="tag-field" data-tag-field="${name}" data-tag-multiline="${multiline ? "1" : "0"}"${required?' data-required="1"':""}><span class="field-caption">${esc(label)}${required?" *":""}</span><div class="tag-entry"><input type="text" class="tag-entry-input" placeholder="Digite e pressione Enter" aria-label="Adicionar ${esc(label)}"></div><ul class="tag-list"></ul><input type="hidden" name="${name}" value="${esc(serialized).replace(/\n/g, "&#10;")}"></div>`;
+  return `<div class="tag-field" data-tag-field="${name}" data-tag-multiline="${multiline ? "1" : "0"}" data-max-items="${max || ""}"${required?' data-required="1"':""}><span class="field-caption">${esc(label)}${required?" *":""}</span><div class="tag-entry"><input type="text" class="tag-entry-input" placeholder="Digite e pressione Enter" aria-label="Adicionar ${esc(label)}"></div><ul class="tag-list"></ul>${max?`<small class="tag-limit">Até ${max} itens.</small>`:""}<input type="hidden" name="${name}" value="${esc(serialized).replace(/\n/g, "&#10;")}"></div>`;
 };
 const materialTitle = item => item.source || item.author || `Material ${item.id}`;
 const materialOption = (item, selected) => `<label class="resource-option"><input type="checkbox" value="${item.id}" ${selected ? "checked" : ""}><span><strong>${esc(materialTitle(item))}</strong>${item.author ? `<small>${esc(item.author)}</small>` : ""}${item.siteUrl ? `<small>${esc(item.siteUrl)}</small>` : ""}${item.files?.length ? `<small>${item.files.length} arquivo(s)</small>` : ""}</span></label>`;
@@ -398,12 +398,117 @@ const checked = value => value ? "checked" : "";
 const value = data => `value="${esc(data ?? "")}"`;
 const toast = message => { const element=$("#toast"); element.textContent=message; element.classList.add("show"); clearTimeout(toast.timer); toast.timer=setTimeout(()=>element.classList.remove("show"),3000); };
 
+function randomCode(length = 4) {
+  const chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  return Array.from({ length }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+}
+
+function fieldErrorHost(control) {
+  return control.closest("label, .tag-field, .field, td") || control.parentElement;
+}
+
+function showRequiredError(control) {
+  if (!control || control.type === "hidden") return;
+  control.setAttribute("aria-invalid", "true");
+  const host = fieldErrorHost(control);
+  if (!host) return;
+  host.classList.add("has-required-error");
+  if (host.querySelector(":scope > .field-required-error")) return;
+  const notice = document.createElement("small");
+  notice.className = "field-error field-required-error";
+  notice.textContent = control.validity?.valueMissing ? "⚠ Campo obrigatório" : "⚠ Valor inválido";
+  host.append(notice);
+}
+
+function clearRequiredError(control) {
+  if (!control) return;
+  control.removeAttribute("aria-invalid");
+  const host = fieldErrorHost(control);
+  if (!host) return;
+  host.classList.remove("has-required-error");
+  host.querySelectorAll(":scope > .field-required-error").forEach(node => node.remove());
+}
+
+function showTagRequiredError(field) {
+  field.classList.add("is-invalid");
+  field.setAttribute("aria-invalid", "true");
+  if (field.querySelector(":scope > .field-required-error")) return;
+  const notice = document.createElement("small");
+  notice.className = "field-error field-required-error";
+  notice.textContent = "⚠ Informe ao menos um item";
+  field.append(notice);
+}
+
+function clearTagRequiredError(field) {
+  if (!field) return;
+  field.classList.remove("is-invalid");
+  field.removeAttribute("aria-invalid");
+  field.querySelectorAll(":scope > .field-required-error").forEach(node => node.remove());
+}
+
+function validateRequiredTags(form) {
+  if (!form) return null;
+  let first = null;
+  form.querySelectorAll('[data-tag-field][data-required="1"]').forEach(field => {
+    const hidden = field.querySelector('input[type="hidden"]');
+    if (String(hidden?.value || "").trim()) {
+      clearTagRequiredError(field);
+    } else {
+      showTagRequiredError(field);
+      if (!first) first = field.querySelector(".tag-entry-input") || field;
+    }
+  });
+  return first;
+}
+
+const invalidFocusTimers = new WeakSet();
+document.addEventListener("invalid", event => {
+  const control = event.target;
+  if (!(control instanceof HTMLElement) || control.type === "hidden") return;
+  event.preventDefault();
+  showRequiredError(control);
+  validateRequiredTags(control.form);
+  const form = control.form;
+  if (!form || invalidFocusTimers.has(form)) return;
+  invalidFocusTimers.add(form);
+  setTimeout(() => {
+    invalidFocusTimers.delete(form);
+    const first = [...form.querySelectorAll("input,select,textarea")].find(item =>
+      item.willValidate && !item.disabled && !item.validity.valid);
+    first?.focus();
+  }, 0);
+}, true);
+
+document.addEventListener("submit", event => {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  const first = validateRequiredTags(form);
+  if (!first) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  first.focus();
+}, true);
+
+const clearRequiredOnEdit = event => {
+  const control = event.target;
+  if (!(control instanceof HTMLElement)) return;
+  const tag = control.closest?.('[data-tag-field][data-required="1"]');
+  if (tag && String(tag.querySelector('input[type="hidden"]')?.value || "").trim()) clearTagRequiredError(tag);
+  if (!control.matches?.("input,select,textarea") || control.type === "hidden") return;
+  if (control.validity?.valid) clearRequiredError(control);
+};
+document.addEventListener("input", clearRequiredOnEdit, true);
+document.addEventListener("change", clearRequiredOnEdit, true);
+
 function reportError(error) {
   pendingFormView = null;
   lastFormView = null;
   clearTimeout(pendingFormTimer);
   toast(error.message);
   document.querySelectorAll(".field-error,.operation-error").forEach(node=>node.remove());
+  document.querySelectorAll("[aria-invalid]").forEach(node=>node.removeAttribute("aria-invalid"));
+  document.querySelectorAll(".has-required-error").forEach(node=>node.classList.remove("has-required-error"));
+  document.querySelectorAll(".tag-field.is-invalid").forEach(node=>node.classList.remove("is-invalid"));
   const notice=document.createElement("p");notice.className="notice operation-error";notice.setAttribute("role","alert");notice.textContent=error.message;$("#app").prepend(notice);
   for(const [field,message] of Object.entries(error.fields||{})) {
     const control=[...$("#app").querySelectorAll("[name]")].find(item=>item.name===field);
@@ -1675,25 +1780,30 @@ async function lessonPlansPage() {
   const statusLabels={RASCUNHO:"Rascunho",ENVIADO:"Enviado",EM_ANALISE:"Em análise",APROVADO:"Aprovado",DEVOLVIDO:"Devolvido",ARQUIVADO:"Arquivado"};
   const levelLabels={ANNUAL:"Anual",PERIOD:"Período",MONTHLY:"Mensal",WEEKLY:"Semanal",LESSON:"Aula"};
   const classOptions = options(classes, selected?.classId, "Selecione a turma");
-  const teacherOptions = options(people.filter(item => item.category !== "Aluno").map(item => ({id:item.id, name:`${item.name} — ${item.category}`})), selected?.teacherId, "Selecione o educador");
+  const teacherOptions = options(people.filter(item => ["Professor", "Voluntário", "Outro"].includes(item.category)).map(item => ({id:item.id, name:`${item.name} — ${item.category}`})), selected?.teacherId, "Selecione o educador");
   const subjectOptions = `<option value="">Selecione a matéria</option>`+subjectList.map(item=>`<option value="${item.id}" data-class="${item.schoolClass}" ${Number(selected?.subjectId)===item.id?"selected":""}>${esc(`${item.className} — ${item.name}`)}</option>`).join("");
   const periodOptions = options(periodList.map(item=>({id:item.id,name:`${item.name}${item.year?` · ${item.year}`:""}`})), selected?.periodId, "Selecione o período");
   const parentOptions = options(plans.filter(item=>item.id!==selected?.id).map(item=>({id:item.id,name:`${levelLabels[item.level]||item.level} — ${item.title}`})), selected?.parentId, "Sem planejamento superior");
   const rows = plans.map(item => `<tr><td>${esc(item.title)}</td><td>${esc(levelLabels[item.level]||item.level||"Aula")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.section||"—")}</td><td>${esc(item.teacherName||"—")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>v${item.currentVersion||1}${item.approvedVersion?` · aprovada v${item.approvedVersion}`:""}</td><td class="row-actions"><a class="icon-action" href="#aulas?plan=${item.id}" aria-label="Abrir planejamento ${esc(item.title)}" title="Abrir">${icons.open}</a>${canManage?`<button type="button" class="icon-action" data-copy-plan="${item.id}" aria-label="Copiar planejamento ${esc(item.title)}" title="Copiar">${icons.plus}</button>`:""}${canManage&&["RASCUNHO","DEVOLVIDO"].includes(item.status)?`<button type="button" class="icon-action" data-submit-plan="${item.id}" aria-label="Enviar para revisão" title="Enviar para revisão">${icons.check||icons.open}</button>`:""}${canReview&&item.status==="ENVIADO"?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.edit}</button>`:""}${canApprove&&["ENVIADO","EM_ANALISE"].includes(item.status)?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}${canManage?`<button type="button" class="icon-action danger" data-delete-plan="${item.id}" aria-label="Excluir planejamento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   const workflow = selected ? `<div class="actions">${canManage&&["RASCUNHO","DEVOLVIDO"].includes(selected.status)?`<button type="button" class="button-secondary" data-submit-plan="${selected.id}">Enviar para revisão</button>`:""}${canReview&&selected.status==="ENVIADO"?`<button type="button" class="button-secondary" data-start-review="${selected.id}">Iniciar análise</button>`:""}${canApprove&&["ENVIADO","EM_ANALISE"].includes(selected.status)?`<button type="button" data-approve-plan="${selected.id}">Aprovar</button><button type="button" class="button-secondary" data-return-plan="${selected.id}">Devolver</button>`:""}${canReview?`<button type="button" class="button-secondary" data-comment-plan="${selected.id}">Comentar</button>`:""}</div>` : "";
-  const form = canManage ? `<form class="panel" id="lesson-plan-form" data-plan="${selected?.id||""}">
-    ${input("title","Título do planejamento","text",true,value(selected?.title))}
+  const attachmentRows = attachments.map(item=>`<tr><td>${esc(item.fileName)}</td><td>${Math.max(1,Math.round(item.sizeBytes/1024))} KB</td><td class="row-actions"><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/attachments/${item.id}/download" aria-label="Baixar ${esc(item.fileName)}" title="Baixar">${icons.download||icons.open}</a>${canManage?`<button type="button" class="icon-action danger" data-delete-plan-attachment="${item.id}" data-plan="${selected.id}" data-name="${esc(item.fileName)}" aria-label="Excluir ${esc(item.fileName)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const attachmentBlock = `<section class="dashboard-block lesson-attachments">
+    <div class="lesson-attachments-head"><h2>Arquivos do planejamento</h2><span class="attachment-counter" data-attachment-counter>${attachments.length}/5</span></div>
+    ${canManage ? fileField("attachments","Anexar arquivos",{required:false,multiple:true,accept:".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt",help:"Até 5 arquivos de 50 MB cada."}) : ""}
+    ${attachments.length?table(["Arquivo","Tamanho","Ações"],attachmentRows):'<p class="notice">Nenhum arquivo anexado.</p>'}
+  </section>`;
+  const form = canManage ? `<form class="panel" id="lesson-plan-form" data-plan="${selected?.id||""}" data-attachments="${attachments.length}">
+    ${input("title","Título do planejamento","text",false,value(selected?.title))}
     <div class="form-grid"><label>Nível *<select name="level" required>${Object.entries(levelLabels).map(([key,label])=>`<option value="${key}" ${selected?.level===key?"selected":""}>${label}</option>`).join("")}</select></label><label>Planejamento superior<select name="parentId">${parentOptions}</select></label><label>Período *<select name="periodId" required>${periodOptions}</select></label><label>Turma *<select name="classId" required>${classOptions}</select></label><label>Matéria *<select name="subjectId" required>${subjectOptions}</select></label><label>Educador *<select name="teacherId" required>${teacherOptions}</select></label><label>Data da aula *<input name="scheduledOn" type="date" required value="${esc(selected?.scheduledOn||"")}"></label><label>Início da referência<input name="referenceStart" type="date" value="${esc(selected?.referenceStart||selected?.startsOn||"")}"></label><label>Fim da referência<input name="referenceEnd" type="date" value="${esc(selected?.referenceEnd||selected?.endsOn||"")}"></label></div>
-    ${textarea("objective","Objetivo da aula",selected?.objective||"",true)}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[],{required:true})}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true,required:true})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true,required:true})}${textarea("provocation","Pergunta provocadora",selected?.provocation||"",true)}${resourceField(materialList,(selected?.materialIds||[]).map(Number))}
-    ${textarea("evaluation","Avaliação",selected?.evaluation||"",true)}${textarea("notes","Observações",selected?.notes||"",true)}
-    ${["warmup","creation","sharing","resources","referencesText"].map(name=>`<input type="hidden" name="${name}" value="${esc(selected?.[name]||"")}">`).join("")}
-    ${fileField("attachments","Arquivos do planejamento",{required:false,multiple:true,accept:".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt",help:"Materiais de apoio · até 10 MB por arquivo."})}
+    ${textarea("objective","Objetivo da aula",selected?.objective||"",true)}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[],{required:true,max:15})}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true,required:true,max:5})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true,required:true,max:10})}${resourceField(materialList,(selected?.materialIds||[]).map(Number))}
+    ${textarea("notes","Observações",selected?.notes||"",true,"field-full")}
+    ${["warmup","creation","sharing","resources","referencesText","provocation","evaluation"].map(name=>`<input type="hidden" name="${name}" value="${esc(selected?.[name]||"")}">`).join("")}
+    ${attachmentBlock}
     <button type="submit">${selected?"Salvar planejamento":"Criar planejamento"}</button>${selected?'<a href="#aulas">Novo planejamento</a>':""}
   </form>${workflow}` : "";
-  const attachmentBlock = selected ? `<section class="dashboard-block"><h2>Arquivos anexados</h2>${attachments.length?table(["Arquivo","Tamanho","Ações"],attachments.map(item=>`<tr><td>${esc(item.fileName)}</td><td>${Math.max(1,Math.round(item.sizeBytes/1024))} KB</td><td class="row-actions"><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/attachments/${item.id}/download" aria-label="Baixar ${esc(item.fileName)}" title="Baixar">${icons.download||icons.open}</a>${canManage?`<button type="button" class="icon-action danger" data-delete-plan-attachment="${item.id}" data-plan="${selected.id}" data-name="${esc(item.fileName)}" aria-label="Excluir ${esc(item.fileName)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("")):'<p class="notice">Nenhum arquivo anexado a este planejamento.</p>'}</section>` : "";
   const versionBlock = selected && Array.isArray(versionList) && versionList.length ? `<section class="dashboard-block"><h2>Versões</h2>${table(["Versão","Situação","Criada em"],versionList.map(item=>`<tr><td>v${item.version}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
   const reviewBlock = selected && Array.isArray(reviewList) && reviewList.length ? `<section class="dashboard-block"><h2>Histórico de revisão</h2>${table(["Ação","Comentário","Quando"],reviewList.map(item=>`<tr><td>${esc(item.action)}</td><td>${esc(item.comment||"—")}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
-  return pageTitle("Planejamento de aulas")+`${form}${attachmentBlock}${versionBlock}${reviewBlock}${table(["Título","Nível","Turma","Classe","Educador","Data","Situação","Versão","Ações"],rows)}`;
+  return pageTitle("Planejamento de aulas")+`${form}${canManage?"":attachmentBlock}${versionBlock}${reviewBlock}${table(["Título","Nível","Turma","Classe","Educador","Data","Situação","Versão","Ações"],rows)}`;
 }
 
 async function eventsPage() {
@@ -1862,7 +1972,9 @@ async function bind(route) {
   const itemForm=$("#item-form");if(itemForm)itemForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(itemForm));const payload={code:raw.code,name:raw.name,measure:raw.measure,variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const path=`/api/v1/units/${currentUnit}/stock/items${itemForm.dataset.item?`/${itemForm.dataset.item}`:""}`;await request(path,{method:itemForm.dataset.item?"PUT":"POST",body:JSON.stringify(payload)});saved(itemForm);toast("Material salvo.");await render();}catch(error){reportError(error);}};
   submitJson("#movement-form",`/api/v1/units/${currentUnit}/stock/movements`,value=>({...value,item:Number(value.item),quantity:Number(value.quantity),person:value.person?Number(value.person):null}));
   const lessonForm=$("#lesson-plan-form");
-  if(lessonForm)lessonForm.onsubmit=async event=>{event.preventDefault();try{const classSelect=lessonForm.querySelector('[name="classId"]'),subjectSelect=lessonForm.querySelector('[name="subjectId"]'),subjectChoices=[...subjectSelect.options].filter(option=>option.value).map(option=>({value:option.value,text:option.textContent,className:option.dataset.class}));const syncSubjects=()=>{const classId=classSelect.value,current=subjectSelect.value,list=subjectChoices.filter(item=>!classId||item.className===classId);subjectSelect.innerHTML='<option value="">Selecione a matéria</option>'+list.map(item=>`<option value="${item.value}">${esc(item.text)}</option>`).join('');subjectSelect.value=list.some(item=>item.value===current)?current:'';};classSelect.addEventListener('change',syncSubjects);syncSubjects();const missingTag=[["bnccSkills","Habilidades"],["methodology","Metodologia"],["activities","Atividades"]].find(([field])=>{const wrapper=lessonForm.querySelector(`[data-tag-field="${field}"]`),control=wrapper?.querySelector(`[name="${field}"]`),filled=String(control?.value||"").trim();wrapper?.classList.toggle("is-invalid",!filled);return !filled;});if(missingTag){toast(`Informe ${missingTag[1]}.`);lessonForm.querySelector(`[data-tag-field="${missingTag[0]}"] .tag-entry-input`)?.focus();return;}const raw=Object.fromEntries(new FormData(lessonForm));const files=[...(lessonForm.querySelector('[name="attachments"]')?.files||[])];delete raw.attachments;const payload={...raw,classId:raw.classId?Number(raw.classId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,subjectId:raw.subjectId?Number(raw.subjectId):null,parentId:raw.parentId?Number(raw.parentId):null,periodId:raw.periodId?Number(raw.periodId):null,scheduledOn:raw.scheduledOn||null,referenceStart:raw.referenceStart||null,referenceEnd:raw.referenceEnd||null,bnccSkills:String(raw.bnccSkills||"").split(",").map(item=>item.trim()).filter(Boolean),materialIds:String(raw.materialIds||"").split(",").map(item=>Number(item)).filter(item=>Number.isFinite(item)&&item>0)};for(const key of Object.keys(payload))if(key.startsWith("materialDraft"))delete payload[key];delete payload.status;const id=lessonForm.dataset.plan;const plan=await request(`/api/v1/units/${currentUnit}/lesson-plans${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});for(const file of files){if(file.size>10*1024*1024)throw new Error("O limite é 10 MB por arquivo.");const multipart=new FormData();multipart.append("file",file);await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/attachments`,{method:"POST",body:multipart});}saved(lessonForm);toast(files.length?`Planejamento salvo com ${files.length} arquivo(s).`:"Planejamento salvo.");pendingFormView=null;lastFormView=null;location.hash=`aulas?plan=${plan.id}`;await render();}catch(error){reportError(error);}};
+  const lessonAttachments=lessonForm?.querySelector('[name="attachments"]');
+  if(lessonAttachments)lessonAttachments.addEventListener("change",()=>{const files=[...lessonAttachments.files||[]],existing=Number(lessonForm.dataset.attachments||0),oversized=files.find(file=>file.size>50*1024*1024);if(files.length+existing>5){toast("Selecione no máximo 5 anexos no total.");lessonAttachments.value="";}else if(oversized){toast(`${oversized.name} excede 50 MB.`);lessonAttachments.value="";}});
+  if(lessonForm)lessonForm.onsubmit=async event=>{event.preventDefault();try{const missingTag=[["bnccSkills","Habilidades"],["methodology","Metodologia"],["activities","Atividades"]].find(([field])=>{const wrapper=lessonForm.querySelector(`[data-tag-field="${field}"]`),control=wrapper?.querySelector(`[name="${field}"]`),filled=String(control?.value||"").trim();wrapper?.classList.toggle("is-invalid",!filled);return !filled;});if(missingTag){toast(`Informe ${missingTag[1]}.`);lessonForm.querySelector(`[data-tag-field="${missingTag[0]}"] .tag-entry-input`)?.focus();return;}if(!String(lessonForm.elements.title.value||"").trim())lessonForm.elements.title.value=`Planejamento sem título (${randomCode(4)})`;const raw=Object.fromEntries(new FormData(lessonForm));const files=[...(lessonForm.querySelector('[name="attachments"]')?.files||[])];delete raw.attachments;const existingAttachments=Number(lessonForm.dataset.attachments||0);if(files.length+existingAttachments>5)throw new Error("O planejamento permite no máximo 5 anexos.");const oversized=files.find(file=>file.size>50*1024*1024);if(oversized)throw new Error(`O arquivo ${oversized.name} excede 50 MB.`);const payload={...raw,classId:raw.classId?Number(raw.classId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,subjectId:raw.subjectId?Number(raw.subjectId):null,parentId:raw.parentId?Number(raw.parentId):null,periodId:raw.periodId?Number(raw.periodId):null,scheduledOn:raw.scheduledOn||null,referenceStart:raw.referenceStart||null,referenceEnd:raw.referenceEnd||null,bnccSkills:String(raw.bnccSkills||"").split(",").map(item=>item.trim()).filter(Boolean),materialIds:String(raw.materialIds||"").split(",").map(item=>Number(item)).filter(item=>Number.isFinite(item)&&item>0)};for(const key of Object.keys(payload))if(key.startsWith("materialDraft"))delete payload[key];delete payload.status;const id=lessonForm.dataset.plan;const plan=await request(`/api/v1/units/${currentUnit}/lesson-plans${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});for(const file of files){const multipart=new FormData();multipart.append("file",file);await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/attachments`,{method:"POST",body:multipart});}saved(lessonForm);toast(files.length?`Planejamento salvo com ${files.length} arquivo(s).`:"Planejamento salvo.");pendingFormView=null;lastFormView=null;location.hash=`aulas?plan=${plan.id}`;await render();}catch(error){reportError(error);}};
   const planAction=async(id,action,body={})=>{try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${id}/${action}`,{method:"POST",body:JSON.stringify(body)});toast("Planejamento atualizado.");await render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-submit-plan]").forEach(button=>button.onclick=()=>planAction(button.dataset.submitPlan,"submit"));
   document.querySelectorAll("[data-start-review]").forEach(button=>button.onclick=()=>planAction(button.dataset.startReview,"start-review"));
@@ -2534,7 +2646,14 @@ function enhanceClassPickers(root = document, { refresh = false } = {}) {
       if (sectionLabel.firstChild) sectionLabel.firstChild.textContent = showSection ? "Classe *" : "Classe";
       wrapper.classList.toggle("has-section", showSection);
       if (!items.length) { sectionSelect.innerHTML = ""; sync("", notify); return; }
-      if (!showSection) { sectionSelect.innerHTML = ""; sync(items[0].id, notify); return; }
+      if (!showSection) {
+        sectionSelect.removeAttribute("aria-invalid");
+        sectionLabel.classList.remove("has-required-error");
+        sectionLabel.querySelectorAll(":scope > .field-required-error").forEach(node => node.remove());
+        sectionSelect.innerHTML = "";
+        sync(items[0].id, notify);
+        return;
+      }
       sectionSelect.innerHTML = items.map(item => `<option value="${item.id}">${esc(item.section || item.label)}</option>`).join("");
       sectionSelect.value = items.some(item => String(item.id) === String(preferred)) ? String(preferred) : String(items[0].id);
       sync(sectionSelect.value, notify);
@@ -2582,8 +2701,9 @@ function enhanceTagFields(root) {
     const entry = field.querySelector(".tag-entry-input");
     const multiline = field.dataset.tagMultiline === "1";
     const separator = multiline ? "\n" : ", ";
+    const max = Number(field.dataset.maxItems || 0);
     const texts = () => [...list.querySelectorAll(".tag-text")];
-    const sync = () => { hidden.value = texts().map(node => node.textContent).join(separator); };
+    const sync = () => { hidden.value = texts().map(node => node.textContent).join(separator); if (hidden.value.trim()) clearTagRequiredError(field); };
     const startEdit = item => {
       const text = item.querySelector(".tag-text");
       if (!text) return;
@@ -2613,25 +2733,28 @@ function enhanceTagFields(root) {
       });
       input.addEventListener("blur", () => finish(true));
     };
-    const add = text => {
+    const add = (text, enforceLimit = true) => {
       const clean = text.trim();
       if (!clean) return;
       const exists = texts().some(node => node.textContent.toLocaleLowerCase("pt-BR") === clean.toLocaleLowerCase("pt-BR"));
-      if (!exists) {
-        const item = document.createElement("li");
-        item.className = "tag-item";
-        const span = document.createElement("span");
-        span.className = "tag-text";
-        span.textContent = clean;
-        const actions = document.createElement("span");
-        actions.className = "tag-actions";
-        actions.innerHTML = `<button type="button" class="icon-action tag-edit" aria-label="Editar ${esc(clean)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger tag-remove" aria-label="Remover ${esc(clean)}" title="Remover">${icons.trash}</button>`;
-        item.append(span, actions);
-        list.append(item);
+      if (exists) { sync(); return; }
+      if (enforceLimit && max && texts().length >= max) {
+        toast(`Limite de ${max} itens neste campo.`);
+        return;
       }
+      const item = document.createElement("li");
+      item.className = "tag-item";
+      const span = document.createElement("span");
+      span.className = "tag-text";
+      span.textContent = clean;
+      const actions = document.createElement("span");
+      actions.className = "tag-actions";
+      actions.innerHTML = `<button type="button" class="icon-action tag-edit" aria-label="Editar ${esc(clean)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger tag-remove" aria-label="Remover ${esc(clean)}" title="Remover">${icons.trash}</button>`;
+      item.append(span, actions);
+      list.append(item);
       sync();
     };
-    for (const item of hidden.value.split(multiline ? "\n" : ",").map(value => value.trim()).filter(Boolean)) add(item);
+    for (const item of hidden.value.split(multiline ? "\n" : ",").map(value => value.trim()).filter(Boolean)) add(item, false);
     entry.addEventListener("keydown", event => {
       if (event.key !== "Enter") return;
       event.preventDefault();

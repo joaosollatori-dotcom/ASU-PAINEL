@@ -515,6 +515,36 @@ test('planejamento preenche as colunas legadas e aceita referências opcionais',
   );
 });
 
+test('planejamento limita habilidades, metodologia, atividades e anexos', async () => {
+  const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
+  const subject = (await subjects(db, 1, schoolClass.id))[0];
+  await assert.rejects(
+    async () => createLessonPlan(db, 1, await planInput(1, { classId: schoolClass.id, subjectId: subject.id, bnccSkills: Array.from({ length: 16 }, (_, index) => `H${index}`) })),
+    /15 habilidades/,
+  );
+  await assert.rejects(
+    async () => createLessonPlan(db, 1, await planInput(1, { classId: schoolClass.id, subjectId: subject.id, methodology: Array.from({ length: 6 }, (_, index) => `M${index}`).join('\n') })),
+    /5 itens na metodologia/,
+  );
+  await assert.rejects(
+    async () => createLessonPlan(db, 1, await planInput(1, { classId: schoolClass.id, subjectId: subject.id, activities: Array.from({ length: 11 }, (_, index) => `A${index}`).join('\n') })),
+    /10 itens nas atividades/,
+  );
+  const plan = await createLessonPlan(db, 1, await planInput(1, { classId: schoolClass.id, subjectId: subject.id, provocation: '', evaluation: '' }));
+  for (let index = 0; index < 5; index += 1) {
+    await addAttachment(db, 1, plan.id, new File([new Uint8Array([index])], `anexo-${index}.txt`, { type: 'text/plain' }));
+  }
+  await assert.rejects(
+    async () => addAttachment(db, 1, plan.id, new File([new Uint8Array([9])], 'excedente.txt', { type: 'text/plain' })),
+    /máximo 5 anexos/,
+  );
+  const smallPlan = await createLessonPlan(db, 1, await planInput(1, { classId: schoolClass.id, subjectId: subject.id }));
+  await assert.rejects(
+    async () => addAttachment(db, 1, smallPlan.id, { size: 50 * 1024 * 1024 + 1, name: 'grande.pdf', type: 'application/pdf' } as unknown as File),
+    /no máximo 50 MB/,
+  );
+});
+
 test('planejamento deriva a classe da turma e exige classe quando há variações', async () => {
   const year = await createYear(db, 1, { name: '2035', periods: 4, minGrade: 6, minAttendance: 75 });
   await createClass(db, 1, { year: year.id, name: 'Rubi', variations: ['A', 'B'], shift: 'Tarde', capacity: 20 });
