@@ -1,0 +1,26 @@
+export async function associateScheduledLessonPlan(
+  db: Database,
+  unit: number,
+  scheduledLessonId: number,
+  planId: number,
+): Promise<ScheduledLesson> {
+  const lesson = (await scheduledLessons(db, unit)).find((entry) => entry.id === scheduledLessonId);
+  if (!lesson) throw new NotFoundError('Aula programada não encontrada.');
+  const plan = await row<Record<string, unknown>>(db, sql`
+    SELECT id, class "classId", subject "subjectId", teacher "teacherId"
+    FROM lesson_plans WHERE unit = ${unit} AND id = ${planId}
+  `);
+  if (!plan) throw new NotFoundError('Planejamento não encontrado nesta unidade.');
+  if (
+    Number(plan.classId) !== lesson.classId ||
+    Number(plan.subjectId) !== lesson.subjectId ||
+    (plan.teacherId != null && Number(plan.teacherId) !== lesson.teacherId)
+  ) {
+    throw new BusinessError('Turma, matéria ou educador do planejamento não correspondem à aula programada.');
+  }
+  await db.execute(sql`
+    UPDATE scheduled_lessons SET plan = ${planId}
+    WHERE unit = ${unit} AND id = ${scheduledLessonId}
+  `);
+  return (await scheduledLessons(db, unit)).find((entry) => entry.id === scheduledLessonId)!;
+}

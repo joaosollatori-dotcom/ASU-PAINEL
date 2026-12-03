@@ -1,0 +1,8 @@
+academics.post('/api/v1/units/:unitId/academic/scheduled-lessons/:id/associate-plan', requirePermission('lessures.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const scheduledLessonId = Number(c.req.param('id'));
+  const body = await c.req.json() as { planId: number };
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.manage', { unit });
+  const result = await associateScheduledLessonPlan(c.get('db'), unit, scheduledLessonId, Number(body.planId));
+  return c.json(result);
+});
