@@ -790,6 +790,48 @@ test('turmas cadastra variações de classe em uma única operação',async()=>{
   assert.equal(payload.year,10);
 });
 
+test('modal de turma remove curso, etapa e nível e usa vagas',async()=>{
+  await open('turmas');
+  await page.locator('[data-open-class]').click();
+  const dialog=page.locator('#class-dialog');
+  assert.equal(await dialog.locator('[name="course"]').count(),0);
+  assert.equal(await dialog.locator('[name="stage"]').count(),0);
+  assert.equal(await dialog.locator('[name="grade"]').count(),0);
+  assert.equal(await dialog.locator('[name="capacity"]').count(),1);
+  assert.match(await dialog.innerText(),/Vagas/);
+  assert.equal(await dialog.locator('[data-variations-toggle]').count(),1);
+  assert.equal(await dialog.locator('[data-variations-field]').count(),1);
+  assert.deepEqual(await page.locator('#app table thead th').allTextContents(),['Turma','Classe','Ano','Turno','Ocupação','Vagas','Ações']);
+});
+
+test('edição de turma exibe e envia as variações existentes',async()=>{
+  await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:20,unit:1,year:10,yearName:'2026',name:'Esmeralda A',groupName:'Esmeralda',section:'A',shift:'Tarde',capacity:10,occupied:1,available:9,evaluationMode:'Notas'},
+    {id:21,unit:1,year:10,yearName:'2026',name:'Esmeralda B',groupName:'Esmeralda',section:'B',shift:'Tarde',capacity:10,occupied:0,available:10,evaluationMode:'Notas'}
+  ])}));
+  await open('turmas');
+  await page.locator('[data-edit-academic="20"]').click();
+  const dialog=page.locator('dialog[open]');
+  await dialog.waitFor();
+  assert.equal(await dialog.locator('[data-variations-toggle]').isChecked(),true);
+  assert.equal(await dialog.locator('[data-variations-field]').isVisible(),true);
+  assert.equal(await dialog.locator('[name="variations"]').inputValue(),'A, B');
+  await dialog.locator('[name="variations"]').fill('A, B, C');
+  await dialog.locator('button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Cadastro atualizado.');
+  const write=writes.filter(item=>item.path.endsWith('/academic/classes/20')).at(-1);
+  assert.ok(write);
+  assert.deepEqual(JSON.parse(write.body).variations,['A','B','C']);
+});
+
+test('planejamento não exibe aviso de matéria sem vínculo',async()=>{
+  await page.route('**/api/v1/units/1/academic/subjects',route=>route.fulfill({status:200,contentType:'application/json',body:'[]'}));
+  await open('aulas');
+  const text=await page.locator('#app').innerText();
+  assert.doesNotMatch(text,/Não há opções disponíveis em Matéria/);
+  assert.equal(await page.locator('#lesson-plan-form').count(),1);
+});
+
 test('seleção de turma Esmeralda revela o campo classe A ou B',async()=>{
   await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
     {id:20,unit:1,year:10,yearName:'2026',name:'Esmeralda A',groupName:'Esmeralda',section:'A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9},

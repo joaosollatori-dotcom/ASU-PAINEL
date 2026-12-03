@@ -41,7 +41,9 @@ export async function list(db: Database, unit: number, status: string): Promise<
            e.year, y.name "yearName", e.origin, e.status, e.previous, e.application, e.notes,
            e.financial_status "financialStatus", e.document_status "documentStatus",
            e.enrolled_on "enrolledOn", e.updated_at "updatedAt"
-    FROM enrollments e JOIN people p ON p.id = e.student JOIN classes c ON c.id = e.class JOIN years y ON y.id = e.year
+    FROM enrollments e JOIN people p ON p.id = e.student AND p.unit = e.unit
+    JOIN classes c ON c.id = e.class AND c.unit = e.unit
+    JOIN years y ON y.id = e.year AND y.unit = e.unit
     WHERE e.unit = ${unit} ${filter} ORDER BY y.name DESC, p.name
   `);
   return rows.map((entry) => ({

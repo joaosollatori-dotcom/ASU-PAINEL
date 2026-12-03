@@ -120,8 +120,8 @@ export async function classes(db: Database, unit: number): Promise<SchoolClass[]
            c.course, c.stage, c.grade, c.shift, c.capacity, c.evaluation_mode evaluationMode,
            count(e.id) FILTER (WHERE e.status = 'Ativa') occupied,
            greatest(c.capacity - count(e.id) FILTER (WHERE e.status = 'Ativa'), 0) available
-    FROM classes c JOIN years y ON y.id = c.year
-    LEFT JOIN enrollments e ON e.class = c.id
+    FROM classes c JOIN years y ON y.id = c.year AND y.unit = c.unit
+    LEFT JOIN enrollments e ON e.class = c.id AND e.unit = c.unit
     WHERE c.unit = ${unit} GROUP BY c.id, y.name ORDER BY y.name DESC, c.group_name, c.section, c.name
   `);
   return rows.map(toClass);
@@ -182,7 +182,8 @@ export async function subjects(db: Database, unit: number, classId: number | nul
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT s.id, s.unit, s.class schoolClass, c.name className, s.name, s.teacher,
            coalesce(p.name, '') teacherName, s.evaluation_mode evaluationMode
-    FROM subjects s JOIN classes c ON c.id = s.class LEFT JOIN people p ON p.id = s.teacher
+    FROM subjects s JOIN classes c ON c.id = s.class AND c.unit = s.unit
+    LEFT JOIN people p ON p.id = s.teacher AND p.unit = s.unit
     WHERE s.unit = ${unit} ${filter} ORDER BY c.name, s.name
   `);
   return rows.map((entry) => ({
@@ -240,13 +241,87 @@ async function updateClassImpl(db: Database, unit: number, id: number, input: Cl
     input.evaluationMode == null || input.evaluationMode.trim() === ''
       ? current.evaluationMode
       : normalizeMode(input.evaluationMode);
+  const requested = (input.variations ?? []).map((value) => clean(value)).filter(Boolean);
+  if (requested.length === 0) {
+    await db.execute(sql`
+      UPDATE classes SET year = ${input.year}, name = ${displayName}, group_name = ${groupName}, section = ${section},
+        course = ${clean(input.course) || current.course}, stage = ${clean(input.stage) || current.stage},
+        grade = ${clean(input.grade) || current.grade}, shift = ${input.shift.trim()}, capacity = ${input.capacity},
+        evaluation_mode = ${mode}
+      WHERE id = ${id} AND unit = ${unit}
+    `);
+    return requireClass(db, unit, id);
+  }
+
+  if (input.year !== current.year) {
+    throw new BusinessError('Não é possível alterar as variações ao mudar o ano letivo.');
+  }
+  const sections = [...new Map(requested.map((value) => [value.toLocaleLowerCase('pt-BR'), value])).values()];
+  const currentKey = section.toLocaleLowerCase('pt-BR');
+  if (!sections.some((value) => value.toLocaleLowerCase('pt-BR') === currentKey)) {
+    throw new BusinessError('A classe atual deve permanecer entre as variações.');
+  }
+  const all = await classes(db, unit);
+  const siblings = all.filter(
+    (entry) => entry.year === current.year && entry.groupName.toLocaleLowerCase('pt-BR') === current.groupName.toLocaleLowerCase('pt-BR'),
+  );
+  const siblingBySection = new Map(siblings.filter((entry) => entry.id !== id).map((entry) => [entry.section.toLocaleLowerCase('pt-BR'), entry]));
+  const desiredKeys = new Set(sections.map((value) => value.toLocaleLowerCase('pt-BR')));
+
   await db.execute(sql`
     UPDATE classes SET year = ${input.year}, name = ${displayName}, group_name = ${groupName}, section = ${section},
-      course = ${clean(input.course)}, stage = ${clean(input.stage)}, grade = ${clean(input.grade)},
-      shift = ${input.shift.trim()}, capacity = ${input.capacity}, evaluation_mode = ${mode}
+      course = ${clean(input.course) || current.course}, stage = ${clean(input.stage) || current.stage},
+      grade = ${clean(input.grade) || current.grade}, shift = ${input.shift.trim()}, capacity = ${input.capacity},
+      evaluation_mode = ${mode}
     WHERE id = ${id} AND unit = ${unit}
   `);
+  for (const value of sections) {
+    const key = value.toLocaleLowerCase('pt-BR');
+    if (key === currentKey) continue;
+    const name = `${groupName} ${value}`;
+    const existing = siblingBySection.get(key);
+    if (existing) {
+      await ensureUniqueClassName(db, unit, input.year, name, existing.id);
+      await db.execute(sql`
+        UPDATE classes SET name = ${name}, group_name = ${groupName}, section = ${value}
+        WHERE id = ${existing.id} AND unit = ${unit}
+      `);
+    } else {
+      await ensureUniqueClassName(db, unit, input.year, name, null);
+      await db.execute(sql`
+        INSERT INTO classes(unit, year, name, group_name, section, course, stage, grade, shift, capacity, evaluation_mode)
+        VALUES (${unit}, ${input.year}, ${name}, ${groupName}, ${value}, ${clean(input.course)}, ${clean(input.stage)},
+          ${clean(input.grade)}, ${input.shift.trim()}, ${input.capacity}, ${mode})
+      `);
+    }
+  }
+  for (const sibling of siblings) {
+    const key = sibling.section.toLocaleLowerCase('pt-BR');
+    if (sibling.id === id || desiredKeys.has(key)) continue;
+    await removeEmptyClassVariation(db, unit, sibling);
+  }
   return requireClass(db, unit, id);
+}
+
+async function removeEmptyClassVariation(db: Database, unit: number, schoolClass: SchoolClass): Promise<void> {
+  const dependencies = await row<Record<string, unknown>>(db, sql`
+    SELECT
+      (SELECT count(*) FROM enrollments WHERE class = ${schoolClass.id}) enrollments,
+      (SELECT count(*) FROM subjects WHERE class = ${schoolClass.id} AND unit = ${unit}) subjects,
+      (SELECT count(*) FROM meetings WHERE class = ${schoolClass.id} AND unit = ${unit}) meetings,
+      (SELECT count(*) FROM class_schedules WHERE class = ${schoolClass.id} AND unit = ${unit}) schedules,
+      (SELECT count(*) FROM lesson_plans WHERE class = ${schoolClass.id} AND unit = ${unit}) plans,
+      (SELECT count(*) FROM lesson_records WHERE class = ${schoolClass.id} AND unit = ${unit}) records,
+      (SELECT count(*) FROM homework_assignments WHERE class = ${schoolClass.id} AND unit = ${unit}) homework,
+      (SELECT count(*) FROM closures WHERE class = ${schoolClass.id}) closures,
+      (SELECT count(*) FROM scheduled_lessons WHERE class = ${schoolClass.id} AND unit = ${unit}) scheduled
+  `);
+  if (Object.values(dependencies ?? {}).some((value) => Number(value) > 0)) {
+    throw new BusinessError(`A classe ${schoolClass.section || schoolClass.name} possui vínculos e não pode ser removida das variações.`);
+  }
+  await db.execute(sql`UPDATE enrollment_applications SET desired_class = NULL WHERE desired_class = ${schoolClass.id}`);
+  await db.execute(sql`UPDATE reenrollment_invitations SET destination_class = NULL WHERE destination_class = ${schoolClass.id}`);
+  await db.execute(sql`DELETE FROM classes WHERE id = ${schoolClass.id} AND unit = ${unit}`);
 }
 
 async function updateSubjectImpl(db: Database, unit: number, id: number, input: SubjectInput): Promise<Subject> {
@@ -507,8 +582,9 @@ export async function schedules(db: Database, unit: number, classId: number | nu
     SELECT cs.id, cs.unit, cs.class "classId", c.name "className", cs.subject "subjectId", s.name "subjectName",
            coalesce(cs.subject, 0) subject_placeholder, s.teacher "teacherId", coalesce(p.name, '') "teacherName",
            cs.weekday, cs.starts_at "startsAt", cs.ends_at "endsAt", cs.room, cs.active
-    FROM class_schedules cs JOIN classes c ON c.id = cs.class JOIN subjects s ON s.id = cs.subject
-    LEFT JOIN people p ON p.id = s.teacher
+    FROM class_schedules cs JOIN classes c ON c.id = cs.class AND c.unit = cs.unit
+    JOIN subjects s ON s.id = cs.subject AND s.unit = cs.unit
+    LEFT JOIN people p ON p.id = s.teacher AND p.unit = s.unit
     WHERE cs.unit = ${unit} ${filter}
     ORDER BY cs.weekday, cs.starts_at, c.name
   `);
@@ -579,7 +655,7 @@ export async function scheduledLessons(
     FROM scheduled_lessons sl
     JOIN classes c ON c.id = sl.class AND c.unit = sl.unit
     JOIN subjects s ON s.id = sl.subject AND s.unit = sl.unit
-    LEFT JOIN people p ON p.id = sl.teacher
+    LEFT JOIN people p ON p.id = sl.teacher AND p.unit = sl.unit
     LEFT JOIN lesson_plans lp ON lp.id = sl.plan AND lp.unit = sl.unit
     WHERE sl.unit = ${unit}
       AND (${from}::date IS NULL OR sl.lesson_date >= ${from}::date)
@@ -619,7 +695,7 @@ export async function generateScheduledLessons(
   await requireClass(db, unit, classId);
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT cs.id, cs.subject, cs.weekday, cs.starts_at "startsAt", cs.ends_at "endsAt", s.teacher
-    FROM class_schedules cs JOIN subjects s ON s.id = cs.subject
+    FROM class_schedules cs JOIN subjects s ON s.id = cs.subject AND s.unit = cs.unit
     WHERE cs.unit = ${unit} AND cs.class = ${classId} AND cs.active
   `);
   const start = new Date(`${from}T00:00:00Z`);

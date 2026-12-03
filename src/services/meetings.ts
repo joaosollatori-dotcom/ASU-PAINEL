@@ -22,7 +22,7 @@ export async function list(db: Database, unit: number, schoolClass: number): Pro
   await requireClass(db, unit, schoolClass);
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT m.id, m.held_on date, m.topic, m.subject, coalesce(s.name, '') "subjectName"
-    FROM meetings m LEFT JOIN subjects s ON s.id = m.subject
+    FROM meetings m LEFT JOIN subjects s ON s.id = m.subject AND s.unit = m.unit
     WHERE m.unit = ${unit} AND m.class = ${schoolClass} ORDER BY m.held_on DESC, m.id DESC
   `);
   return rows.map((entry) => ({
@@ -63,7 +63,8 @@ export async function attendance(db: Database, unit: number, schoolClass: number
   if (!(await list(db, unit, schoolClass)).some((entry) => entry.id === meeting)) throw new NotFoundError('Encontro não encontrado nesta turma.');
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT a.enrollment, p.name "studentName", a.status, a.notes
-    FROM meeting_attendance a JOIN enrollments e ON e.id = a.enrollment JOIN people p ON p.id = e.student
+    FROM meeting_attendance a JOIN enrollments e ON e.id = a.enrollment AND e.unit = ${unit}
+    JOIN people p ON p.id = e.student AND p.unit = e.unit
     WHERE a.meeting = ${meeting} ORDER BY p.name
   `);
   return rows.map((entry) => ({
