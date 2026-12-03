@@ -364,6 +364,11 @@ const table = (headers, rows, options = {}) => {
 const input = (name,label,type="text",required=true,extra="") => `<label>${esc(label)}${required?" *":" (opcional)"}<input name="${name}" type="${type}" ${required?"required":""} ${extra}></label>`;
 const fileField = (name,label,{required=true,accept="",help="",multiple=false}={}) => `<label class="file-field"><span data-file-label>${esc(label)}${required?" *":" (opcional)"}</span><span class="file-control"><input name="${name}" type="file" ${required?"required":""} ${multiple?"multiple":""} ${accept?`accept="${esc(accept)}"`:""}><span class="file-action">Escolher arquivo</span><span class="file-name" data-file-name>Nenhum arquivo selecionado</span></span>${help?`<small>${esc(help)}</small>`:""}</label>`;
 const textarea = (name,label,value="",required=false) => `<label>${esc(label)}${required?" *":" (opcional)"}<textarea name="${name}" ${required?"required":""}>${esc(value)}</textarea></label>`;
+const tagField = (name, label, values = [], { multiline = false } = {}) => {
+  const items = Array.isArray(values) ? values : String(values || "").split("\n").map(item => item.trim()).filter(Boolean);
+  const serialized = items.join(multiline ? "\n" : ", ");
+  return `<div class="tag-field" data-tag-field="${name}" data-tag-multiline="${multiline ? "1" : "0"}"><span class="field-caption">${esc(label)} (opcional)</span><div class="tag-entry"><input type="text" class="tag-entry-input" placeholder="Digite e pressione Enter" aria-label="Adicionar ${esc(label)}"></div><ul class="tag-list"></ul><input type="hidden" name="${name}" value="${esc(serialized).replace(/\n/g, "&#10;")}"></div>`;
+};
 const checked = value => value ? "checked" : "";
 const value = data => `value="${esc(data ?? "")}"`;
 const toast = message => { const element=$("#toast"); element.textContent=message; element.classList.add("show"); clearTimeout(toast.timer); toast.timer=setTimeout(()=>element.classList.remove("show"),3000); };
@@ -1653,7 +1658,7 @@ async function lessonPlansPage() {
   const form = canManage ? `<form class="panel" id="lesson-plan-form" data-plan="${selected?.id||""}">
     ${input("title","Título do planejamento","text",true,value(selected?.title))}
     <div class="form-grid"><label>Nível<select name="level">${Object.entries(levelLabels).map(([key,label])=>`<option value="${key}" ${selected?.level===key?"selected":""}>${label}</option>`).join("")}</select></label><label>Planejamento superior<select name="parentId">${parentOptions}</select></label><label>Período<select name="periodId">${periodOptions}</select></label><label>Turma<select name="classId">${classOptions}</select></label><label>Matéria<select name="subjectId">${subjectOptions}</select></label><label>Educador<select name="teacherId">${teacherOptions}</select></label><label>Data da aula<input name="scheduledOn" type="date" value="${esc(selected?.scheduledOn||"")}"></label><label>Início da referência<input name="referenceStart" type="date" value="${esc(selected?.referenceStart||"")}"></label><label>Fim da referência<input name="referenceEnd" type="date" value="${esc(selected?.referenceEnd||"")}"></label></div>
-    ${textarea("objective","Objetivo da aula",selected?.objective||"")}${textarea("bnccSkills","Habilidades BNCC (separadas por vírgula)",(selected?.bnccSkills||[]).join(", "))}${textarea("methodology","Metodologia",selected?.methodology||"")}${textarea("activities","Atividades",selected?.activities||"")}${textarea("provocation","Pergunta provocadora",selected?.provocation||"")}${textarea("referencesText","Referências e materiais",selected?.referencesText||"")}
+    ${textarea("objective","Objetivo da aula",selected?.objective||"")}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[])}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true})}${textarea("provocation","Pergunta provocadora",selected?.provocation||"")}${textarea("referencesText","Referências e materiais",selected?.referencesText||"")}
     <div class="form-grid">${textarea("warmup","Acolhida / aquecimento",selected?.warmup||"")}${textarea("creation","Criação / experimentação",selected?.creation||"")}${textarea("sharing","Compartilhamento",selected?.sharing||"")}</div>
     ${textarea("resources","Recursos necessários",selected?.resources||"")}${textarea("evaluation","Avaliação",selected?.evaluation||"")}${textarea("notes","Observações",selected?.notes||"")}
     ${fileField("attachments","Arquivos do planejamento",{required:false,multiple:true,accept:".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt",help:"Materiais de apoio · até 10 MB por arquivo."})}
@@ -2517,6 +2522,81 @@ function enhanceClassPickers(root = document, { refresh = false } = {}) {
   });
 }
 
+function enhanceTagFields(root) {
+  for (const field of root.querySelectorAll("[data-tag-field]")) {
+    if (field.dataset.tagReady) continue;
+    field.dataset.tagReady = "1";
+    const hidden = field.querySelector('input[type="hidden"]');
+    const list = field.querySelector(".tag-list");
+    const entry = field.querySelector(".tag-entry-input");
+    const multiline = field.dataset.tagMultiline === "1";
+    const separator = multiline ? "\n" : ", ";
+    const texts = () => [...list.querySelectorAll(".tag-text")];
+    const sync = () => { hidden.value = texts().map(node => node.textContent).join(separator); };
+    const startEdit = item => {
+      const text = item.querySelector(".tag-text");
+      if (!text) return;
+      const original = text.textContent;
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "tag-edit-input";
+      input.value = original;
+      input.setAttribute("aria-label", `Editar ${original}`);
+      text.replaceWith(input);
+      input.focus();
+      input.select();
+      let finished = false;
+      const finish = save => {
+        if (finished) return;
+        finished = true;
+        const next = input.value.trim();
+        const span = document.createElement("span");
+        span.className = "tag-text";
+        span.textContent = save && next ? next : original;
+        input.replaceWith(span);
+        sync();
+      };
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter") { event.preventDefault(); finish(true); }
+        else if (event.key === "Escape") { event.preventDefault(); finish(false); }
+      });
+      input.addEventListener("blur", () => finish(true));
+    };
+    const add = text => {
+      const clean = text.trim();
+      if (!clean) return;
+      const exists = texts().some(node => node.textContent.toLocaleLowerCase("pt-BR") === clean.toLocaleLowerCase("pt-BR"));
+      if (!exists) {
+        const item = document.createElement("li");
+        item.className = "tag-item";
+        const span = document.createElement("span");
+        span.className = "tag-text";
+        span.textContent = clean;
+        const actions = document.createElement("span");
+        actions.className = "tag-actions";
+        actions.innerHTML = `<button type="button" class="icon-action tag-edit" aria-label="Editar ${esc(clean)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger tag-remove" aria-label="Remover ${esc(clean)}" title="Remover">${icons.trash}</button>`;
+        item.append(span, actions);
+        list.append(item);
+      }
+      sync();
+    };
+    for (const item of hidden.value.split(multiline ? "\n" : ",").map(value => value.trim()).filter(Boolean)) add(item);
+    entry.addEventListener("keydown", event => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      add(entry.value);
+      entry.value = "";
+    });
+    list.addEventListener("click", event => {
+      const button = event.target.closest("button");
+      const item = button?.closest(".tag-item");
+      if (!button || !item) return;
+      if (button.classList.contains("tag-remove")) { item.remove(); sync(); entry.focus(); }
+      else if (button.classList.contains("tag-edit")) startEdit(item);
+    });
+  }
+}
+
 function enhancePage(route) {
   const app=$("#app");
   for(const table of app.querySelectorAll(".table-wrap table")) {
@@ -2562,6 +2642,7 @@ function enhancePage(route) {
     form.addEventListener("invalid",event=>{const section=event.target.closest("details");if(section)section.open=true;},true);
   }
   enhanceClassPickers(app);
+  enhanceTagFields(app);
   app.oninput = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
   app.onchange = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
   if(route==="matriculas"){

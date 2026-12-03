@@ -340,6 +340,17 @@ label { display: grid; gap: 6px; color: var(--text-secondary); font-size: 13px; 
 .field-caption { display: block; min-height: 18px; color: var(--text-secondary); font-size: 12px; font-weight: 500; line-height: 1.4; }
 form.panel label > .field-caption, .form-grid label > .field-caption { display: flex; align-items: flex-end; min-height: 36px; }
 .form-grid small, form.panel label small { color: var(--text-tertiary); font-size: 11px; font-weight: 400; line-height: 1.4; }
+.tag-field { grid-column: 1 / -1; display: grid; gap: 6px; color: var(--text-secondary); font-size: 13px; font-weight: 500; }
+.tag-field > .field-caption { display: flex; align-items: flex-end; min-height: 36px; }
+.tag-entry input { width: 100%; }
+.tag-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tag-item { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 4px 4px 12px; border: 1px solid var(--separator); border-radius: 999px; background: var(--fill); color: var(--text); font-size: 13px; font-weight: 500; }
+.tag-text { overflow-wrap: anywhere; }
+.tag-actions { display: inline-flex; gap: 2px; }
+.tag-item .icon-action { width: 24px; height: 24px; min-height: 24px; flex-basis: 24px; border-color: transparent; background: transparent; }
+.tag-item .icon-action svg { width: 13px; height: 13px; }
+.tag-item .icon-action.danger { background: transparent; }
+.tag-edit-input { min-height: 28px; padding: 3px 8px; font-size: 13px; border-radius: 999px; }
 input, select, textarea, button { min-width: 0; min-height: var(--control-height); padding: 9px 12px; border: 1px solid var(--separator-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 15px; font-weight: 400; line-height: 1.4; transition: border-color var(--transition), box-shadow var(--transition), background var(--transition); }
 input::placeholder, textarea::placeholder { color: var(--text-tertiary); }
 input:hover, select:hover, textarea:hover { border-color: var(--text-tertiary); }
