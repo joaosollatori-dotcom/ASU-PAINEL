@@ -423,6 +423,26 @@ test('matérias e educadores usa filtros na topbar, ações em ícones e ordena�
   assert.equal(await page.locator('#subject-form').isVisible(),true);
   assert.equal(await page.locator('#subject-form').getAttribute('hidden'),null);
 });
+test('matrículas e histórico filtram por turma e classe na barra universal',async()=>{
+  await open('matriculas');
+  await page.locator('#advanced-search-toggle').click();
+  assert.equal(await page.locator('#enrollment-history-filter [name="group"]').count(),1);
+  assert.equal(await page.locator('#enrollment-history-filter [name="section"]').count(),1);
+  await page.locator('#enrollment-history-filter [name="group"]').selectOption('Grupo');
+  await page.locator('#enrollment-history-filter [name="section"]').selectOption('A');
+  await page.locator('#advanced-filter-submit').click({noWaitAfter:true});
+  await page.waitForFunction(()=>location.hash.includes('group=Grupo')&&location.hash.includes('section=A'));
+  assert.equal(await page.locator('#app table tbody tr').count(),1);
+  await go('historico-unidade');
+  await page.locator('#advanced-search-toggle').click();
+  assert.equal(await page.locator('#history-filter [name="group"]').count(),1);
+  assert.equal(await page.locator('#history-filter [name="section"]').count(),1);
+  await page.locator('#history-filter [name="group"]').selectOption('Grupo');
+  await page.locator('#history-filter [name="section"]').selectOption('A');
+  await page.locator('#advanced-filter-submit').click({noWaitAfter:true});
+  await page.waitForFunction(()=>location.hash.includes('group=Grupo')&&location.hash.includes('section=A'));
+  assert.equal(await page.locator('#app table tbody tr').count(),1);
+});
 test('matrículas filtram cadastros sem matrícula ativa',async()=>{
   await page.route('**/api/v1/units/1/enrollments',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
     {...enrollment,id:31,student:1,status:'Cancelada'},
@@ -841,6 +861,9 @@ test('modal de turma remove curso, etapa e nível e usa vagas',async()=>{
   assert.equal(await dialog.locator('[data-variations-field]').count(),1);
   assert.equal(await dialog.locator('[name="evaluationMode"]').count(),0);
   assert.equal(await dialog.locator('[name="evaluationModes"]').count(),4);
+  assert.match(await dialog.locator('.mode-picker legend').innerText(),/Acompanhamento padrão \* \(escolha 2 ou mais\)/);
+  assert.equal(await dialog.locator('.mode-picker small').count(),0);
+  assert.equal(await dialog.locator('.mode-picker').evaluate(element=>getComputedStyle(element).backgroundColor),'rgba(0, 0, 0, 0)');
   assert.equal(await dialog.locator('.actions .modal-cancel').count(),1);
   assert.equal(await dialog.locator('form > .modal-cancel').count(),0);
   assert.deepEqual(await page.locator('#app table thead th').allTextContents(),['Turma','Classe','Ano','Turno','Ocupação','Vagas','Ações']);
