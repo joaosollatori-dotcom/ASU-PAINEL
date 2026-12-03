@@ -243,7 +243,8 @@ hr { height: 1px; margin: 16px 0; border: 0; background: var(--separator); }
 .actions.page-heading-actions { flex-wrap: nowrap; justify-content: flex-end; margin: 0; }
 .heading-year-filter { display: flex; align-items: center; margin: 0; }
 .heading-year-filter label { display: flex; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
-.heading-year-filter select { width: auto; min-width: 96px; height: 34px; }
+.heading-year-filter select, .heading-year-filter input[type="date"] { width: auto; min-width: 96px; height: 34px; }
+.heading-year-filter input[type="date"] { min-width: 142px; }
 .title-short { display: none; }
 .actions.participants-heading-actions { justify-content: flex-end; }
 .actions > .icon-action { display: inline-grid; place-items: center; width: 34px; height: 34px; min-height: 34px; flex: 0 0 34px; padding: 0; }
@@ -669,6 +670,21 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .history-bulk-actions { flex-direction: column; }
   .history-bulk-actions button { width: 100%; }
 }
+.plan-print { display: none; }
+.plan-objective { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-event-builder { margin-top: 18px; }
+.calendar-event-builder h3 { margin: 0 0 10px; font-size: 1rem; }
+.calendar-event-entry { align-items: end; }
+.calendar-event-entry .actions { align-self: end; }
+.academic-tabs { margin: 12px 0; }
+@media print {
+  body.printing-plan #app { display: none !important; }
+  body.printing-plan .plan-print { display: block !important; }
+  .plan-print h1 { margin: 0 0 4px; font-size: 1.35rem; }
+  .plan-print-grid { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 6px 14px; margin-top: 14px; }
+  .plan-print-grid dt { font-weight: 700; }
+  .plan-print-grid dd { margin: 0; }
+}
 @media print {
   .sidebar, .topbar, .sidebar-backdrop, form, .actions, button, .toast, .skip-link, dialog { display: none !important; }
   body, html { background: #fff; color: #000; }
@@ -1005,7 +1021,7 @@ dialog form > .modal-cancel { grid-column: 1 / -1; width: 100%; margin-top: 4px;
 .combo-menu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 90; display: grid; max-height: 220px; padding: 4px; overflow: auto; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-lg); }
 .combo-menu[hidden] { display: none; }
 .combo-option { justify-content: flex-start; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); box-shadow: none; text-align: left; font-weight: 500; }
-.combo-option:hover, .combo-option:focus-visible { background: var(--accent-soft); color: var(--accent); }
+.combo-option:hover, .combo-option:focus-visible, .combo-option.is-active { background: var(--accent-soft); color: var(--accent); }
 
 /* O formulário ocupa a largura do diálogo e permanece centralizado */
 dialog { margin: auto; }
@@ -1032,6 +1048,10 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   .diary-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .diary-record-form .form-grid { grid-template-columns: minmax(0, 1fr); }
   .autosave-indicator { top: 66px; right: 12px; }
+  .diary-table td.row-actions { display: flex; align-items: stretch; gap: 8px; width: 100%; padding: 10px 0 0; border-bottom: 0; }
+  .diary-table td.row-actions::before { content: none; }
+  .diary-table td.row-actions .icon-action { flex: 1 1 0; width: auto; min-width: 0; min-height: 40px; }
+  .diary-table td.row-actions [data-edit-diary-entry] { flex: 2 1 0; }
 }
 @media (max-width: 460px) {
   .diary-filter { grid-template-columns: minmax(0, 1fr); }

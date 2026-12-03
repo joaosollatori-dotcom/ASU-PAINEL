@@ -54,6 +54,60 @@ const bindVariationFields = scope => scope.querySelectorAll("[data-variations-to
   const update=()=>{field.hidden=!toggle.checked;if(!toggle.checked){const control=field.querySelector("input,textarea");if(control)control.value="";}};
   toggle.onchange=update;update();
 });
+const comboOptions = combo => [...(combo?.querySelectorAll("[data-combo-value]") || [])];
+const comboVisibleOptions = combo => comboOptions(combo).filter(option => !option.hidden);
+const setComboActive = (combo, index) => {
+  const options = comboVisibleOptions(combo);
+  options.forEach(option => option.classList.remove("is-active"));
+  const active = options[index];
+  if (active) {
+    active.classList.add("is-active");
+    combo.dataset.comboActive = String(options.indexOf(active));
+    active.scrollIntoView({ block: "nearest" });
+  } else {
+    delete combo.dataset.comboActive;
+  }
+};
+const openCombo = (combo, filter = false) => {
+  const menu = combo?.querySelector("[data-combo-menu]");
+  if (!menu) return;
+  document.querySelectorAll("[data-combo-menu]").forEach(item => { if (item !== menu) item.hidden = true; });
+  if (filter) {
+    const input = combo.querySelector("[data-evaluation-text]");
+    const values = String(input?.value || "").split(",").map(item => item.trim());
+    const term = (values.at(-1) || "").toLocaleLowerCase("pt-BR");
+    for (const option of comboOptions(combo)) {
+      option.hidden = Boolean(term && !String(option.dataset.comboValue || "").toLocaleLowerCase("pt-BR").includes(term));
+    }
+    if (term && comboOptions(combo).some(option => String(option.dataset.comboValue || "").toLocaleLowerCase("pt-BR") === term)) {
+      menu.hidden = true;
+      combo.querySelector("[data-combo-toggle]")?.setAttribute("aria-expanded", "false");
+      return;
+    }
+  } else {
+    comboOptions(combo).forEach(option => { option.hidden = false; });
+  }
+  menu.hidden = false;
+  combo.querySelector("[data-combo-toggle]")?.setAttribute("aria-expanded", "true");
+  setComboActive(combo, 0);
+};
+const selectComboValue = (combo, option) => {
+  const input = combo?.querySelector("input");
+  if (!input || !option) return;
+  const value = option.dataset.comboValue || "";
+  const values = input.value.split(",").map(item => item.trim());
+  const last = values.at(-1) || "";
+  const known = comboOptions(combo).some(item => String(item.dataset.comboValue || "").toLocaleLowerCase("pt-BR") === last.toLocaleLowerCase("pt-BR"));
+  if (last && !known) values[values.length - 1] = value;
+  else {
+    const index = values.findIndex(item => item.toLocaleLowerCase("pt-BR") === value.toLocaleLowerCase("pt-BR"));
+    if (index >= 0) values.splice(index, 1); else values.push(value);
+  }
+  input.value = values.filter(Boolean).join(", ");
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  openCombo(combo, true);
+  input.focus({ preventScroll: true });
+};
 document.addEventListener("click", event => {
   const toggle = event.target.closest("[data-combo-toggle]");
   const option = event.target.closest("[data-combo-value]");
@@ -64,38 +118,56 @@ document.addEventListener("click", event => {
     const menu = combo?.querySelector("[data-combo-menu]");
     if (menu) {
       const open = menu.hidden;
-      document.querySelectorAll("[data-combo-menu]").forEach(item => { item.hidden = true; });
-      menu.hidden = !open;
-      toggle.setAttribute("aria-expanded", String(open));
+      if (open) openCombo(combo);
+      else {
+        menu.hidden = true;
+        toggle.setAttribute("aria-expanded", "false");
+      }
     }
     return;
   }
   if (option) {
     event.preventDefault();
-    const combo = option.closest("[data-combo-field]");
-    const input = combo?.querySelector("input");
-    if (input) {
-      const value = option.dataset.comboValue || "";
-      const selected = input.value.split(",").map(item => item.trim()).filter(Boolean);
-      const index = selected.findIndex(item => item.toLocaleLowerCase("pt-BR") === value.toLocaleLowerCase("pt-BR"));
-      if (index >= 0) selected.splice(index, 1); else selected.push(value);
-      input.value = selected.join(", ");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    }
+    selectComboValue(option.closest("[data-combo-field]"), option);
     return;
   }
   if (!field) document.querySelectorAll("[data-combo-menu]").forEach(menu => { menu.hidden = true; });
-  else {
-    const combo = field;
-    const textInput = event.target.closest("[data-evaluation-text]");
-    if (textInput) {
-      const menu = combo.querySelector("[data-combo-menu]");
-      if (menu) {
-        document.querySelectorAll("[data-combo-menu]").forEach(item => { item.hidden = true; });
-        menu.hidden = false;
-        combo.querySelector("[data-combo-toggle]")?.setAttribute("aria-expanded", "true");
-      }
-    }
+  else if (event.target.closest("[data-evaluation-text]")) openCombo(field);
+});
+document.addEventListener("input", event => {
+  const input = event.target.closest("[data-evaluation-text]");
+  if (!input) return;
+  const combo = input.closest("[data-combo-field]");
+  if (combo) openCombo(combo, true);
+});
+document.addEventListener("keydown", event => {
+  const input = event.target.closest("[data-evaluation-text]");
+  if (!input) return;
+  const combo = input.closest("[data-combo-field]");
+  if (!combo) return;
+  const menu = combo.querySelector("[data-combo-menu]");
+  if (event.key === "Escape") {
+    if (menu) menu.hidden = true;
+    combo.querySelector("[data-combo-toggle]")?.setAttribute("aria-expanded", "false");
+    return;
+  }
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (!menu || menu.hidden) openCombo(combo, true);
+    const options = comboVisibleOptions(combo);
+    if (!options.length) return;
+    const current = Number(combo.dataset.comboActive ?? -1);
+    const next = event.key === "ArrowDown" ? (current + 1) % options.length : (current - 1 + options.length) % options.length;
+    setComboActive(combo, next);
+    return;
+  }
+  if (event.key === "Enter") {
+    event.preventDefault();
+    if (!menu || menu.hidden) openCombo(combo, true);
+    const options = comboVisibleOptions(combo);
+    if (!options.length) return;
+    const active = Number(combo.dataset.comboActive ?? 0);
+    selectComboValue(combo, options[active] || options[0]);
   }
 });
 document.addEventListener("click", event => {
@@ -187,6 +259,19 @@ function openPrintDialog() {
     window.print();
   };
   dialog.showModal();
+}
+function printLessonPlan(plan) {
+  if(!plan)return;
+  const levelLabels={ANNUAL:"Anual",PERIOD:"Período",MONTHLY:"Mensal",WEEKLY:"Semanal",LESSON:"Aula"};
+  const statusLabels={RASCUNHO:"Rascunho",ENVIADO:"Enviado",EM_ANALISE:"Em análise",APROVADO:"Aprovado",DEVOLVIDO:"Devolvido",ARQUIVADO:"Arquivado"};
+  const multiline=value=>esc(value||"—").replace(/\n/g,"<br>");
+  const reference=[plan.referenceStart?formatDate(plan.referenceStart):"",plan.referenceEnd?formatDate(plan.referenceEnd):""].filter(Boolean).join(" – ")||"—";
+  const area=document.createElement("section");
+  area.className="plan-print";
+  area.innerHTML=`<header><h1>${esc(plan.title)}</h1><p>${esc(levelLabels[plan.level]||plan.level||"Aula")} · ${esc(statusLabels[plan.status]||plan.status)}</p></header><dl class="plan-print-grid"><dt>Turma</dt><dd>${esc(plan.className||"—")}${plan.section?` · ${esc(plan.section)}`:""}</dd><dt>Matéria</dt><dd>${esc(plan.subjectName||"—")}</dd><dt>Educador</dt><dd>${esc(plan.teacherName||"—")}</dd><dt>Data da aula</dt><dd>${plan.scheduledOn?esc(formatDate(plan.scheduledOn)):"—"}</dd><dt>Referência</dt><dd>${esc(reference)}</dd><dt>Objetivo</dt><dd>${multiline(plan.objective)}</dd><dt>Habilidades BNCC</dt><dd>${multiline((plan.bnccSkills||[]).join(" · "))}</dd><dt>Metodologia</dt><dd>${multiline(plan.methodology)}</dd><dt>Atividades</dt><dd>${multiline(plan.activities)}</dd><dt>Observações</dt><dd>${multiline(plan.notes)}</dd></dl>`;
+  document.body.append(area);
+  document.body.classList.add("printing-plan");
+  try{window.print();}finally{document.body.classList.remove("printing-plan");area.remove();}
 }
 window.addEventListener("beforeprint",()=>updatePrintMeta());
 const personPhotoUrl = (unit, id, version = "") => `${apiBase}/api/v1/units/${unit}/people/${id}/photo${version ? `?v=${encodeURIComponent(version)}` : ""}`;
@@ -420,7 +505,7 @@ const personRoleOptions = ["Aluno","Responsável","Professor","Voluntário","Fun
 const evaluationModeValues = value => Array.isArray(value) ? value : String(value||"").split(",").map(item=>item.trim()).filter(Boolean);
 const evaluationModeField = (selected, label="Acompanhamento", text=false) => {
   const values=evaluationModeValues(selected);
-  if(text)return `<label class="evaluation-mode-field">${esc(label)} *${label==="Acompanhamento padrão"?" (escolha 2 ou mais)":""}<span class="combo-field" data-combo-field><input name="evaluationModes" data-evaluation-text value="${esc(values.join(", "))}" autocomplete="off" placeholder="Digite ou selecione"><button type="button" class="combo-toggle" data-combo-toggle aria-label="Abrir opções de acompanhamento" aria-expanded="false" title="Abrir opções">${icons.chevron}</button><span class="combo-menu" data-combo-menu hidden>${evaluationModes.map(mode=>`<button type="button" class="combo-option" data-combo-value="${esc(mode)}">${esc(mode)}</button>`).join("")}</span></span></label>`;
+  if(text)return `<label class="evaluation-mode-field">${esc(label)} *${label==="Acompanhamento padrão"?" (escolha 2 ou mais)":""}<span class="combo-field" data-combo-field><input name="evaluationModes" data-evaluation-text value="${esc(values.join(", "))}" autocomplete="off" placeholder="Digite ou selecione" required role="combobox" aria-autocomplete="list" aria-expanded="false"><button type="button" class="combo-toggle" data-combo-toggle aria-label="Abrir opções de acompanhamento" aria-expanded="false" title="Abrir opções">${icons.chevron}</button><span class="combo-menu" data-combo-menu hidden role="listbox">${evaluationModes.map(mode=>`<button type="button" class="combo-option" data-combo-value="${esc(mode)}" role="option">${esc(mode)}</button>`).join("")}</span></span></label>`;
   return `<fieldset class="mode-picker" data-evaluation-modes><legend>${esc(label)} *${label==="Acompanhamento padrão"?" (escolha 2 ou mais)":""}</legend><div class="mode-picker-options">${evaluationModes.map(mode=>`<label class="mode-chip"><input type="checkbox" name="evaluationModes" value="${esc(mode)}" ${values.includes(mode)?"checked":""}><span>${esc(mode)}</span></label>`).join("")}</div></fieldset>`;
 };
 const formEvaluationModes = (form,data) => {
@@ -1698,8 +1783,8 @@ async function classesPage() {
   if(selected){
     const [enrollments,subjects,teachers]=await Promise.all([request(`/api/v1/units/${currentUnit}/enrollments`),request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${selected.id}`),request(`/api/v1/units/${currentUnit}/people?category=Professor`)]);
     window.academicRows=subjects;
-    const subjectRows=subjects.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Não definido")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${selected.id}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#encontros?class=${selected.id}&subject=${item.id}" aria-label="Presença de ${esc(item.name)}" title="Presença">${icons.attendance}</a><a class="icon-action" href="#resultados?class=${selected.id}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button>`:""}</td></tr>`).join("");
-    const subjectForm=canManage?`<form class="panel" id="class-subject-form" data-class="${selected.id}"><label>Matéria / aula *<input name="name" required placeholder="Ex.: Matemática"></label><label>Educador<select name="teacher">${options(teachers)}</select></label>${evaluationModeField(selected.evaluationModes||selected.evaluationMode,"Formato de acompanhamento")}<button>Adicionar matéria</button></form>`:"";
+    const subjectRows=subjects.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Não definido")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${selected.id}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#resultados?class=${selected.id}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-subject="${item.id}" data-name="${esc(item.name)}" aria-label="Excluir ${esc(item.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+    const subjectForm=canManage?`<form class="panel" id="class-subject-form" data-class="${selected.id}"><label>Matéria / aula *<input name="name" required placeholder="Ex.: Matemática"></label><label>Educador<select name="teacher">${options(teachers)}</select></label>${evaluationModeField(selected.evaluationModes||selected.evaluationMode,"Formato de acompanhamento",true)}<button>Adicionar matéria</button></form>`:"";
     const deleteAction=canManage?`<button type="button" class="icon-action danger" data-delete-class="${selected.id}" data-name="${esc(selected.name)}" aria-label="Excluir turma ${esc(selected.name)}" title="Excluir turma">${icons.trash}</button>`:"";
     const headingActions=`<div class="actions page-heading-actions" data-heading-actions><a class="icon-action" href="#matriculas?class=${selected.id}&new=1" aria-label="Novo participante" title="Novo participante">${icons.plus}</a><a class="icon-action" href="#encontros?class=${selected.id}" aria-label="Encontros e presença" title="Encontros e presença">${icons.attendance}</a>${deleteAction}</div>`;
     return pageTitle(selected.name, headingActions)+`<p>${esc(selected.yearName)} · ${selected.occupied}/${selected.capacity} inscritos · ${selected.available} vagas</p><h2>Matérias e educadores</h2>${subjectRows?table(["Matéria","Educador","Formato","Ações"],subjectRows):'<p class="notice">Esta turma ainda não tem matérias. Adicione a primeira abaixo.</p>'}${subjectForm}<h2>Participantes</h2>${table(["Pessoa","Situação"],enrollments.filter(item=>item.schoolClass===selected.id).map(item=>`<tr><td><a href="#alunos?student=${item.student}">${esc(item.studentName)}</a></td><td>${esc(item.status)}</td></tr>`).join(""))}<a href="#turmas">Voltar às turmas</a>`;
@@ -1719,10 +1804,11 @@ async function subjectsPage() {
   const visible=subjects.filter(item=>(!classFilter||String(item.schoolClass)===classFilter)&&(!teacherFilter||(teacherFilter==="none"?!item.teacher:String(item.teacher)===teacherFilter))&&(!formatFilter||evaluationModeValues(item.evaluationModes||item.evaluationMode).includes(formatFilter)));
   const formats=[...new Set([...evaluationModes,...subjects.flatMap(item=>evaluationModeValues(item.evaluationModes||item.evaluationMode))])];
   const filterForm=`<form class="panel filter-panel" id="subject-filter"><label>Turma<select name="class">${options(classes.map(item=>({...item,name:`${item.yearName} / ${item.name}`})),classFilter,"Todas")}</select></label><label>Educador<select name="teacher"><option value="">Todos</option><option value="none" ${teacherFilter==="none"?"selected":""}>Sem educador</option>${teachers.map(item=>`<option value="${item.id}" ${teacherFilter===String(item.id)?"selected":""}>${esc(item.name)}</option>`).join("")}</select></label><label>Formato<select name="format"><option value="">Todos</option>${formats.map(item=>`<option ${formatFilter===item?"selected":""}>${esc(item)}</option>`).join("")}</select></label><button>Filtrar matérias</button></form>`;
-  const rows=visible.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.className)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Não definido")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${item.schoolClass}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#encontros?class=${item.schoolClass}&subject=${item.id}" aria-label="Presença de ${esc(item.name)}" title="Presença">${icons.attendance}</a><a class="icon-action" href="#resultados?class=${item.schoolClass}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button>`:""}</td></tr>`).join("");
-  const form=canManage?`<form class="panel" id="subject-form" hidden>${input("name","Matéria / aula")}<label>Turma<select name="schoolClass" required>${options(classes)}</select></label><label>Educador<select name="teacher">${options(teachers)}</select></label>${evaluationModeField("","Formato de acompanhamento")}<button>Cadastrar matéria</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></form>`:"";
-  const headingActions=`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-toggle-subject-form aria-label="Cadastrar ou complementar matéria" title="Cadastrar ou complementar" aria-expanded="false" aria-controls="subject-form">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir matérias e educadores" title="Imprimir matérias e educadores">${icons.print}</button></div>`;
-  return pageTitle("Matérias e educadores", headingActions, "Matérias")+`${filterForm}${form}${table(["Matéria","Turma","Educador","Formato","Ações"],rows)}`;
+  const rows=visible.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.className)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Não definido")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${item.schoolClass}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#resultados?class=${item.schoolClass}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-subject="${item.id}" data-name="${esc(item.name)}" aria-label="Excluir ${esc(item.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const form=canManage?`<form class="panel" id="subject-form">${input("name","Matéria / aula")}<label>Turma<select name="schoolClass" required>${options(classes)}</select></label><label>Educador<select name="teacher">${options(teachers)}</select></label>${evaluationModeField("","Formato de acompanhamento",true)}<button>Cadastrar matéria</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></form>`:"";
+  const dialog=canManage?`<dialog id="subject-dialog" class="settings-dialog" aria-labelledby="subject-dialog-title"><div class="enrollment-action-head"><div><strong id="subject-dialog-title">Nova matéria</strong><small>Cadastre a matéria e o formato de acompanhamento.</small></div><button type="button" class="icon-action" data-close-subject-dialog aria-label="Fechar" title="Fechar">${icons.close}</button></div>${form}</dialog>`:"";
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-subject-dialog aria-label="Cadastrar matéria" title="Cadastrar matéria">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir matérias e educadores" title="Imprimir matérias e educadores">${icons.print}</button></div>`;
+  return pageTitle("Matérias e educadores", headingActions, "Matérias")+`${filterForm}${table(["Matéria","Turma","Educador","Formato","Ações"],rows)}${dialog}`;
 }
 
 async function enrollmentsPage() {
@@ -1822,13 +1908,13 @@ async function diaryPage() {
     const attendance=student.attendance==="P"?"Presente":student.attendance==="F"?"Falta":"—";
     return `<tr data-enrollment="${student.enrollment}"><td>${esc(student.studentName)}</td><td>${grade}</td><td>${attendance}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-entry="${student.enrollment}" data-name="${esc(student.studentName)}" data-grade="${student.grade??""}" data-attendance="${student.attendance||""}" aria-label="Editar nota e presença de ${esc(student.studentName)}" title="Editar nota e presença">${icons.edit}</button><button type="button" class="icon-action danger" data-remove-diary-entry="${student.enrollment}" aria-label="Remover nota e presença de ${esc(student.studentName)}" title="Remover nota e presença">${icons.trash}</button></td></tr>`;
   }).join("");
-  const editableRows=day.students.map(student=>`<tr data-enrollment="${student.enrollment}"><td>${esc(student.studentName)}</td><td class="diary-note"><input form="marks-form" name="grade_${student.enrollment}" data-diary-grade type="number" min="0" max="10" step="0.1" value="${student.grade??""}" ${day.hadClass?"":"disabled hidden"}><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-attendance"><label class="attendance-option"><input form="marks-form" type="checkbox" name="present_${student.enrollment}" data-diary-p ${student.attendance==="P"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>P</span></label><label class="attendance-option"><input form="marks-form" type="checkbox" name="absent_${student.enrollment}" data-diary-f ${student.attendance==="F"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>F</span></label><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-print-col">${esc(planTitle||"—")}</td><td class="row-actions"><button type="button" class="icon-action danger" data-remove-diary-entry="${student.enrollment}" aria-label="Remover nota e presença de ${esc(student.studentName)}" title="Remover nota e presença">${icons.trash}</button></td></tr>`).join("");
+  const editableRows=day.students.map(student=>`<tr data-enrollment="${student.enrollment}"><td>${esc(student.studentName)}</td><td class="diary-note"><input form="marks-form" name="grade_${student.enrollment}" data-diary-grade type="number" min="0" max="10" step="0.1" value="${student.grade??""}" ${day.hadClass?"":"disabled hidden"}><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-attendance"><label class="attendance-option"><input form="marks-form" type="checkbox" name="present_${student.enrollment}" data-diary-p ${student.attendance==="P"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>P</span></label><label class="attendance-option"><input form="marks-form" type="checkbox" name="absent_${student.enrollment}" data-diary-f ${student.attendance==="F"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>F</span></label><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-print-col">${esc(planTitle||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-entry="${student.enrollment}" data-name="${esc(student.studentName)}" data-grade="${student.grade??""}" data-attendance="${student.attendance||""}" aria-label="Editar nota e presença de ${esc(student.studentName)}" title="Editar nota e presença">${icons.edit}</button><button type="button" class="icon-action danger" data-remove-diary-entry="${student.enrollment}" aria-label="Remover nota e presença de ${esc(student.studentName)}" title="Remover nota e presença">${icons.trash}</button></td></tr>`).join("");
   const marksBlock=closed
     ? `<section class="diary-closed"><h2>Lançamento concluído</h2>${table(["Aluno","Nota","Presença","Ações"],summaryRows)}</section>`
     : `<form id="marks-form" data-class="${classId}" data-subject="${subjectId}" data-date="${date}"><div class="diary-table">${table(["Aluno","Nota","Presença","Aula (planejamento)","Ações"],editableRows,{headerClasses:["","","","diary-print-col",""]})}</div><p class="field-hint">Alunos com falta não exigem nota. O lançamento é salvo automaticamente.</p></form>`;
   const recordRows=records.map(item=>`<tr><td>${item.date?esc(formatDate(item.date)):"—"}</td><td>${esc(item.planTitle||"—")}</td><td>${esc(item.content||"—")}</td><td>${esc(item.homeworkText||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-record="${item.id}" aria-label="Editar registro da aula" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-diary-record="${item.id}" aria-label="Excluir registro da aula" title="Excluir">${icons.trash}</button></td></tr>`).join("");
   const recordTable=`<h2>Registros da aula</h2>${table(["Data","Planejamento","Conteúdo","Tarefa","Ações"],recordRows)}`;
-  const recordForm=`<form id="diary-record-form" data-record="${record?.id||""}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-teacher="${record?.teacherId||""}"><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.filter(item=>Number(item.subjectId)===subjectId).map(item=>`<option value="${item.id}" ${Number(record?.planId)===item.id?"selected":""}>${esc(item.title)}</option>`).join("")}</select></label>${textarea("content","Conteúdo realizado",record?.content||"")}${textarea("activities","Atividades",record?.activities||"")}${textarea("homework","Tarefa de casa",record?.homeworkText||"")}${textarea("occurrences","Ocorrências",record?.occurrencesText||"")}${textarea("notes","Observações",record?.notes||"")}</div><div class="actions"><button type="submit">Salvar registro</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form>`;
+  const recordForm=`<form id="diary-record-form" data-record="${record?.id||""}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-teacher="${record?.teacherId||""}"><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.filter(item=>Number(item.subjectId)===subjectId).map(item=>`<option value="${item.id}" ${Number(record?.planId)===item.id?"selected":""}>${esc(item.title)}</option>`).join("")}</select></label>${textarea("content","Conteúdo realizado",record?.content||"")}${textarea("activities","Atividades",record?.activities||"")}${textarea("homework","Tarefa de casa",record?.homeworkText||"")}${textarea("notes","Observações",record?.notes||"")}</div><div class="actions"><button type="submit">Salvar registro</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form>`;
   const recordDialog=`<dialog id="diary-record-dialog" class="settings-dialog" aria-labelledby="diary-record-title"><div class="enrollment-action-head"><div><strong id="diary-record-title">Registro da aula</strong><small>Preencha o que aconteceu nesta aula.</small></div><button type="button" class="icon-action" data-close-diary-record aria-label="Fechar" title="Fechar">${icons.close}</button></div>${recordForm}</dialog>`;
   const entryDialog=`<dialog id="diary-entry-dialog" class="settings-dialog" aria-labelledby="diary-entry-title"><div class="enrollment-action-head"><div><strong id="diary-entry-title">Editar nota e presença</strong><small id="diary-entry-name"></small></div><button type="button" class="icon-action" data-close-diary-entry aria-label="Fechar" title="Fechar">${icons.close}</button></div><form id="diary-entry-form" data-enrollment=""><label>Nota<input name="grade" type="number" min="0" max="10" step="0.1" placeholder="Não exigida em caso de falta"></label><label>Presença<select name="attendance" required><option value="P">Presente</option><option value="F">Falta</option></select></label><div class="actions"><button type="submit">Salvar</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`;
   const occurrenceDialog=`<dialog id="diary-occurrence-dialog" class="settings-dialog" aria-labelledby="diary-occurrence-title"><div class="enrollment-action-head"><div><strong id="diary-occurrence-title">Lançar ocorrência</strong><small>Registre uma ocorrência vinculada à aula.</small></div><button type="button" class="icon-action" data-close-diary-occurrence aria-label="Fechar" title="Fechar">${icons.close}</button></div><form id="diary-occurrence-form" data-occurrence="" data-record="" data-kind="OCORRENCIA"><input type="hidden" name="kind" value="OCORRENCIA"><label>Participante<select name="studentId"><option value="">Sem participante</option>${enrollments.filter(item=>Number(item.schoolClass)===classId&&item.status==="Ativa").map(item=>`<option value="${item.student}">${esc(item.studentName)}</option>`).join("")}</select></label><label>Gravidade<select name="severity"><option value="BAIXA">Baixa</option><option value="MEDIA">Média</option><option value="ALTA">Alta</option></select></label>${textarea("description","Descrição","",true)}<div class="actions"><button type="submit">Salvar</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`;
@@ -1942,6 +2028,9 @@ async function lessonPlansPage() {
     request(`/api/v1/units/${currentUnit}/lesson-materials`).catch(()=>[])
   ]);
   const selected = plans.find(item => String(item.id) === params().get("plan"));
+  const dateFilter = params().get("date") || "";
+  const visiblePlans = dateFilter ? plans.filter(item => item.scheduledOn === dateFilter) : plans;
+  window.lessonPlans = plans;
   const attachments = selected ? await request(`/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/attachments`).catch(()=>[]) : [];
   const versionList = selected ? await request(`/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/versions`).catch(()=>[]) : [];
   const reviewList = selected ? await request(`/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/reviews`).catch(()=>[]) : [];
@@ -1954,7 +2043,7 @@ async function lessonPlansPage() {
   const teacherOptions = options(people.filter(item => ["Professor", "Voluntário", "Outro"].includes(item.category)).map(item => ({id:item.id, name:`${item.name} — ${item.category}`})), selected?.teacherId, "Selecione o educador");
   const subjectOptions = `<option value="">Selecione a matéria</option>`+subjectList.map(item=>`<option value="${item.id}" data-class="${item.schoolClass}" ${Number(selected?.subjectId)===item.id?"selected":""}>${esc(`${item.className} — ${item.name}`)}</option>`).join("");
   const parentOptions = options(plans.filter(item=>item.id!==selected?.id).map(item=>({id:item.id,name:`${levelLabels[item.level]||item.level} — ${item.title}`})), selected?.parentId, "Sem planejamento superior");
-  const rows = plans.map(item => `<tr><td>${esc(item.title)}</td><td>${esc(levelLabels[item.level]||item.level||"Aula")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.section||"—")}</td><td>${esc(item.teacherName||"—")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>v${item.currentVersion||1}${item.approvedVersion?` · aprovada v${item.approvedVersion}`:""}</td><td class="row-actions"><a class="icon-action" href="#aulas?plan=${item.id}" aria-label="Abrir planejamento ${esc(item.title)}" title="Abrir">${icons.open}</a>${canManage?`<button type="button" class="icon-action" data-copy-plan="${item.id}" aria-label="Copiar planejamento ${esc(item.title)}" title="Copiar">${icons.plus}</button>`:""}${canManage&&["RASCUNHO","DEVOLVIDO"].includes(item.status)?`<button type="button" class="icon-action" data-submit-plan="${item.id}" aria-label="Enviar para revisão" title="Enviar para revisão">${icons.check||icons.open}</button>`:""}${canReview&&item.status==="ENVIADO"?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.edit}</button>`:""}${canApprove&&["ENVIADO","EM_ANALISE"].includes(item.status)?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}${canManage?`<button type="button" class="icon-action danger" data-delete-plan="${item.id}" aria-label="Excluir planejamento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const rows = visiblePlans.map(item => `<tr><td>${esc(item.title)}</td><td>${esc(levelLabels[item.level]||item.level||"Aula")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.section||"—")}</td><td>${esc(item.subjectName||"—")}</td><td>${esc(item.teacherName||"—")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${item.referenceStart||item.referenceEnd?`${item.referenceStart?esc(formatDate(item.referenceStart)):"—"} – ${item.referenceEnd?esc(formatDate(item.referenceEnd)):"—"}`:"—"}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>v${item.currentVersion||1}${item.approvedVersion?` · aprovada v${item.approvedVersion}`:""}</td><td class="plan-objective" title="${esc(item.objective||"")}">${esc(item.objective||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-print-plan="${item.id}" aria-label="Imprimir planejamento ${esc(item.title)}" title="Imprimir">${icons.print}</button><button type="button" class="icon-action" data-edit-plan="${item.id}" aria-label="Editar planejamento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action" data-reuse-plan="${item.id}" aria-label="Reutilizar planejamento ${esc(item.title)}" title="Reutilizar">${icons.swap}</button>${canManage&&["RASCUNHO","DEVOLVIDO"].includes(item.status)?`<button type="button" class="icon-action" data-submit-plan="${item.id}" aria-label="Enviar para revisão" title="Enviar para revisão">${icons.check||icons.open}</button>`:""}${canReview&&item.status==="ENVIADO"?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.edit}</button>`:""}${canApprove&&["ENVIADO","EM_ANALISE"].includes(item.status)?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}${canManage?`<button type="button" class="icon-action danger" data-delete-plan="${item.id}" aria-label="Excluir planejamento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   const workflow = selected ? `<div class="actions">${canManage&&["RASCUNHO","DEVOLVIDO"].includes(selected.status)?`<button type="button" class="button-secondary" data-submit-plan="${selected.id}">Enviar para revisão</button>`:""}${canReview&&selected.status==="ENVIADO"?`<button type="button" class="button-secondary" data-start-review="${selected.id}">Iniciar análise</button>`:""}${canApprove&&["ENVIADO","EM_ANALISE"].includes(selected.status)?`<button type="button" data-approve-plan="${selected.id}">Aprovar</button><button type="button" class="button-secondary" data-return-plan="${selected.id}">Devolver</button>`:""}${canReview?`<button type="button" class="button-secondary" data-comment-plan="${selected.id}">Comentar</button>`:""}</div>` : "";
   const attachmentRows = attachments.map(item=>`<tr><td>${esc(item.fileName)}</td><td>${Math.max(1,Math.round(item.sizeBytes/1024))} KB</td><td class="row-actions"><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/attachments/${item.id}/download" aria-label="Baixar ${esc(item.fileName)}" title="Baixar">${icons.download||icons.open}</a>${canManage?`<button type="button" class="icon-action danger" data-delete-plan-attachment="${item.id}" data-plan="${selected.id}" data-name="${esc(item.fileName)}" aria-label="Excluir ${esc(item.fileName)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   const attachmentBlock = `<section class="dashboard-block lesson-attachments">
@@ -1969,11 +2058,13 @@ async function lessonPlansPage() {
     ${textarea("notes","Observações",selected?.notes||"",true,"field-full")}
     ${["warmup","creation","sharing","resources","referencesText","provocation","evaluation"].map(name=>`<input type="hidden" name="${name}" value="${esc(selected?.[name]||"")}">`).join("")}
     ${attachmentBlock}
-    <button type="submit">${selected?"Salvar planejamento":"Criar planejamento"}</button>${selected?'<a href="#aulas">Novo planejamento</a>':""}
+    <button type="submit">${selected?"Salvar planejamento":"Criar planejamento"}</button>
   </form>${workflow}` : "";
+  const dialog = canManage ? `<dialog id="lesson-plan-dialog" class="settings-dialog" aria-labelledby="lesson-plan-dialog-title"><div class="enrollment-action-head"><div><strong id="lesson-plan-dialog-title">${selected?"Editar planejamento":"Novo planejamento"}</strong><small>Preencha as informações da aula.</small></div><button type="button" class="icon-action" data-close-lesson-plan aria-label="Fechar" title="Fechar">${icons.close}</button></div>${form}</dialog>` : "";
   const versionBlock = selected && Array.isArray(versionList) && versionList.length ? `<section class="dashboard-block"><h2>Versões</h2>${table(["Versão","Situação","Criada em"],versionList.map(item=>`<tr><td>v${item.version}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
   const reviewBlock = selected && Array.isArray(reviewList) && reviewList.length ? `<section class="dashboard-block"><h2>Histórico de revisão</h2>${table(["Ação","Comentário","Quando"],reviewList.map(item=>`<tr><td>${esc(item.action)}</td><td>${esc(item.comment||"—")}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
-  return pageTitle("Planejamento de aulas")+`${form}${canManage?"":attachmentBlock}${versionBlock}${reviewBlock}${table(["Título","Nível","Turma","Classe","Educador","Data","Situação","Versão","Ações"],rows)}`;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><form class="heading-year-filter filter-panel" id="lesson-plan-date-filter" data-secondary-action><input type="date" name="date" aria-label="Data da aula" value="${esc(dateFilter)}"></form>${canManage?`<button type="button" class="icon-action" data-open-lesson-plan aria-label="Lançar planejamento de aula" title="Lançar planejamento">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir planejamentos" title="Imprimir">${icons.print}</button></div>`;
+  return pageTitle("Planejamento de aulas", headingActions)+`${canManage?"":attachmentBlock}${versionBlock}${reviewBlock}${table(["Título","Nível","Turma","Classe","Matéria","Educador","Data","Referência","Situação","Versão","Objetivo","Ações"],rows)}${dialog}`;
 }
 
 async function eventsPage() {
@@ -2028,12 +2119,27 @@ async function academicStructurePage() {
     request(`/api/v1/units/${currentUnit}/academic/classes`).catch(()=>[]),
     request(`/api/v1/units/${currentUnit}/academic/subjects`).catch(()=>[])
   ]);
-  const canManage=hasPermission("calendar.manage")||hasPermission("schedules.manage");
-  const calendarRows=calendarList.map(item=>`<tr><td>${esc(item.name)}</td><td>${item.startsOn?esc(formatDate(item.startsOn)):"—"}</td><td>${item.endsOn?esc(formatDate(item.endsOn)):"—"}</td><td>${(item.events||[]).length}</td></tr>`).join("");
-  const scheduleRows=scheduleList.map(item=>`<tr><td>${esc(item.className)}</td><td>${esc(item.subjectName)}</td><td>${["","Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"][item.weekday]||item.weekday}</td><td>${esc(item.startsAt)}–${esc(item.endsAt)}</td><td>${esc(item.room||"—")}</td><td class="row-actions">${canManage?`<button type="button" class="icon-action danger" data-delete-schedule="${item.id}" aria-label="Excluir horário" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
-  const calendarForm=canManage?`<form class="panel" id="calendar-form"><h2>Calendário escolar</h2><div class="form-grid"><label>Ano letivo<select name="year">${years.map(year=>`<option value="${year.id}">${esc(year.name)}</option>`).join("")}</select></label>${input("name","Nome do calendário","text",true)}<label>Início<input type="date" name="startsOn"></label><label>Fim<input type="date" name="endsOn"></label></div>${textarea("events","Eventos (uma linha por evento: AAAA-MM-DD|Título|TIPO)")}<button>Salvar calendário</button></form>`:"";
-  const scheduleForm=canManage?`<form class="panel" id="schedule-form"><h2>Horário semanal</h2><div class="form-grid"><label>Turma<select name="classId">${classes.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Matéria<select name="subjectId">${subjectList.map(item=>`<option value="${item.id}">${esc(item.className)} — ${esc(item.name)}</option>`).join("")}</select></label><label>Dia<select name="weekday"><option value="1">Segunda</option><option value="2">Terça</option><option value="3">Quarta</option><option value="4">Quinta</option><option value="5">Sexta</option><option value="6">Sábado</option></select></label><label>Início<input type="time" name="startsAt" value="08:00"></label><label>Fim<input type="time" name="endsAt" value="09:00"></label>${input("room","Sala","text",false)}</div><button>Adicionar horário</button></form>`:"";
-  return pageTitle("Calendário e horários")+`<p>Organize calendário escolar, horários e aulas programadas.</p>${calendarForm}${scheduleForm}<section class="dashboard-block"><h2>Calendários</h2>${table(["Calendário","Início","Fim","Eventos"],calendarRows)}</section><section class="dashboard-block"><h2>Horários</h2>${table(["Turma","Matéria","Dia","Horário","Sala","Ações"],scheduleRows)}</section>`;
+  const tab=params().get("tab")==="schedules"?"schedules":"calendar";
+  const canManage=tab==="schedules"?hasPermission("schedules.manage"):hasPermission("calendar.manage");
+  window.academicCalendars=calendarList;
+  window.academicSchedules=scheduleList;
+  const now=new Date();
+  const today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
+  const eventTypes=[["EVENTO","Evento"],["FERIADO","Feriado"],["RECESSO","Recesso"],["AULA","Aula"],["AVALIACAO","Avaliação"],["REUNIAO","Reunião"]];
+  const weekdays=["","Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
+  const tabNav=`<nav class="diary-tabs academic-tabs" aria-label="Seções de calendário"><a class="diary-tab ${tab==="calendar"?"is-active":""}" href="#calendario?tab=calendar" ${tab==="calendar"?'aria-current="page"':""}>Calendário</a><a class="diary-tab ${tab==="schedules"?"is-active":""}" href="#calendario?tab=schedules" ${tab==="schedules"?'aria-current="page"':""}>Horários</a></nav>`;
+  const calendarRows=calendarList.map(item=>`<tr><td>${esc(item.name)}</td><td>${item.startsOn?esc(formatDate(item.startsOn)):"—"}</td><td>${item.endsOn?esc(formatDate(item.endsOn)):"—"}</td><td>${(item.events||[]).length}</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-calendar="${item.id}" aria-label="Editar calendário ${esc(item.name)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-calendar="${item.id}" data-name="${esc(item.name)}" aria-label="Excluir calendário ${esc(item.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const scheduleRows=scheduleList.map(item=>`<tr><td>${esc(item.className)}</td><td>${esc(item.subjectName)}</td><td>${esc(weekdays[item.weekday]||item.weekday)}</td><td>${esc(item.startsAt)}–${esc(item.endsAt)}</td><td>${esc(item.room||"—")}</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-schedule="${item.id}" aria-label="Editar horário" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-schedule="${item.id}" aria-label="Excluir horário" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const plusAction=tab==="schedules"
+    ? `<button type="button" class="icon-action" data-open-schedule aria-label="Cadastrar horário" title="Cadastrar horário">${icons.plus}</button>`
+    : `<button type="button" class="icon-action" data-open-calendar aria-label="Cadastrar calendário" title="Cadastrar calendário">${icons.plus}</button>`;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions>${canManage?plusAction:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir calendário e horários" title="Imprimir">${icons.print}</button></div>`;
+  const calendarDialog=canManage?`<dialog id="calendar-dialog" class="settings-dialog" aria-labelledby="calendar-dialog-title"><div class="enrollment-action-head"><div><strong id="calendar-dialog-title">Novo calendário</strong><small>Cadastre o período e os eventos.</small></div><button type="button" class="icon-action" data-close-calendar aria-label="Fechar" title="Fechar">${icons.close}</button></div><form id="calendar-form" data-calendar=""><div class="form-grid"><label>Ano letivo *<select name="year" required>${years.map(year=>`<option value="${year.id}">${esc(year.name)}</option>`).join("")}</select></label><label>Nome do calendário *<input name="name" required autocomplete="off"></label><label>Início<input type="date" name="startsOn"></label><label>Fim<input type="date" name="endsOn"></label></div><section class="calendar-event-builder"><h3>Eventos</h3><div class="form-grid calendar-event-entry"><label>Data *<input type="date" name="eventDate" value="${today}" required></label><label>Nome do evento *<input name="eventTitle" autocomplete="off" required placeholder="Digite e pressione Enter"></label><label>Tipo *<select name="eventType" required>${eventTypes.map(([value,label])=>`<option value="${value}">${label}</option>`).join("")}</select></label><div class="actions"><button type="button" class="button-secondary" data-add-calendar-event>Adicionar evento</button></div></div><div class="table-wrap"><table><thead><tr><th>Data</th><th>Evento</th><th>Tipo</th><th>Ações</th></tr></thead><tbody id="calendar-event-rows"><tr><td colspan="4" class="empty-state">Nenhum evento adicionado.</td></tr></tbody></table></div></section><div class="actions"><button type="submit" formnovalidate>Salvar calendário</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`:"";
+  const scheduleDialog=canManage?`<dialog id="schedule-dialog" class="settings-dialog" aria-labelledby="schedule-dialog-title"><div class="enrollment-action-head"><div><strong id="schedule-dialog-title">Novo horário</strong><small>Defina a turma, a matéria e o horário semanal.</small></div><button type="button" class="icon-action" data-close-schedule aria-label="Fechar" title="Fechar">${icons.close}</button></div><form id="schedule-form" data-schedule=""><div class="form-grid"><label>Turma *<select name="classId" required>${classes.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Matéria *<select name="subjectId" required><option value="">Selecione a matéria</option>${subjectList.map(item=>`<option value="${item.id}" data-class="${item.schoolClass}">${esc(item.className)} — ${esc(item.name)}</option>`).join("")}</select></label><label>Dia *<select name="weekday" required>${weekdays.slice(1).map((label,index)=>`<option value="${index+1}">${label}</option>`).join("")}</select></label><label>Início *<input type="time" name="startsAt" value="08:00" required></label><label>Fim *<input type="time" name="endsAt" value="09:00" required></label>${input("room","Sala","text",false)}</div><div class="actions"><button type="submit">Salvar horário</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`:"";
+  const content=tab==="schedules"
+    ? `<section class="dashboard-block"><h2>Horários</h2>${table(["Turma","Matéria","Dia","Horário","Sala","Ações"],scheduleRows)}</section>`
+    : `<section class="dashboard-block"><h2>Calendários</h2>${table(["Calendário","Início","Fim","Eventos","Ações"],calendarRows)}</section>`;
+  return pageTitle("Calendário e horários", headingActions)+`${tabNav}${content}${calendarDialog}${scheduleDialog}`;
 }
 
 async function reviewQueuePage() {
@@ -2054,19 +2160,25 @@ async function lessonRecordsPage() {
   ]);
   const canManage=hasPermission("records.manage");
   window.lessonRecords=records;
-  const form=canManage?`<form class="panel" id="lesson-record-form"><h2>Registrar aula realizada</h2><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.map(item=>`<option value="${item.id}">${esc(item.title)}</option>`).join("")}</select></label><label>Turma<select name="classId">${classes.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Matéria<select name="subjectId"><option value="">Sem matéria</option>${subjectList.map(item=>`<option value="${item.id}">${esc(item.className)} — ${esc(item.name)}</option>`).join("")}</select></label><label>Educador<select name="teacherId"><option value="">Sem educador</option>${people.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Data<input type="date" name="date" required></label></div>${textarea("content","Conteúdo realizado")}${textarea("activities","Atividades")}${textarea("homework","Tarefa de casa (texto)")}${textarea("occurrences","Ocorrências (texto)")}<button>Registrar aula</button></form>`:"";
+  const form=canManage?`<form class="panel" id="lesson-record-form"><h2>Registrar aula realizada</h2><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.map(item=>`<option value="${item.id}">${esc(item.title)}</option>`).join("")}</select></label><label>Turma<select name="classId">${classes.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Matéria<select name="subjectId"><option value="">Sem matéria</option>${subjectList.map(item=>`<option value="${item.id}">${esc(item.className)} — ${esc(item.name)}</option>`).join("")}</select></label><label>Educador<select name="teacherId"><option value="">Sem educador</option>${people.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Data<input type="date" name="date" required></label></div>${textarea("content","Conteúdo realizado")}${textarea("activities","Atividades")}${textarea("homework","Tarefa de casa (texto)")}<button>Registrar aula</button></form>`:"";
   const rows=records.map(item=>`<tr><td>${item.date?esc(formatDate(item.date)):"—"}</td><td>${esc(item.className)}</td><td>${esc(item.subjectName||"—")}</td><td>${esc(item.planTitle||"—")}</td><td>${esc(item.content||"—")}</td><td>${(item.homework||[]).length}</td><td>${(item.occurrences||[]).length}</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-record="${item.id}" aria-label="Editar registro" title="Editar">${icons.edit}</button><button type="button" class="icon-action" data-add-homework="${item.id}" aria-label="Adicionar tarefa" title="Adicionar tarefa">${icons.plus}</button><button type="button" class="icon-action" data-add-occurrence="${item.id}" aria-label="Adicionar ocorrência" title="Adicionar ocorrência">${icons.profile}</button><button type="button" class="icon-action danger" data-delete-record="${item.id}" aria-label="Excluir registro" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   return pageTitle("Diário realizado")+`${form}${table(["Data","Turma","Matéria","Planejamento","Conteúdo","Tarefas","Ocorrências","Ações"],rows||`<tr><td colspan="8">Nenhuma aula registrada.</td></tr>`)}`;
 }
 
 async function bind(route) {
   window.__diaryPresenceCleanup?.();window.__diaryPresenceCleanup=null;
-  const submitJson=(selector,path,transform=value=>value)=>{const form=$(selector);if(!form)return;form.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(form);const raw=Object.fromEntries(data);if(form.querySelector("[data-evaluation-modes]")){const evaluationModes=data.getAll("evaluationModes");if(evaluationModes.length<2)throw new Error("Selecione pelo menos duas formas de acompanhamento.");raw.evaluationModes=evaluationModes;delete raw.evaluationMode;}await request(path,{method:"POST",body:JSON.stringify(transform(raw))});saved(form);form.closest("dialog")?.close();toast("Registro salvo com sucesso.");await render();}catch(error){reportError(error);}};};
+  const submitJson=(selector,path,transform=value=>value)=>{const form=$(selector);if(!form)return;form.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(form);const raw=Object.fromEntries(data);if(form.querySelector("[data-evaluation-modes],[data-evaluation-text]")){const evaluationModes=formEvaluationModes(form,data);if(evaluationModes.length<2)throw new Error("Selecione pelo menos duas formas de acompanhamento.");raw.evaluationModes=evaluationModes;delete raw.evaluationMode;}await request(path,{method:"POST",body:JSON.stringify(transform(raw))});saved(form);form.closest("dialog")?.close();toast("Registro salvo com sucesso.");await render();}catch(error){reportError(error);}};};
   const yearDialog=$("#year-dialog");
   if(yearDialog){
     const yearForm=$("#year-form");
     app.querySelectorAll("[data-open-year]").forEach(button=>button.onclick=()=>{yearForm.reset();yearDialog.showModal();yearForm.elements.name.focus({preventScroll:true});});
     app.querySelectorAll("[data-close-year-dialog]").forEach(button=>button.onclick=()=>yearDialog.close());
+  }
+  const subjectDialog=$("#subject-dialog");
+  if(subjectDialog){
+    const subjectForm=$("#subject-form");
+    app.querySelectorAll("[data-open-subject-dialog]").forEach(button=>button.onclick=()=>{subjectForm.reset();subjectDialog.showModal();subjectForm.elements.name.focus({preventScroll:true});});
+    app.querySelectorAll("[data-close-subject-dialog]").forEach(button=>button.onclick=()=>subjectDialog.close());
   }
   const classDialog=$("#class-dialog");
   if(classDialog){
@@ -2127,7 +2239,7 @@ async function bind(route) {
   if(classForm)classForm.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(classForm);const raw=Object.fromEntries(data);const evaluationModes=formEvaluationModes(classForm,data);if(evaluationModes.length<2)throw new Error("Selecione pelo menos duas formas de acompanhamento.");const payload={year:Number(raw.year),name:raw.name,variations:parseVariations(raw.variations),shift:raw.shift,capacity:Number(raw.capacity),evaluationModes};await request(`/api/v1/units/${currentUnit}/academic/classes`,{method:"POST",body:JSON.stringify(payload)});saved(classForm);$("#class-dialog")?.close();toast("Turma cadastrada.");await render();}catch(error){reportError(error);}};
   submitJson("#subject-form",`/api/v1/units/${currentUnit}/academic/subjects`,value=>({...value,schoolClass:Number(value.schoolClass),teacher:value.teacher?Number(value.teacher):null}));
   const classSubjectForm=$("#class-subject-form");
-  if(classSubjectForm)classSubjectForm.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(classSubjectForm);const raw=Object.fromEntries(data);const evaluationModes=data.getAll("evaluationModes");if(evaluationModes.length<2)throw new Error("Selecione pelo menos duas formas de acompanhamento.");await request(`/api/v1/units/${currentUnit}/academic/subjects`,{method:"POST",body:JSON.stringify({schoolClass:Number(classSubjectForm.dataset.class),name:raw.name,teacher:raw.teacher?Number(raw.teacher):null,evaluationModes})});saved(classSubjectForm);toast("Matéria adicionada.");await render();}catch(error){reportError(error);}};
+  if(classSubjectForm)classSubjectForm.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(classSubjectForm);const raw=Object.fromEntries(data);const evaluationModes=formEvaluationModes(classSubjectForm,data);if(evaluationModes.length<2)throw new Error("Selecione pelo menos duas formas de acompanhamento.");await request(`/api/v1/units/${currentUnit}/academic/subjects`,{method:"POST",body:JSON.stringify({schoolClass:Number(classSubjectForm.dataset.class),name:raw.name,teacher:raw.teacher?Number(raw.teacher):null,evaluationModes})});saved(classSubjectForm);toast("Matéria adicionada.");await render();}catch(error){reportError(error);}};
   submitJson("#enrollment-form",`/api/v1/units/${currentUnit}/enrollments`,value=>({...value,student:Number(value.student),schoolClass:Number(value.schoolClass)}));
   if(route==="matriculas"&&params().get("new")==="1"){
     const enrollmentForm=$("#enrollment-form");
@@ -2141,10 +2253,39 @@ async function bind(route) {
   submitJson("#loan-form",`/api/v1/units/${currentUnit}/library/loans`,value=>({...value,copy:Number(value.copy),student:Number(value.student)}));
   const itemForm=$("#item-form");if(itemForm)itemForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(itemForm));const payload={code:raw.code,name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const path=`/api/v1/units/${currentUnit}/stock/items${itemForm.dataset.item?`/${itemForm.dataset.item}`:""}`;await request(path,{method:itemForm.dataset.item?"PUT":"POST",body:JSON.stringify(payload)});saved(itemForm);toast("Material salvo.");await render();}catch(error){reportError(error);}};
   submitJson("#movement-form",`/api/v1/units/${currentUnit}/stock/movements`,value=>({...value,item:Number(value.item),quantity:Number(value.quantity),person:value.person?Number(value.person):null}));
+  const lessonPlanDialog=$("#lesson-plan-dialog");
+  const lessonPlanDateFilter=$("#lesson-plan-date-filter");
+  if(lessonPlanDateFilter)lessonPlanDateFilter.onchange=()=>{const value=lessonPlanDateFilter.elements.date.value;location.hash=value?`aulas?date=${value}`:"aulas";};
+  if(lessonPlanDialog){
+    const openLessonPlan=()=>lessonPlanDialog.showModal();
+    app.querySelectorAll("[data-open-lesson-plan]").forEach(button=>button.onclick=()=>{
+      if(params().get("plan")){const date=params().get("date");location.hash=`aulas?new=1${date?`&date=${date}`:""}`;return;}
+      openLessonPlan();
+    });
+    app.querySelectorAll("[data-close-lesson-plan]").forEach(button=>button.onclick=()=>lessonPlanDialog.close());
+    lessonPlanDialog.addEventListener("close",()=>{
+      if(!params().get("plan")&&!params().get("new"))return;
+      const date=params().get("date");
+      history.replaceState(null,"",`#aulas${date?`?date=${date}`:""}`);
+    });
+    if(params().get("plan")||params().get("new"))openLessonPlan();
+  }
+  app.querySelectorAll("[data-edit-plan]").forEach(button=>button.onclick=()=>{const date=params().get("date");location.hash=`aulas?plan=${button.dataset.editPlan}${date?`&date=${date}`:""}`;});
+  app.querySelectorAll("[data-print-plan]").forEach(button=>button.onclick=()=>printLessonPlan((window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.printPlan))));
+  app.querySelectorAll("[data-reuse-plan]").forEach(button=>button.onclick=()=>{
+    const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.reusePlan));
+    if(!plan)return;
+    const dialog=document.createElement("dialog");dialog.className="settings-dialog";
+    dialog.innerHTML=`<div class="enrollment-action-head"><div><strong>Reutilizar planejamento</strong><small>${esc(plan.title)}</small></div><button type="button" class="icon-action" data-cancel aria-label="Fechar" title="Fechar">${icons.close}</button></div><form><label>Nova data *<input type="date" name="scheduledOn" required value="${esc(plan.scheduledOn||"")}"></label><label>Título *<input name="title" required value="${esc(plan.title)}"></label><div class="actions"><button type="submit">Reutilizar</button><button type="button" class="button-secondary" data-cancel>Cancelar</button></div></form>`;
+    document.body.append(dialog);dialog.onclose=()=>dialog.remove();
+    dialog.querySelectorAll("[data-cancel]").forEach(button=>button.onclick=()=>dialog.close());
+    dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/copy`,{method:"POST",body:JSON.stringify({title:raw.title,scheduledOn:raw.scheduledOn})});dialog.close();toast("Planejamento reutilizado.");await render();}catch(error){reportError(error);}};
+    dialog.showModal();
+  });
   const lessonForm=$("#lesson-plan-form");
   const lessonAttachments=lessonForm?.querySelector('[name="attachments"]');
   if(lessonAttachments)lessonAttachments.addEventListener("change",()=>{const files=[...lessonAttachments.files||[]],existing=Number(lessonForm.dataset.attachments||0),oversized=files.find(file=>file.size>50*1024*1024);if(files.length+existing>5){toast("Selecione no máximo 5 anexos no total.");lessonAttachments.value="";}else if(oversized){toast(`${oversized.name} excede 50 MB.`);lessonAttachments.value="";}});
-  if(lessonForm)lessonForm.onsubmit=async event=>{event.preventDefault();try{const missingTag=[["bnccSkills","Habilidades"],["methodology","Metodologia"],["activities","Atividades"]].find(([field])=>{const wrapper=lessonForm.querySelector(`[data-tag-field="${field}"]`),control=wrapper?.querySelector(`[name="${field}"]`),filled=String(control?.value||"").trim();wrapper?.classList.toggle("is-invalid",!filled);return !filled;});if(missingTag){toast(`Informe ${missingTag[1]}.`);lessonForm.querySelector(`[data-tag-field="${missingTag[0]}"] .tag-entry-input`)?.focus();return;}if(!String(lessonForm.elements.title.value||"").trim())lessonForm.elements.title.value=`Planejamento sem título (${randomCode(4)})`;const raw=Object.fromEntries(new FormData(lessonForm));const files=[...(lessonForm.querySelector('[name="attachments"]')?.files||[])];delete raw.attachments;const existingAttachments=Number(lessonForm.dataset.attachments||0);if(files.length+existingAttachments>5)throw new Error("O planejamento permite no máximo 5 anexos.");const oversized=files.find(file=>file.size>50*1024*1024);if(oversized)throw new Error(`O arquivo ${oversized.name} excede 50 MB.`);const payload={...raw,classId:raw.classId?Number(raw.classId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,subjectId:raw.subjectId?Number(raw.subjectId):null,parentId:raw.parentId?Number(raw.parentId):null,scheduledOn:raw.scheduledOn||null,referenceStart:raw.referenceStart||null,referenceEnd:raw.referenceEnd||null,bnccSkills:String(raw.bnccSkills||"").split(",").map(item=>item.trim()).filter(Boolean),materialIds:String(raw.materialIds||"").split(",").map(item=>Number(item)).filter(item=>Number.isFinite(item)&&item>0)};for(const key of Object.keys(payload))if(key.startsWith("materialDraft"))delete payload[key];delete payload.status;const id=lessonForm.dataset.plan;const plan=await request(`/api/v1/units/${currentUnit}/lesson-plans${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});for(const file of files){const multipart=new FormData();multipart.append("file",file);await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/attachments`,{method:"POST",body:multipart});}saved(lessonForm);toast(files.length?`Planejamento salvo com ${files.length} arquivo(s).`:"Planejamento salvo.");pendingFormView=null;lastFormView=null;location.hash=`aulas?plan=${plan.id}`;await render();}catch(error){reportError(error);}};
+  if(lessonForm)lessonForm.onsubmit=async event=>{event.preventDefault();try{const missingTag=[["bnccSkills","Habilidades"],["methodology","Metodologia"],["activities","Atividades"]].find(([field])=>{const wrapper=lessonForm.querySelector(`[data-tag-field="${field}"]`),control=wrapper?.querySelector(`[name="${field}"]`),filled=String(control?.value||"").trim();wrapper?.classList.toggle("is-invalid",!filled);return !filled;});if(missingTag){toast(`Informe ${missingTag[1]}.`);lessonForm.querySelector(`[data-tag-field="${missingTag[0]}"] .tag-entry-input`)?.focus();return;}if(!String(lessonForm.elements.title.value||"").trim())lessonForm.elements.title.value=`Planejamento sem título (${randomCode(4)})`;const raw=Object.fromEntries(new FormData(lessonForm));const files=[...(lessonForm.querySelector('[name="attachments"]')?.files||[])];delete raw.attachments;const existingAttachments=Number(lessonForm.dataset.attachments||0);if(files.length+existingAttachments>5)throw new Error("O planejamento permite no máximo 5 anexos.");const oversized=files.find(file=>file.size>50*1024*1024);if(oversized)throw new Error(`O arquivo ${oversized.name} excede 50 MB.`);const payload={...raw,classId:raw.classId?Number(raw.classId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,subjectId:raw.subjectId?Number(raw.subjectId):null,parentId:raw.parentId?Number(raw.parentId):null,scheduledOn:raw.scheduledOn||null,referenceStart:raw.referenceStart||null,referenceEnd:raw.referenceEnd||null,bnccSkills:String(raw.bnccSkills||"").split(",").map(item=>item.trim()).filter(Boolean),materialIds:String(raw.materialIds||"").split(",").map(item=>Number(item)).filter(item=>Number.isFinite(item)&&item>0)};for(const key of Object.keys(payload))if(key.startsWith("materialDraft"))delete payload[key];delete payload.status;const id=lessonForm.dataset.plan;const plan=await request(`/api/v1/units/${currentUnit}/lesson-plans${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});for(const file of files){const multipart=new FormData();multipart.append("file",file);await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/attachments`,{method:"POST",body:multipart});}saved(lessonForm);toast(files.length?`Planejamento salvo com ${files.length} arquivo(s).`:"Planejamento salvo.");pendingFormView=null;lastFormView=null;location.hash="aulas";await render();}catch(error){reportError(error);}};
   const planAction=async(id,action,body={})=>{try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${id}/${action}`,{method:"POST",body:JSON.stringify(body)});toast("Planejamento atualizado.");await render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-submit-plan]").forEach(button=>button.onclick=()=>planAction(button.dataset.submitPlan,"submit"));
   document.querySelectorAll("[data-start-review]").forEach(button=>button.onclick=()=>planAction(button.dataset.startReview,"start-review"));
@@ -2152,11 +2293,91 @@ async function bind(route) {
   document.querySelectorAll("[data-return-plan]").forEach(button=>button.onclick=()=>{const comment=prompt("Motivo da devolução:");if(comment)planAction(button.dataset.returnPlan,"return",{comment});});
   document.querySelectorAll("[data-comment-plan]").forEach(button=>button.onclick=()=>{const comment=prompt("Comentário:");if(comment)planAction(button.dataset.commentPlan,"comment",{comment});});
   document.querySelectorAll("[data-copy-plan]").forEach(button=>button.onclick=()=>{const title=prompt("Título da cópia:","Cópia do planejamento");if(title)planAction(button.dataset.copyPlan,"copy",{title});});
-  const calendarForm=$("#calendar-form");
-  if(calendarForm)calendarForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(calendarForm));const events=String(raw.events||"").split("\n").map(line=>line.trim()).filter(Boolean).map(line=>{const [date,title,type]=line.split("|").map(part=>part.trim());return {date,title,type:type||"EVENTO"};});await request(`/api/v1/units/${currentUnit}/academic/calendars`,{method:"POST",body:JSON.stringify({...raw,year:Number(raw.year),startsOn:raw.startsOn||null,endsOn:raw.endsOn||null,events})});saved(calendarForm);toast("Calendário salvo.");await render();}catch(error){reportError(error);}};
-  const scheduleForm=$("#schedule-form");
-  if(scheduleForm)scheduleForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(scheduleForm));await request(`/api/v1/units/${currentUnit}/academic/schedules`,{method:"POST",body:JSON.stringify({...raw,classId:Number(raw.classId),subjectId:Number(raw.subjectId),weekday:Number(raw.weekday)})});saved(scheduleForm);toast("Horário adicionado.");await render();}catch(error){reportError(error);}};
-  document.querySelectorAll("[data-delete-schedule]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este horário?"))return;try{await request(`/api/v1/units/${currentUnit}/academic/schedules/${button.dataset.deleteSchedule}`,{method:"DELETE"});toast("Horário excluído.");await render();}catch(error){reportError(error);}});
+  const calendarDialog=$("#calendar-dialog");
+  if(calendarDialog){
+    const calendarForm=$("#calendar-form");
+    const eventRows=$("#calendar-event-rows");
+    const typeLabels={EVENTO:"Evento",FERIADO:"Feriado",RECESSO:"Recesso",AULA:"Aula",AVALIACAO:"Avaliação",REUNIAO:"Reunião"};
+    let calendarEvents=[];
+    let editingEvent=-1;
+    const today=()=>{const now=new Date();return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;};
+    const addButton=calendarForm.querySelector("[data-add-calendar-event]");
+    const renderEvents=()=>{
+      eventRows.innerHTML=calendarEvents.length?calendarEvents.map((event,index)=>`<tr><td>${esc(event.date)}</td><td>${esc(event.title)}</td><td>${esc(typeLabels[event.type]||event.type)}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-calendar-event="${index}" aria-label="Editar evento ${esc(event.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-calendar-event="${index}" aria-label="Excluir evento ${esc(event.title)}" title="Excluir">${icons.trash}</button></td></tr>`).join(""):'<tr><td colspan="4" class="empty-state">Nenhum evento adicionado.</td></tr>';
+    };
+    const resetEventForm=()=>{
+      calendarForm.elements.eventDate.value=today();
+      calendarForm.elements.eventTitle.value="";
+      calendarForm.elements.eventType.value="EVENTO";
+      editingEvent=-1;
+      if(addButton)addButton.textContent="Adicionar evento";
+      calendarForm.elements.eventTitle.focus({preventScroll:true});
+    };
+    const addEvent=()=>{
+      const date=calendarForm.elements.eventDate.value;
+      const title=calendarForm.elements.eventTitle.value.trim();
+      const type=calendarForm.elements.eventType.value;
+      if(!date||!title||!type){toast("Preencha data, nome e tipo do evento.");return;}
+      if(editingEvent>=0)calendarEvents[editingEvent]={date,title,type};
+      else calendarEvents.push({date,title,type});
+      renderEvents();
+      resetEventForm();
+    };
+    const openCalendar=(calendar=null)=>{
+      calendarForm.reset();
+      calendarForm.dataset.calendar=calendar?.id||"";
+      calendarForm.elements.name.value=calendar?.name||"";
+      calendarForm.elements.startsOn.value=calendar?.startsOn||"";
+      calendarForm.elements.endsOn.value=calendar?.endsOn||"";
+      if(calendar?.year)calendarForm.elements.year.value=String(calendar.year);
+      calendarEvents=(calendar?.events||[]).map(event=>({date:event.date,title:event.title,type:event.type||"EVENTO"}));
+      renderEvents();
+      resetEventForm();
+      const title=calendarDialog.querySelector("#calendar-dialog-title");
+      if(title)title.textContent=calendar?"Editar calendário":"Novo calendário";
+      calendarDialog.showModal();
+      calendarForm.elements.name.focus({preventScroll:true});
+    };
+    app.querySelectorAll("[data-open-calendar]").forEach(button=>button.onclick=()=>openCalendar());
+    app.querySelectorAll("[data-edit-calendar]").forEach(button=>button.onclick=()=>openCalendar((window.academicCalendars||[]).find(item=>item.id===Number(button.dataset.editCalendar))));
+    app.querySelectorAll("[data-close-calendar]").forEach(button=>button.onclick=()=>calendarDialog.close());
+    addButton?.addEventListener("click",addEvent);
+    calendarForm.elements.eventTitle.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();addEvent();}});
+    eventRows.addEventListener("click",event=>{
+      const edit=event.target.closest("[data-edit-calendar-event]");
+      const remove=event.target.closest("[data-delete-calendar-event]");
+      if(edit){const index=Number(edit.dataset.editCalendarEvent);const item=calendarEvents[index];if(!item)return;calendarForm.elements.eventDate.value=item.date;calendarForm.elements.eventTitle.value=item.title;calendarForm.elements.eventType.value=item.type;editingEvent=index;if(addButton)addButton.textContent="Salvar evento";calendarForm.elements.eventTitle.focus({preventScroll:true});return;}
+      if(remove){calendarEvents.splice(Number(remove.dataset.deleteCalendarEvent),1);renderEvents();}
+    });
+    calendarForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(calendarForm));if(!String(raw.name||"").trim()){toast("Informe o nome do calendário.");return;}const id=calendarForm.dataset.calendar;await request(`/api/v1/units/${currentUnit}/academic/calendars${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify({year:Number(raw.year),name:raw.name,startsOn:raw.startsOn||null,endsOn:raw.endsOn||null,events:calendarEvents})});calendarDialog.close();toast("Calendário salvo.");await render();}catch(error){reportError(error);}};
+    app.querySelectorAll("[data-delete-calendar]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o calendário "${button.dataset.name}"?`))return;try{await request(`/api/v1/units/${currentUnit}/academic/calendars/${button.dataset.deleteCalendar}`,{method:"DELETE"});toast("Calendário excluído.");await render();}catch(error){reportError(error);}});
+  }
+  const scheduleDialog=$("#schedule-dialog");
+  if(scheduleDialog){
+    const scheduleForm=$("#schedule-form");
+    const openSchedule=(schedule=null)=>{
+      scheduleForm.reset();
+      scheduleForm.dataset.schedule=schedule?.id||"";
+      scheduleForm.elements.classId.value=schedule?.classId?String(schedule.classId):scheduleForm.elements.classId.options[0]?.value||"";
+      scheduleForm.elements.subjectId.value=schedule?.subjectId?String(schedule.subjectId):"";
+      scheduleForm.elements.weekday.value=String(schedule?.weekday||1);
+      scheduleForm.elements.startsAt.value=schedule?.startsAt||"08:00";
+      scheduleForm.elements.endsAt.value=schedule?.endsAt||"09:00";
+      scheduleForm.elements.room.value=schedule?.room||"";
+      enhanceSubjectPicker(scheduleDialog);
+      scheduleForm.elements.classId.dispatchEvent(new Event("change",{bubbles:true}));
+      if(schedule?.subjectId)scheduleForm.elements.subjectId.value=String(schedule.subjectId);
+      const title=scheduleDialog.querySelector("#schedule-dialog-title");
+      if(title)title.textContent=schedule?"Editar horário":"Novo horário";
+      scheduleDialog.showModal();
+      scheduleForm.elements.classId.focus({preventScroll:true});
+    };
+    app.querySelectorAll("[data-open-schedule]").forEach(button=>button.onclick=()=>openSchedule());
+    app.querySelectorAll("[data-edit-schedule]").forEach(button=>button.onclick=()=>openSchedule((window.academicSchedules||[]).find(item=>item.id===Number(button.dataset.editSchedule))));
+    app.querySelectorAll("[data-close-schedule]").forEach(button=>button.onclick=()=>scheduleDialog.close());
+    scheduleForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(scheduleForm));const id=scheduleForm.dataset.schedule;await request(`/api/v1/units/${currentUnit}/academic/schedules${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify({...raw,classId:Number(raw.classId),subjectId:Number(raw.subjectId),weekday:Number(raw.weekday)})});scheduleDialog.close();toast("Horário salvo.");await render();}catch(error){reportError(error);}};
+    app.querySelectorAll("[data-delete-schedule]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este horário?"))return;try{await request(`/api/v1/units/${currentUnit}/academic/schedules/${button.dataset.deleteSchedule}`,{method:"DELETE"});toast("Horário excluído.");await render();}catch(error){reportError(error);}});
+  }
   const lessonRecordForm=$("#lesson-record-form");
   document.querySelectorAll("[data-edit-record]").forEach(button=>button.onclick=()=>{
     if(!lessonRecordForm)return;
@@ -2172,7 +2393,6 @@ async function bind(route) {
       else control.value=value==null?"":String(value);
     }
     lessonRecordForm.querySelector('[name="homework"]').value=record.homeworkText||"";
-    lessonRecordForm.querySelector('[name="occurrences"]').value=record.occurrencesText||"";
     lessonRecordForm.querySelector('[name="classId"]').value=String(record.classId);
     lessonRecordForm.querySelector('[name="subjectId"]').value=record.subjectId==null?"":String(record.subjectId);
     lessonRecordForm.querySelector('[name="teacherId"]').value=record.teacherId==null?"":String(record.teacherId);
@@ -3363,7 +3583,7 @@ function enhancePage(route) {
   app.querySelectorAll("[data-edit-academic]").forEach(button=>button.onclick=()=>{
     const row=window.academicRows.find(item=>item.id===Number(button.dataset.editAcademic));const resource=button.dataset.resource;
     const source=$(resource==="years"?"#year-form":resource==="classes"?"#class-form":"#subject-form")||$("#class-subject-form");
-    const dialog=document.createElement("dialog");const form=source.cloneNode(true);form.removeAttribute("id");
+    const dialog=document.createElement("dialog");const form=source.cloneNode(true);form.removeAttribute("id");form.removeAttribute("hidden");
     for(const control of form.elements){if(!control.name||control.name==="evaluationModes")continue;if(resource==="classes"&&control.name==="name")control.value=row.groupName||row.name;else if(resource==="classes"&&control.name==="section")control.value=row.section||"";else if(row[control.name]!=null)control.value=row[control.name];}
     const modeValues=evaluationModeValues(row.evaluationModes||row.evaluationMode);form.querySelectorAll('[name="evaluationModes"]').forEach(input=>{if(input.hasAttribute("data-evaluation-text"))input.value=modeValues.join(", ");else input.checked=modeValues.includes(input.value);});
     if(resource==="classes"){
@@ -3376,6 +3596,10 @@ function enhancePage(route) {
     dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();
     form.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(form);const raw=Object.fromEntries(data);for(const field of ["minGrade","minAttendance","year","capacity","schoolClass","teacher"])if(field in raw)raw[field]=raw[field]===""?null:Number(raw[field]);if(form.querySelector("[data-evaluation-modes],[data-evaluation-text]")){const evaluationModes=formEvaluationModes(form,data);if(evaluationModes.length<2)throw new Error("Selecione pelo menos duas formas de acompanhamento.");raw.evaluationModes=evaluationModes;delete raw.evaluationMode;}if(resource==="classes"){raw.variations=parseVariations(raw.variations);delete raw.hasVariations;}await request(`/api/v1/units/${currentUnit}/academic/${resource}/${row.id}`,{method:"PUT",body:JSON.stringify(raw)});dialog.close();toast("Cadastro atualizado.");await render();}catch(error){reportError(error);}};
     dialog.showModal();
+  });
+  app.querySelectorAll("[data-delete-subject]").forEach(button=>button.onclick=async()=>{
+    if(!confirm(`Excluir a matéria "${button.dataset.name}"?`))return;
+    try{await request(`/api/v1/units/${currentUnit}/academic/subjects/${button.dataset.deleteSubject}`,{method:"DELETE"});lastFormView=null;pendingFormView=null;toast("Matéria excluída.");await render();}catch(error){reportError(error);}
   });
   app.querySelectorAll("[data-delete-class]").forEach(button=>button.onclick=async()=>{
     if(!confirm(`Excluir a turma "${button.dataset.name}"? A ação só será permitida se não houver matrículas; matérias e encontros sem participantes serão removidos.`))return;

@@ -55,11 +55,14 @@ import {
 import {
   calendars,
   generateScheduledLessons,
+  removeCalendar,
   removeSchedule,
   saveCalendar,
   saveSchedule,
   scheduledLessons,
   schedules,
+  updateCalendar,
+  updateSchedule,
 } from '../services/academic';
 import { accessibleClassIds, canAccessResource, ownPersonId, requireResource } from '../auth/authorization';
 import { portal } from '../services/portal';
@@ -248,6 +251,16 @@ academics.post('/api/v1/units/:unitId/academic/calendars', requirePermission('ca
   return c.json(await saveCalendar(c.get('db'), Number(c.req.param('unitId')), input), 201);
 });
 
+academics.put('/api/v1/units/:unitId/academic/calendars/:id', requirePermission('calendar.manage'), async (c) => {
+  const input = await parseBody(c, academicCalendarInputSchema);
+  return c.json(await updateCalendar(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
+});
+
+academics.delete('/api/v1/units/:unitId/academic/calendars/:id', requirePermission('calendar.manage'), async (c) => {
+  await removeCalendar(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')));
+  return noContent(c);
+});
+
 academics.get('/api/v1/units/:unitId/academic/schedules', requirePermission('schedules.read'), async (c) => {
   const classId = c.req.query('classId');
   const unit = Number(c.req.param('unitId'));
@@ -268,6 +281,13 @@ academics.post('/api/v1/units/:unitId/academic/schedules', requirePermission('sc
     classId: input.classId,
   });
   return c.json(await saveSchedule(c.get('db'), Number(c.req.param('unitId')), input), 201);
+});
+
+academics.put('/api/v1/units/:unitId/academic/schedules/:id', requirePermission('schedules.manage'), async (c) => {
+  const input = await parseBody(c, classScheduleInputSchema);
+  const unit = Number(c.req.param('unitId'));
+  await requireResource(c.get('db'), c.get('auth'), 'schedules.manage', { unit, classId: input.classId });
+  return c.json(await updateSchedule(c.get('db'), unit, Number(c.req.param('id')), input));
 });
 
 academics.delete('/api/v1/units/:unitId/academic/schedules/:id', requirePermission('schedules.manage'), async (c) => {

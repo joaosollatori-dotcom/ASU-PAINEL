@@ -27,6 +27,7 @@ import {
   createSubject,
   createYear,
   deleteClass,
+  deleteSubject,
   deleteYear,
   subjects,
   updateClass,
@@ -125,6 +126,11 @@ core.put('/api/v1/units/:unitId/academic/classes/:id', requirePermission('academ
 core.put('/api/v1/units/:unitId/academic/subjects/:id', requirePermission('academic.manage'), async (c) => {
   const input = await parseBody(c, subjectInputSchema);
   return c.json(await updateSubject(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
+});
+
+core.delete('/api/v1/units/:unitId/academic/subjects/:id', requirePermission('academic.manage'), async (c) => {
+  await deleteSubject(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')));
+  return noContent(c);
 });
 
 core.delete('/api/v1/units/:unitId/academic/classes/:id', requirePermission('academic.manage'), async (c) => {

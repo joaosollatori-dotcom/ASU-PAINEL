@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { sql, type Database } from '../src/db/client';
-import { createYear, createClass, createSubject, updateClass, classes, subjects } from '../src/services/academic';
+import { createYear, createClass, createSubject, deleteSubject, updateClass, classes, subjects, saveCalendar, updateCalendar, removeCalendar, saveSchedule, updateSchedule, removeSchedule } from '../src/services/academic';
 import { createStudent, requireStudent, search as searchStudents, stars } from '../src/services/students';
 import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportPdf, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
 import { diary, results, saveDiary } from '../src/services/grades';
@@ -573,7 +573,7 @@ test('planejamento limita habilidades, metodologia, atividades e anexos', async 
 });
 
 test('edição de turma adiciona e remove variações vazias', async () => {
-  const year = await createYear(db, 1, { name: '2040', minGrade: 6, minAttendance: 75 });
+  const year = await createYear(db, 1, { name: '2041', minGrade: 6, minAttendance: 75 });
   await createClass(db, 1, { year: year.id, name: 'Turmalina', variations: ['A', 'B'], shift: 'Tarde', capacity: 20 });
   const first = (await classes(db, 1)).find((item) => item.groupName === 'Turmalina' && item.section === 'A')!;
   await updateClass(db, 1, first.id, {
@@ -723,4 +723,41 @@ test('ocorrência da aula pode ser editada e excluída', async () => {
   await removeOccurrence(db, 1, record.id, occurrence.id);
   const current = await getLessonRecord(db, 1, record.id);
   assert.equal(current.occurrences.some((item) => item.id === occurrence.id), false);
+});
+
+
+test('matéria, calendário e horário têm edição e exclusão', async () => {
+  const year = await createYear(db, 1, { name: '2099', minGrade: 6, minAttendance: 75 });
+  const schoolClass = await createClass(db, 1, { year: year.id, name: 'Grupo Exclusão', shift: 'Tarde', capacity: 10, evaluationMode: 'Notas' });
+  const subject = await createSubject(db, 1, { schoolClass: schoolClass.id, name: 'Matéria Exclusão', evaluationModes: ['Notas', 'Frequência'] });
+  const calendar = await saveCalendar(db, 1, {
+    year: year.id,
+    name: 'Calendário 2099',
+    startsOn: '2099-01-01',
+    endsOn: '2099-12-31',
+    events: [{ date: '2099-01-10', title: 'Início', type: 'EVENTO' }],
+  });
+  assert.equal(calendar.events.length, 1);
+  await assert.rejects(
+    () => saveCalendar(db, 1, { year: year.id, name: 'Calendário inválido', events: [{ date: '', title: '', type: '' }] }),
+    /Preencha data, nome e tipo/,
+  );
+  const editedCalendar = await updateCalendar(db, 1, calendar.id, {
+    year: year.id,
+    name: 'Calendário editado',
+    events: [{ date: '2099-02-01', title: 'Evento', type: 'FERIADO' }],
+  });
+  assert.equal(editedCalendar.name, 'Calendário editado');
+  assert.equal(editedCalendar.events[0].type, 'FERIADO');
+
+  const schedule = await saveSchedule(db, 1, { classId: schoolClass.id, subjectId: subject.id, weekday: 2, startsAt: '08:00', endsAt: '09:00', room: 'Sala 1' });
+  const editedSchedule = await updateSchedule(db, 1, schedule.id, { classId: schoolClass.id, subjectId: subject.id, weekday: 3, startsAt: '10:00', endsAt: '11:00', room: 'Sala 2' });
+  assert.equal(editedSchedule.weekday, 3);
+  assert.equal(editedSchedule.startsAt, '10:00');
+  assert.equal(editedSchedule.room, 'Sala 2');
+
+  await removeSchedule(db, 1, schedule.id);
+  await removeCalendar(db, 1, calendar.id);
+  await deleteSubject(db, 1, subject.id);
+  assert.equal((await subjects(db, 1, schoolClass.id)).length, 0);
 });

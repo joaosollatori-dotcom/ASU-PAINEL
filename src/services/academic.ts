@@ -329,6 +329,12 @@ async function updateSubjectImpl(db: Database, unit: number, id: number, input: 
   return (await subjects(db, unit, null)).find((entry) => entry.id === id)!;
 }
 
+async function deleteSubjectImpl(db: Database, unit: number, id: number): Promise<void> {
+  const current = (await subjects(db, unit, null)).find((entry) => entry.id === id);
+  if (!current) throw new NotFoundError('Matéria não encontrada.');
+  await db.execute(sql`DELETE FROM subjects WHERE id = ${id} AND unit = ${unit}`);
+}
+
 async function deleteClassImpl(db: Database, unit: number, id: number): Promise<void> {
   await requireClass(db, unit, id);
   const enrollments = Number(await scalar<number>(db, sql`SELECT count(*) FROM enrollments WHERE class = ${id}`));
@@ -407,6 +413,7 @@ export const createSubject = withTransaction(createSubjectImpl);
 export const updateYear = withTransaction(updateYearImpl);
 export const updateClass = withTransaction(updateClassImpl);
 export const updateSubject = withTransaction(updateSubjectImpl);
+export const deleteSubject = withTransaction(deleteSubjectImpl);
 export const deleteClass = withTransaction(deleteClassImpl);
 export const deleteYear = withTransaction(deleteYearImpl);
 
@@ -489,11 +496,7 @@ export async function saveCalendar(
 ): Promise<AcademicCalendar> {
   await requireYear(db, unit, input.year);
   if (!input.name || input.name.trim() === '') throw new BusinessError('Informe o nome do calendário.');
-  const events = (input.events ?? []).map((event) => ({
-    date: String(event.date ?? ''),
-    title: String(event.title ?? '').trim(),
-    type: String(event.type ?? 'EVENTO').trim().toUpperCase(),
-  })).filter((event) => event.date && event.title);
+  const events = normalizeCalendarEvents(input.events);
   await db.execute(sql`
     INSERT INTO academic_calendars(unit, year, name, starts_on, ends_on, events, active)
     VALUES (${unit}, ${input.year}, ${input.name.trim()}, ${input.startsOn ?? null}, ${input.endsOn ?? null},
@@ -502,6 +505,49 @@ export async function saveCalendar(
       events = excluded.events, active = excluded.active, updated_at = now()
   `);
   return (await calendars(db, unit, input.year)).find((entry) => entry.name === input.name.trim())!;
+}
+
+function normalizeCalendarEvents(events: { date: string; title: string; type?: string }[] | undefined): { date: string; title: string; type: string }[] {
+  return (events ?? []).map((event) => {
+    const date = clean(event.date);
+    const title = clean(event.title);
+    const type = clean(event.type || 'EVENTO').toUpperCase();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !title || !type) {
+      throw new BusinessError('Preencha data, nome e tipo de todos os eventos.');
+    }
+    return { date, title, type };
+  });
+}
+
+export async function updateCalendar(
+  db: Database,
+  unit: number,
+  id: number,
+  input: {
+    year: number;
+    name: string;
+    startsOn?: string | null;
+    endsOn?: string | null;
+    events?: { date: string; title: string; type?: string }[];
+    active?: boolean;
+  },
+): Promise<AcademicCalendar> {
+  await requireYear(db, unit, input.year);
+  if (!input.name || input.name.trim() === '') throw new BusinessError('Informe o nome do calendário.');
+  const events = normalizeCalendarEvents(input.events);
+  const changed = await scalar<number>(db, sql`
+    UPDATE academic_calendars SET year = ${input.year}, name = ${input.name.trim()}, starts_on = ${input.startsOn ?? null},
+      ends_on = ${input.endsOn ?? null}, events = ${JSON.stringify(events)}::jsonb, active = ${input.active !== false},
+      updated_at = now()
+    WHERE unit = ${unit} AND id = ${id} RETURNING id
+  `);
+  if (changed == null) throw new NotFoundError('Calendário não encontrado.');
+  return (await calendars(db, unit, input.year)).find((entry) => entry.id === id)!;
+}
+
+export async function removeCalendar(db: Database, unit: number, id: number): Promise<void> {
+  const changed = await scalar<number>(db, sql`DELETE FROM academic_calendars WHERE id = ${id} AND unit = ${unit} RETURNING id`);
+  if (changed == null) throw new NotFoundError('Calendário não encontrado.');
 }
 
 export async function schedules(db: Database, unit: number, classId: number | null = null): Promise<ClassSchedule[]> {
@@ -557,6 +603,29 @@ export async function saveSchedule(
   return (await schedules(db, unit, schoolClass.id)).find((entry) =>
     entry.subjectId === subject.id && entry.weekday === input.weekday && entry.startsAt === startsAt,
   )!;
+}
+
+export async function updateSchedule(
+  db: Database,
+  unit: number,
+  id: number,
+  input: { classId: number; subjectId: number; weekday: number; startsAt: string; endsAt: string; room?: string; active?: boolean },
+): Promise<ClassSchedule> {
+  const schoolClass = await requireClass(db, unit, input.classId);
+  const subject = (await subjects(db, unit, input.classId)).find((entry) => entry.id === input.subjectId);
+  if (!subject) throw new BusinessError('Matéria não pertence à turma selecionada.');
+  if (!Number.isInteger(input.weekday) || input.weekday < 1 || input.weekday > 7) throw new BusinessError('Dia da semana inválido.');
+  const startsAt = clean(input.startsAt);
+  const endsAt = clean(input.endsAt);
+  if (!/^\d{2}:\d{2}$/.test(startsAt) || !/^\d{2}:\d{2}$/.test(endsAt)) throw new BusinessError('Horário inválido.');
+  if (endsAt <= startsAt) throw new BusinessError('O fim do horário deve ser posterior ao início.');
+  const changed = await scalar<number>(db, sql`
+    UPDATE class_schedules SET class = ${schoolClass.id}, subject = ${subject.id}, weekday = ${input.weekday},
+      starts_at = ${startsAt}::time, ends_at = ${endsAt}::time, room = ${clean(input.room)}, active = ${input.active !== false}
+    WHERE id = ${id} AND unit = ${unit} RETURNING id
+  `);
+  if (changed == null) throw new NotFoundError('Horário não encontrado.');
+  return (await schedules(db, unit, schoolClass.id)).find((entry) => entry.id === id)!;
 }
 
 export async function removeSchedule(db: Database, unit: number, id: number): Promise<void> {
