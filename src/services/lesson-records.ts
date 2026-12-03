@@ -177,6 +177,40 @@ export async function addOccurrence(
   return (await occurrences(db, unit, recordId)).find((entry) => entry.id === Number(id))!;
 }
 
+export async function updateOccurrence(
+  db: Database,
+  unit: number,
+  recordId: number,
+  occurrenceId: number,
+  input: { studentId?: number | null; description: string; severity?: string | null },
+): Promise<Occurrence> {
+  const record = await requireRecord(db, unit, recordId);
+  if (!(await exists(db, sql`SELECT EXISTS(SELECT 1 FROM classroom_occurrences WHERE id = ${occurrenceId} AND record = ${recordId} AND unit = ${unit})`))) {
+    throw new NotFoundError('Ocorrência não encontrada.');
+  }
+  if (clean(input.description) === '') throw new BusinessError('Descreva a ocorrência.');
+  if (input.studentId != null && !(await exists(db, sql`
+    SELECT EXISTS(SELECT 1 FROM people WHERE id = ${input.studentId} AND unit = ${unit})
+  `))) {
+    throw new BusinessError('Participante inválido para esta unidade.');
+  }
+  const severity = clean(input.severity || 'BAIXA').toUpperCase();
+  if (!['BAIXA', 'MEDIA', 'ALTA'].includes(severity)) throw new BusinessError('Gravidade da ocorrência inválida.');
+  await db.execute(sql`
+    UPDATE classroom_occurrences SET student = ${input.studentId ?? null}, description = ${clean(input.description)}, severity = ${severity}
+    WHERE id = ${occurrenceId} AND record = ${recordId} AND unit = ${unit}
+  `);
+  return (await occurrences(db, unit, Number(record.id))).find((entry) => entry.id === occurrenceId)!;
+}
+
+export async function removeOccurrence(db: Database, unit: number, recordId: number, occurrenceId: number): Promise<void> {
+  await requireRecord(db, unit, recordId);
+  const changed = await scalar<number>(db, sql`
+    DELETE FROM classroom_occurrences WHERE id = ${occurrenceId} AND record = ${recordId} AND unit = ${unit} RETURNING id
+  `);
+  if (changed == null) throw new NotFoundError('Ocorrência não encontrada.');
+}
+
 export async function homework(db: Database, unit: number, recordId: number): Promise<Homework[]> {
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT id, title, description, due_on "dueOn", created_at "createdAt"

@@ -43,6 +43,8 @@ import { create as createLessonMaterial, list as listLessonMaterials, materialFi
 import {
   addHomework,
   addOccurrence,
+  updateOccurrence,
+  removeOccurrence,
   create as createLessonRecord,
   get as getLessonRecord,
   list as listLessonRecords,
@@ -460,6 +462,22 @@ academics.post('/api/v1/units/:unitId/lesson-records/:id/occurrences', requirePe
   await requireResource(c.get('db'), c.get('auth'), 'records.manage', { unit, classId: current.classId });
   const input = await parseBody(c, occurrenceInputSchema);
   return c.json(await addOccurrence(c.get('db'), unit, current.id, input), 201);
+});
+
+academics.put('/api/v1/units/:unitId/lesson-records/:id/occurrences/:occurrenceId', requirePermission('records.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const current = await getLessonRecord(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'records.manage', { unit, classId: current.classId });
+  const input = await parseBody(c, occurrenceInputSchema);
+  return c.json(await updateOccurrence(c.get('db'), unit, current.id, Number(c.req.param('occurrenceId')), input));
+});
+
+academics.delete('/api/v1/units/:unitId/lesson-records/:id/occurrences/:occurrenceId', requirePermission('records.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const current = await getLessonRecord(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'records.manage', { unit, classId: current.classId });
+  await removeOccurrence(c.get('db'), unit, current.id, Number(c.req.param('occurrenceId')));
+  return noContent(c);
 });
 
 async function lessonScope(

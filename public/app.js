@@ -55,6 +55,50 @@ const bindVariationFields = scope => scope.querySelectorAll("[data-variations-to
   toggle.onchange=update;update();
 });
 document.addEventListener("click", event => {
+  const toggle = event.target.closest("[data-combo-toggle]");
+  const option = event.target.closest("[data-combo-value]");
+  const field = event.target.closest("[data-combo-field]");
+  if (toggle) {
+    event.preventDefault();
+    const combo = toggle.closest("[data-combo-field]");
+    const menu = combo?.querySelector("[data-combo-menu]");
+    if (menu) {
+      const open = menu.hidden;
+      document.querySelectorAll("[data-combo-menu]").forEach(item => { item.hidden = true; });
+      menu.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+    }
+    return;
+  }
+  if (option) {
+    event.preventDefault();
+    const combo = option.closest("[data-combo-field]");
+    const input = combo?.querySelector("input");
+    if (input) {
+      const value = option.dataset.comboValue || "";
+      const selected = input.value.split(",").map(item => item.trim()).filter(Boolean);
+      const index = selected.findIndex(item => item.toLocaleLowerCase("pt-BR") === value.toLocaleLowerCase("pt-BR"));
+      if (index >= 0) selected.splice(index, 1); else selected.push(value);
+      input.value = selected.join(", ");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    return;
+  }
+  if (!field) document.querySelectorAll("[data-combo-menu]").forEach(menu => { menu.hidden = true; });
+  else {
+    const combo = field;
+    const textInput = event.target.closest("[data-evaluation-text]");
+    if (textInput) {
+      const menu = combo.querySelector("[data-combo-menu]");
+      if (menu) {
+        document.querySelectorAll("[data-combo-menu]").forEach(item => { item.hidden = true; });
+        menu.hidden = false;
+        combo.querySelector("[data-combo-toggle]")?.setAttribute("aria-expanded", "true");
+      }
+    }
+  }
+});
+document.addEventListener("click", event => {
   const button = event.target.closest(".modal-cancel");
   if (button) button.closest("dialog")?.close();
 });
@@ -228,8 +272,8 @@ function connectionState(text, ok) {
 const navGroups = {
   "Projeto": [["inicio","Visão geral"],["unidades","Unidades"]],
   "Atendimento": [["alunos","Participantes"],["pessoas","Pessoas e responsáveis"]],
-  "Inscrições": [["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["historico-unidade","Histórico"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
-  "Atividades": [["anos","Anos letivos"],["turmas","Turmas e vagas"],["disciplinas","Matérias e educadores"],["calendario","Calendário e horários"],["aulas","Planejamento de aulas"],["revisao","Revisão pedagógica"],["registros","Diário realizado"],["eventos","Eventos"],["galeria","Galeria"],["encontros","Encontros e presença"],["diario","Diário de classe"],["resultados","Resultados"]],
+  "Inscrições": [["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
+  "Atividades": [["anos","Anos letivos"],["turmas","Turmas e vagas"],["disciplinas","Matérias e educadores"],["calendario","Calendário e horários"],["aulas","Planejamento de aulas"],["revisao","Revisão pedagógica"],["eventos","Eventos"],["galeria","Galeria"],["encontros","Encontros e presença"],["diario","Diário de classe"],["resultados","Resultados"]],
   "Biblioteca": [["acervo","Obras"],["exemplares","Exemplares"],["emprestimos","Empréstimos"]],
   "Estoque e distribuição": [["materiais","Materiais"],["almoxarifado","Movimentos e entregas"]],
   "Configuração": [["conexao","Conexão com a API"],["manutencao","Manutenção"]],
@@ -364,7 +408,10 @@ const icons = {
   open: actionIcon('<path d="M14 3h7v7"/><path d="M21 3 10 14"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>'),
   gallery: actionIcon('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/>'),
   swap: actionIcon('<path d="M4 7h13m-3-3 3 3-3 3M20 17H7m3-3-3 3 3 3"/>'),
-  block: actionIcon('<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>')
+  block: actionIcon('<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>'),
+  save: actionIcon('<path d="M4 4h12l4 4v12H4Z"/><path d="M8 4v6h8V4M8 20v-6h8v6"/>'),
+  chevron: actionIcon('<path d="m6 9 6 6 6-6"/>'),
+  warning: actionIcon('<path d="m12 3 9 18H3L12 3Z"/><path d="M12 9v4m0 4h.01"/>')
 };
 const authBrand = `<div class="auth-brand"><span class="brand-emblem"><img class="brand-logo" src="now-logo.png" alt=""><span class="brand-initial" aria-hidden="true">N</span></span><span class="auth-brand-copy"><strong class="auth-brand-name">Now</strong><small>Gestão de projetos sociais</small></span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}${item.groupName!==undefined?` data-group="${esc(item.groupName)}" data-section="${esc(item.section||"")}" data-year="${esc(item.yearName||"")}"`:""}>${esc(item.name)}</option>`).join("")}`;
@@ -373,7 +420,7 @@ const personRoleOptions = ["Aluno","Responsável","Professor","Voluntário","Fun
 const evaluationModeValues = value => Array.isArray(value) ? value : String(value||"").split(",").map(item=>item.trim()).filter(Boolean);
 const evaluationModeField = (selected, label="Acompanhamento", text=false) => {
   const values=evaluationModeValues(selected);
-  if(text)return `<label>${esc(label)} *${label==="Acompanhamento padrão"?" (escolha 2 ou mais)":""}<input name="evaluationModes" data-evaluation-text list="evaluation-mode-options" value="${esc(values.join(", "))}" autocomplete="off" placeholder="Digite ou selecione"><datalist id="evaluation-mode-options">${evaluationModes.map(mode=>`<option value="${esc(mode)}"></option>`).join("")}</datalist></label>`;
+  if(text)return `<label class="evaluation-mode-field">${esc(label)} *${label==="Acompanhamento padrão"?" (escolha 2 ou mais)":""}<span class="combo-field" data-combo-field><input name="evaluationModes" data-evaluation-text value="${esc(values.join(", "))}" autocomplete="off" placeholder="Digite ou selecione"><button type="button" class="combo-toggle" data-combo-toggle aria-label="Abrir opções de acompanhamento" aria-expanded="false" title="Abrir opções">${icons.chevron}</button><span class="combo-menu" data-combo-menu hidden>${evaluationModes.map(mode=>`<button type="button" class="combo-option" data-combo-value="${esc(mode)}">${esc(mode)}</button>`).join("")}</span></span></label>`;
   return `<fieldset class="mode-picker" data-evaluation-modes><legend>${esc(label)} *${label==="Acompanhamento padrão"?" (escolha 2 ou mais)":""}</legend><div class="mode-picker-options">${evaluationModes.map(mode=>`<label class="mode-chip"><input type="checkbox" name="evaluationModes" value="${esc(mode)}" ${values.includes(mode)?"checked":""}><span>${esc(mode)}</span></label>`).join("")}</div></fieldset>`;
 };
 const formEvaluationModes = (form,data) => {
@@ -848,41 +895,54 @@ function setupAdvancedSearch(route) {
   const setPanel=open=>{panel.hidden=!open;toggle.setAttribute("aria-expanded",String(open));if(open)panel.querySelector("select,input")?.focus({preventScroll:true});};
   setPanel(false);
   const table=document.querySelector("#app .table-wrap table");
-  let genericFilter=null;
+  let genericFilters=[];
+  let genericForm=null;
   const queryFilterCount=()=>[...params().keys()].filter(key=>!["new","edit","person"].includes(key)).length;
   const updateFilterCount=()=>{
-    const filters=queryFilterCount()+(genericFilter?1:0);
+    const filters=queryFilterCount()+genericFilters.length;
     if(count){count.textContent=String(filters);count.hidden=!filters;}
   };
   const applySearch=()=>{
     const term=input.value.toLocaleLowerCase("pt-BR").trim();let visible=0;
     for(const row of document.querySelectorAll("#app .table-wrap tbody tr")){
       const searchMatch=!term||row.textContent.toLocaleLowerCase("pt-BR").includes(term);
-      const genericMatch=!genericFilter||row.closest("table")!==genericFilter.table||String(row.cells[genericFilter.column]?.textContent||"").toLocaleLowerCase("pt-BR").includes(genericFilter.term);
+      const genericMatch=genericFilters.every(filter=>row.closest("table")!==filter.table||String(row.cells[filter.column]?.textContent||"").toLocaleLowerCase("pt-BR").includes(filter.term));
       row.hidden=!(searchMatch&&genericMatch);
       if(!row.hidden)visible++;
     }
-    if(status)status.textContent=(term||genericFilter)?(visible?`${visible} resultado(s) encontrado(s).`:"Nenhum resultado para esta busca."):"";
+    if(status)status.textContent=(term||genericFilters.length)?(visible?`${visible} resultado(s) encontrado(s).`:"Nenhum resultado para esta busca."):"";
   };
   if(specificForm){
     slot.append(specificForm);
   }else if(table){
     const headers=[...table.querySelectorAll("thead th")].map((header,index)=>({index,label:header.textContent.trim()})).filter(item=>item.label&&!["Ação","Ações"].includes(item.label));
     if(headers.length){
-      const form=document.createElement("form");
-      form.className="panel filter-panel";
-      form.id="universal-table-filter";
-      form.innerHTML=`<label>Coluna<select name="column">${headers.map(item=>`<option value="${item.index}">${esc(item.label)}</option>`).join("")}</select></label><label>Contém<input name="contains" type="search" placeholder="Texto"></label><button>Aplicar</button>`;
-      form.onsubmit=event=>{
-        event.preventDefault();
-        const data=new FormData(form);
-        const column=Number(data.get("column"));
-        const term=String(data.get("contains")||"").toLocaleLowerCase("pt-BR").trim();
-        genericFilter=term?{table,column,term}:null;
-        updateFilterCount();
-        applySearch();
+      genericForm=document.createElement("form");
+      genericForm.className="panel filter-panel";
+      genericForm.id="universal-table-filter";
+      genericForm.innerHTML=`<div class="universal-filter-rows" data-universal-filter-rows></div><button type="button" class="icon-action universal-filter-add" data-add-universal-filter aria-label="Adicionar campo de filtro" title="Adicionar filtro">${icons.plus}</button>`;
+      const rowsHost=genericForm.querySelector("[data-universal-filter-rows]");
+      const columnOptions=headers.map(item=>`<option value="${item.index}">${esc(item.label)}</option>`).join("");
+      const addRow=()=>{
+        const index=rowsHost.children.length;
+        const row=document.createElement("div");
+        row.className="universal-filter-row";
+        row.dataset.filterRow="";
+        row.innerHTML=`<label>Coluna<select name="${index===0?"column":`column_${index}`}">${columnOptions}</select></label><label>Contém<input name="${index===0?"contains":`contains_${index}`}" type="search" placeholder="Texto"></label><button type="button" class="icon-action danger" data-remove-universal-filter aria-label="Remover filtro" title="Remover filtro">${icons.trash}</button>`;
+        row.querySelector("[data-remove-universal-filter]").onclick=()=>{row.remove();if(!rowsHost.children.length)addRow();else{updateGenericRows();updateFilterCount();applySearch();}};
+        rowsHost.append(row);
       };
-      slot.append(form);
+      const updateGenericRows=()=>{
+        genericFilters=[...rowsHost.querySelectorAll("[data-filter-row]")].map((row,index)=>{
+          const column=Number(row.querySelector("select")?.value||0);
+          const term=String(row.querySelector("input")?.value||"").toLocaleLowerCase("pt-BR").trim();
+          return {table,column,term,index};
+        }).filter(item=>item.term);
+      };
+      genericForm.onsubmit=event=>{event.preventDefault();updateGenericRows();updateFilterCount();applySearch();};
+      genericForm.querySelector("[data-add-universal-filter]").onclick=()=>{if(rowsHost.children.length>=8){toast("Limite de 8 filtros por tela.");return;}addRow();rowsHost.lastElementChild?.querySelector("select")?.focus({preventScroll:true});};
+      addRow();
+      slot.append(genericForm);
     }
   }
   if(!slot.children.length)slot.innerHTML='<p class="notice">Nenhum filtro adicional nesta página.</p>';
@@ -904,7 +964,7 @@ function setupAdvancedSearch(route) {
   input.oninput=applySearch;
   toggle.onclick=()=>setPanel(panel.hidden);
   close.onclick=()=>{setPanel(false);toggle.focus({preventScroll:true});};
-  reset.onclick=()=>{input.value="";genericFilter=null;updateFilterCount();applySearch();setPanel(false);if(location.hash!==`#${route}`)location.hash=route;};
+  reset.onclick=()=>{input.value="";genericFilters=[];if(genericForm){const host=genericForm.querySelector("[data-universal-filter-rows]");if(host)host.innerHTML="";genericForm.querySelector("[data-add-universal-filter]")?.click();const first=genericForm.querySelector("[data-filter-row] input");if(first)first.value="";}updateFilterCount();applySearch();setPanel(false);if(location.hash!==`#${route}`)location.hash=route;};
   panel.onkeydown=event=>{if(event.key==="Escape"){event.preventDefault();close.click();}};
   if(window.__advancedSearchOutside)document.removeEventListener("click",window.__advancedSearchOutside);
   window.__advancedSearchOutside=event=>{if(!panel.hidden&&!widget.contains(event.target))setPanel(false);};
@@ -1520,7 +1580,7 @@ async function unitHistoryPage() {
   const groups=[...new Set(yearClasses.map(item=>item.groupName||item.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const sections=[...new Set(yearClasses.map(item=>item.section).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const historyFilter=`<form class="panel filter-panel" id="history-filter"><input type="hidden" name="year" value="${yearId}"><label>Turma<select name="group"><option value="">Todas</option>${groups.map(group=>`<option ${groupFilter===group?"selected":""}>${esc(group)}</option>`).join("")}</select></label><label>Classe<select name="section"><option value="">Todas</option>${sections.map(section=>`<option ${sectionFilter===section?"selected":""}>${esc(section)}</option>`).join("")}</select></label><button>Filtrar histórico</button></form>`;
-  const headingActions=`<div class="actions page-heading-actions" data-heading-actions>${yearFilter}${previewMode?"":`<button type="button" class="icon-action" data-print-report aria-label="Imprimir relatório do ano" title="Imprimir relatório do ano">${icons.print}</button>`}<button type="button" class="icon-action" data-open-history-bulk aria-label="Lançar participantes no histórico de ${esc(selectedYear?.name||"")}" title="Lançar participantes no histórico">${icons.plus}</button><button type="button" class="icon-action danger" data-close-year="${yearId}" ${allActive.length?"":"disabled"} aria-label="Encerrar ano letivo (${allActive.length} ativas)" title="Encerrar ano letivo (${allActive.length} ativas)">${icons.lock}</button></div>`;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><a class="icon-action" data-secondary-action href="#matriculas" aria-label="Voltar às matrículas" title="Voltar às matrículas">${icons.back}</a>${yearFilter}${previewMode?"":`<button type="button" class="icon-action" data-print-report aria-label="Imprimir relatório do ano" title="Imprimir relatório do ano">${icons.print}</button>`}<button type="button" class="icon-action" data-open-history-bulk aria-label="Lançar participantes no histórico de ${esc(selectedYear?.name||"")}" title="Lançar participantes no histórico">${icons.plus}</button><button type="button" class="icon-action danger" data-close-year="${yearId}" ${allActive.length?"":"disabled"} aria-label="Encerrar ano letivo (${allActive.length} ativas)" title="Encerrar ano letivo (${allActive.length} ativas)">${icons.lock}</button></div>`;
   return pageTitle("Histórico", headingActions)+`<section class="overview history-overview">${cards}</section>${historyFilter}
     ${table(["Participante","Turma","Origem","Situação","Data"],rows)}
     ${bulkDialog}`;
@@ -1719,11 +1779,23 @@ async function diaryPage() {
   const today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
   const date=params.get("date")||today;
   const day=classId&&subjectId?await request(`/api/v1/units/${currentUnit}/classes/${classId}/diary?subject=${subjectId}&date=${date}`):{date,hadClass:false,students:[]};
-  const plans=classId&&subjectId?await request(`/api/v1/units/${currentUnit}/lesson-plans?classId=${classId}`).catch(()=>[]):[];
+  const [plans,records,enrollments]=classId&&subjectId?await Promise.all([
+    request(`/api/v1/units/${currentUnit}/lesson-plans?classId=${classId}`).catch(()=>[]),
+    request(`/api/v1/units/${currentUnit}/lesson-records?classId=${classId}&subjectId=${subjectId}&from=${date}&to=${date}`).catch(()=>[]),
+    request(`/api/v1/units/${currentUnit}/enrollments`).catch(()=>[])
+  ]):[[],[],[]];
+  const record=records.find(item=>Number(item.subjectId||0)===subjectId)||records[0]||null;
   const planTitle=plans.filter(item=>Number(item.subjectId)===subjectId&&item.scheduledOn===date).map(item=>item.title).join(" · ");
   const rows=day.students.map(student=>`<tr data-enrollment="${student.enrollment}"><td>${esc(student.studentName)}</td><td class="diary-note"><input form="marks-form" name="grade_${student.enrollment}" type="number" min="0" max="10" step="0.1" value="${student.grade??""}" ${day.hadClass?"":"disabled hidden"} required><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-attendance"><label class="attendance-option"><input form="marks-form" type="checkbox" name="present_${student.enrollment}" data-diary-p ${student.attendance==="P"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>P</span></label><label class="attendance-option"><input form="marks-form" type="checkbox" name="absent_${student.enrollment}" data-diary-f ${student.attendance==="F"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>F</span></label><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-print-col">${esc(planTitle||"—")}</td></tr>`).join("");
-  const tableBlock=day.students.length?`<form id="marks-form" data-class="${classId}" data-subject="${subjectId}" data-date="${date}"><label class="diary-had-class"><input type="checkbox" id="diary-had-class" ${day.hadClass?"checked":""}> Teve aula</label><div class="diary-table">${table(["Aluno","Nota","Presença","Aula (planejamento)"],rows,{headerClasses:["","","","diary-print-col"]})}</div><div class="actions"><button type="submit">Salvar diário</button></div></form>`:`<p class="notice">${!classId?"Cadastre ou selecione uma turma.":!subjectId?"Esta turma não possui matéria cadastrada. Abra a turma e adicione uma matéria.":"Esta turma não possui inscrições ativas. Abra Inscrições para incluir participantes."}</p>`;
-  return pageTitle("Diário de classe")+`<form class="panel filter-panel" id="diary-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><label>Matéria<select name="subject">${options(subjects,subjectId)}</select></label><label>Data<input name="date" type="date" value="${esc(date)}"></label><button>Abrir</button></form>${tableBlock}`;
+  const marksBlock=`<form id="marks-form" data-class="${classId}" data-subject="${subjectId}" data-date="${date}"><div class="diary-table">${table(["Aluno","Nota","Presença","Aula (planejamento)"],rows,{headerClasses:["","","","diary-print-col"]})}</div></form>`;
+  const recordFields=`<form class="panel diary-record-form" id="diary-record-form" data-record="${record?.id||""}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-teacher="${record?.teacherId||""}"><h2>Registro da aula</h2><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.filter(item=>Number(item.subjectId)===subjectId).map(item=>`<option value="${item.id}" ${Number(record?.planId)===item.id?"selected":""}>${esc(item.title)}</option>`).join("")}</select></label>${textarea("content","Conteúdo realizado",record?.content||"")}${textarea("activities","Atividades",record?.activities||"")}${textarea("homework","Tarefa de casa",record?.homeworkText||"")}${textarea("occurrences","Ocorrências e advertências",record?.occurrencesText||"")}${textarea("notes","Observações",record?.notes||"")}</div><p class="field-hint">As alterações são salvas automaticamente.</p></form>`;
+  const occurrenceRows=(record?.occurrences||[]).map(item=>`<tr><td>${esc(item.studentName||"—")}</td><td>${esc(item.severity||"BAIXA")}</td><td>${esc(item.description)}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-occurrence="${item.id}" data-student="${item.studentId||""}" data-severity="${esc(item.severity||"BAIXA")}" data-description="${esc(item.description)}" aria-label="Editar ocorrência" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-diary-occurrence="${item.id}" aria-label="Excluir ocorrência" title="Excluir">${icons.trash}</button></td></tr>`).join("");
+  const occurrenceBlock=`<h2>Ocorrências e advertências</h2>${table(["Participante","Gravidade","Descrição","Registrada em","Ações"],occurrenceRows)}`;
+  const occurrenceDialog=`<dialog id="diary-occurrence-dialog" class="settings-dialog" aria-labelledby="diary-occurrence-title"><div class="enrollment-action-head"><div><strong id="diary-occurrence-title">Lançar ocorrência</strong><small>Registre uma advertência vinculada à aula.</small></div><button type="button" class="icon-action" data-close-diary-occurrence aria-label="Fechar" title="Fechar">${icons.close}</button></div><form id="diary-occurrence-form" data-occurrence=""><label>Participante<select name="studentId"><option value="">Sem participante</option>${enrollments.filter(item=>Number(item.schoolClass)===classId&&item.status==="Ativa").map(item=>`<option value="${item.student}">${esc(item.studentName)}</option>`).join("")}</select></label><label>Gravidade<select name="severity"><option value="BAIXA">Baixa</option><option value="MEDIA">Média</option><option value="ALTA">Alta</option></select></label>${textarea("description","Descrição da ocorrência","",true)}<div class="actions"><button type="submit">Salvar ocorrência</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-print-report aria-label="Imprimir diário de classe" title="Imprimir diário de classe">${icons.print}</button><button type="button" class="icon-action" data-open-diary-occurrence ${classId&&subjectId?"":"disabled"} aria-label="Lançar ocorrência ou advertência" title="Lançar ocorrência">${icons.warning}</button><span id="diary-autosave" class="autosave-indicator" hidden aria-live="polite">${icons.save}<span>Salvo</span></span></div>`;
+  const notice=!classId?"Cadastre ou selecione uma turma.":!subjectId?"Esta turma não possui matéria cadastrada. Abra a turma e adicione uma matéria.":!day.students.length?"Esta turma não possui inscrições ativas. Abra Inscrições para incluir participantes.":"";
+  const filter=`<form class="panel filter-panel diary-filter" id="diary-filter"><label class="diary-class-field">Turma<select name="class">${options(classes,classId)}</select></label><label class="diary-subject-field">Matéria<select name="subject">${options(subjects,subjectId)}</select></label><label class="diary-status-field">Aula realizada<select name="hadClass" id="diary-had-class"><option value="true" ${day.hadClass?"selected":""}>Sim</option><option value="false" ${day.hadClass?"":"selected"}>Não</option></select></label><label>Data<input name="date" type="date" value="${esc(date)}"></label><button>Abrir</button></form>`;
+  return pageTitle("Diário de classe", headingActions)+`${filter}${notice?`<p class="notice">${esc(notice)}</p>`:""}${marksBlock}${recordFields}${occurrenceBlock}${occurrenceDialog}`;
 }
 
 async function resultsPage() {
@@ -1926,8 +1998,9 @@ async function lessonRecordsPage() {
     request(`/api/v1/units/${currentUnit}/people`).catch(()=>[])
   ]);
   const canManage=hasPermission("records.manage");
+  window.lessonRecords=records;
   const form=canManage?`<form class="panel" id="lesson-record-form"><h2>Registrar aula realizada</h2><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.map(item=>`<option value="${item.id}">${esc(item.title)}</option>`).join("")}</select></label><label>Turma<select name="classId">${classes.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Matéria<select name="subjectId"><option value="">Sem matéria</option>${subjectList.map(item=>`<option value="${item.id}">${esc(item.className)} — ${esc(item.name)}</option>`).join("")}</select></label><label>Educador<select name="teacherId"><option value="">Sem educador</option>${people.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Data<input type="date" name="date" required></label></div>${textarea("content","Conteúdo realizado")}${textarea("activities","Atividades")}${textarea("homework","Tarefa de casa (texto)")}${textarea("occurrences","Ocorrências (texto)")}<button>Registrar aula</button></form>`:"";
-  const rows=records.map(item=>`<tr><td>${item.date?esc(formatDate(item.date)):"—"}</td><td>${esc(item.className)}</td><td>${esc(item.subjectName||"—")}</td><td>${esc(item.planTitle||"—")}</td><td>${esc(item.content||"—")}</td><td>${(item.homework||[]).length}</td><td>${(item.occurrences||[]).length}</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-add-homework="${item.id}" aria-label="Adicionar tarefa" title="Adicionar tarefa">${icons.plus}</button><button type="button" class="icon-action" data-add-occurrence="${item.id}" aria-label="Adicionar ocorrência" title="Adicionar ocorrência">${icons.profile}</button><button type="button" class="icon-action danger" data-delete-record="${item.id}" aria-label="Excluir registro" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const rows=records.map(item=>`<tr><td>${item.date?esc(formatDate(item.date)):"—"}</td><td>${esc(item.className)}</td><td>${esc(item.subjectName||"—")}</td><td>${esc(item.planTitle||"—")}</td><td>${esc(item.content||"—")}</td><td>${(item.homework||[]).length}</td><td>${(item.occurrences||[]).length}</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-record="${item.id}" aria-label="Editar registro" title="Editar">${icons.edit}</button><button type="button" class="icon-action" data-add-homework="${item.id}" aria-label="Adicionar tarefa" title="Adicionar tarefa">${icons.plus}</button><button type="button" class="icon-action" data-add-occurrence="${item.id}" aria-label="Adicionar ocorrência" title="Adicionar ocorrência">${icons.profile}</button><button type="button" class="icon-action danger" data-delete-record="${item.id}" aria-label="Excluir registro" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   return pageTitle("Diário realizado")+`${form}${table(["Data","Turma","Matéria","Planejamento","Conteúdo","Tarefas","Ocorrências","Ações"],rows||`<tr><td colspan="8">Nenhuma aula registrada.</td></tr>`)}`;
 }
 
@@ -2029,7 +2102,28 @@ async function bind(route) {
   if(scheduleForm)scheduleForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(scheduleForm));await request(`/api/v1/units/${currentUnit}/academic/schedules`,{method:"POST",body:JSON.stringify({...raw,classId:Number(raw.classId),subjectId:Number(raw.subjectId),weekday:Number(raw.weekday)})});saved(scheduleForm);toast("Horário adicionado.");await render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-delete-schedule]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este horário?"))return;try{await request(`/api/v1/units/${currentUnit}/academic/schedules/${button.dataset.deleteSchedule}`,{method:"DELETE"});toast("Horário excluído.");await render();}catch(error){reportError(error);}});
   const lessonRecordForm=$("#lesson-record-form");
-  if(lessonRecordForm)lessonRecordForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(lessonRecordForm));const payload={...raw,planId:raw.planId?Number(raw.planId):null,classId:Number(raw.classId),subjectId:raw.subjectId?Number(raw.subjectId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,meeting:null};await request(`/api/v1/units/${currentUnit}/lesson-records`,{method:"POST",body:JSON.stringify(payload)});saved(lessonRecordForm);toast("Aula registrada.");await render();}catch(error){reportError(error);}};
+  document.querySelectorAll("[data-edit-record]").forEach(button=>button.onclick=()=>{
+    if(!lessonRecordForm)return;
+    const record=(window.lessonRecords||[]).find(item=>item.id===Number(button.dataset.editRecord));
+    if(!record)return;
+    lessonRecordForm.dataset.edit=String(record.id);
+    lessonRecordForm.querySelector("h2").textContent="Editar aula realizada";
+    const submit=lessonRecordForm.querySelector('button[type="submit"],button:not([type="button"])');if(submit)submit.textContent="Salvar alterações";
+    for(const [name,value] of Object.entries(record)){
+      const control=lessonRecordForm.querySelector(`[name="${name}"]`);
+      if(!control)continue;
+      if(control.tagName==="SELECT")control.value=value==null?"":String(value);
+      else control.value=value==null?"":String(value);
+    }
+    lessonRecordForm.querySelector('[name="homework"]').value=record.homeworkText||"";
+    lessonRecordForm.querySelector('[name="occurrences"]').value=record.occurrencesText||"";
+    lessonRecordForm.querySelector('[name="classId"]').value=String(record.classId);
+    lessonRecordForm.querySelector('[name="subjectId"]').value=record.subjectId==null?"":String(record.subjectId);
+    lessonRecordForm.querySelector('[name="teacherId"]').value=record.teacherId==null?"":String(record.teacherId);
+    lessonRecordForm.scrollIntoView({behavior:"smooth",block:"start"});
+    lessonRecordForm.querySelector('[name="date"]').focus({preventScroll:true});
+  });
+  if(lessonRecordForm)lessonRecordForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(lessonRecordForm));const payload={...raw,planId:raw.planId?Number(raw.planId):null,classId:Number(raw.classId),subjectId:raw.subjectId?Number(raw.subjectId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,meeting:null};const editing=lessonRecordForm.dataset.edit;await request(`/api/v1/units/${currentUnit}/lesson-records${editing?`/${editing}`:""}`,{method:editing?"PUT":"POST",body:JSON.stringify(payload)});saved(lessonRecordForm);toast(editing?"Aula atualizada.":"Aula registrada.");await render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-add-homework]").forEach(button=>button.onclick=async()=>{const title=prompt("Título da tarefa:");if(!title)return;const description=prompt("Descrição (opcional):")||"";try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.addHomework}/homework`,{method:"POST",body:JSON.stringify({title,description,dueOn:null})});toast("Tarefa adicionada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-add-occurrence]").forEach(button=>button.onclick=async()=>{const description=prompt("Descrição da ocorrência:");if(!description)return;try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.addOccurrence}/occurrences`,{method:"POST",body:JSON.stringify({description,severity:"BAIXA"})});toast("Ocorrência registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-delete-record]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este registro de aula?"))return;try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.deleteRecord}`,{method:"DELETE"});toast("Registro excluído.");await render();}catch(error){reportError(error);}});
@@ -2137,14 +2231,137 @@ async function bind(route) {
   const historyYearFilter=$("#history-year-filter");
   if(historyYearFilter)historyYearFilter.onchange=()=>historyYearFilter.requestSubmit();
   const marksForm=$("#marks-form");
-  if(marksForm){
-    const hadClass=marksForm.querySelector("#diary-had-class");
+  const diaryHadClass=$("#diary-had-class");
+  const diaryRecordForm=$("#diary-record-form");
+  const showDiarySaved=()=>{
+    const indicator=$("#diary-autosave");
+    if(!indicator)return;
+    indicator.hidden=false;
+    indicator.classList.add("is-visible");
+    clearTimeout(indicator._hideTimer);
+    indicator._hideTimer=setTimeout(()=>{indicator.hidden=true;indicator.classList.remove("is-visible");},2200);
+  };
+  const diaryEntries=()=>{
+    if(!marksForm)return [];
+    const active=diaryHadClass?.value==="true";
+    if(!active)return [];
+    const entries=[];
+    for(const row of marksForm.querySelectorAll("tbody tr[data-enrollment]")){
+      const rawGrade=row.querySelector('input[type="number"]')?.value??"";
+      const grade=Number(rawGrade);
+      const attendance=row.querySelector("[data-diary-p]")?.checked?"P":row.querySelector("[data-diary-f]")?.checked?"F":null;
+      if(rawGrade.trim()===""||!Number.isFinite(grade)||grade<0||grade>10||!attendance)return null;
+      entries.push({enrollment:Number(row.dataset.enrollment),grade,attendance});
+    }
+    return entries;
+  };
+  let diaryTimer=null;
+  const scheduleDiarySave=()=>{
+    if(!marksForm||!marksForm.querySelector("tbody tr[data-enrollment]"))return;
+    clearTimeout(diaryTimer);
+    diaryTimer=setTimeout(async()=>{
+      const entries=diaryEntries();
+      if(entries==null)return;
+      try{
+        await request(`/api/v1/units/${currentUnit}/classes/${marksForm.dataset.class}/diary`,{method:"PUT",body:JSON.stringify({subject:Number(marksForm.dataset.subject),date:marksForm.dataset.date,hadClass:diaryHadClass?.value==="true",entries})});
+        saved(marksForm);
+        showDiarySaved();
+      }catch(error){reportError(error);}
+    },650);
+  };
+  if(marksForm&&diaryHadClass){
     const rows=[...marksForm.querySelectorAll("tbody tr[data-enrollment]")];
-    const sync=()=>{const active=Boolean(hadClass?.checked);rows.forEach(row=>{row.querySelectorAll("input").forEach(input=>{input.disabled=!active;input.hidden=!active;});row.querySelectorAll(".attendance-option").forEach(label=>{label.hidden=!active;});row.querySelectorAll("[data-diary-dash]").forEach(span=>{span.hidden=active;});});};
+    const sync=()=>{const active=diaryHadClass.value==="true";rows.forEach(row=>{row.querySelectorAll("input").forEach(input=>{input.disabled=!active;input.hidden=!active;});row.querySelectorAll(".attendance-option").forEach(label=>{label.hidden=!active;});row.querySelectorAll("[data-diary-dash]").forEach(span=>{span.hidden=active;});});};
     rows.forEach(row=>{const present=row.querySelector("[data-diary-p]"),absent=row.querySelector("[data-diary-f]");if(present)present.onchange=()=>{if(present.checked&&absent)absent.checked=false;};if(absent)absent.onchange=()=>{if(absent.checked&&present)present.checked=false;};});
-    if(hadClass)hadClass.onchange=sync;
+    diaryHadClass.onchange=()=>{sync();scheduleDiarySave();};
+    marksForm.oninput=scheduleDiarySave;
+    marksForm.onchange=scheduleDiarySave;
     sync();
-    marksForm.onsubmit=async event=>{event.preventDefault();try{const active=Boolean(hadClass?.checked);const entries=[];if(active){for(const row of rows){const rawGrade=row.querySelector('input[type="number"]')?.value??"";const grade=Number(rawGrade);const attendance=row.querySelector("[data-diary-p]")?.checked?"P":row.querySelector("[data-diary-f]")?.checked?"F":null;if(rawGrade.trim()===""||!Number.isFinite(grade)||grade<0||grade>10)throw new Error("Informe uma nota entre 0 e 10 para todos os alunos.");if(!attendance)throw new Error("Marque P ou F para todos os alunos.");entries.push({enrollment:Number(row.dataset.enrollment),grade,attendance});}}await request(`/api/v1/units/${currentUnit}/classes/${marksForm.dataset.class}/diary`,{method:"PUT",body:JSON.stringify({subject:Number(marksForm.dataset.subject),date:marksForm.dataset.date,hadClass:active,entries})});saved(marksForm);toast("Diário salvo.");await render();}catch(error){reportError(error);}};
+  }
+  let diaryRecordId=Number(diaryRecordForm?.dataset.record||0);
+  const diaryRecordPayload=()=>{
+    const raw=Object.fromEntries(new FormData(diaryRecordForm));
+    return {
+      classId:Number(diaryRecordForm.dataset.class),
+      subjectId:Number(diaryRecordForm.dataset.subject),
+      date:diaryRecordForm.dataset.date,
+      planId:raw.planId?Number(raw.planId):null,
+      teacherId:diaryRecordForm.dataset.teacher?Number(diaryRecordForm.dataset.teacher):null,
+      content:raw.content||"",
+      activities:raw.activities||"",
+      homework:raw.homework||"",
+      occurrences:raw.occurrences||"",
+      notes:raw.notes||""
+    };
+  };
+  const ensureDiaryRecord=async()=>{
+    if(diaryRecordId)return diaryRecordId;
+    const created=await request(`/api/v1/units/${currentUnit}/lesson-records`,{method:"POST",body:JSON.stringify(diaryRecordPayload())});
+    diaryRecordId=Number(created.id);
+    if(diaryRecordForm)diaryRecordForm.dataset.record=String(diaryRecordId);
+    return diaryRecordId;
+  };
+  let recordTimer=null;
+  const scheduleRecordSave=()=>{
+    if(!diaryRecordForm||!Number(diaryRecordForm.dataset.class)||!Number(diaryRecordForm.dataset.subject))return;
+    clearTimeout(recordTimer);
+    recordTimer=setTimeout(async()=>{
+      const payload=diaryRecordPayload();
+      const hasContent=[payload.content,payload.activities,payload.homework,payload.occurrences,payload.notes].some(value=>String(value).trim());
+      if(!diaryRecordId&&!hasContent)return;
+      try{
+        if(diaryRecordId)await request(`/api/v1/units/${currentUnit}/lesson-records/${diaryRecordId}`,{method:"PUT",body:JSON.stringify(payload)});
+        else await ensureDiaryRecord();
+        if(diaryRecordForm)saved(diaryRecordForm);
+        showDiarySaved();
+      }catch(error){reportError(error);}
+    },650);
+  };
+  if(diaryRecordForm){
+    diaryRecordForm.oninput=scheduleRecordSave;
+    diaryRecordForm.onchange=scheduleRecordSave;
+  }
+  const occurrenceDialog=$("#diary-occurrence-dialog");
+  const occurrenceForm=$("#diary-occurrence-form");
+  if(occurrenceDialog&&occurrenceForm){
+    const title=occurrenceDialog.querySelector("#diary-occurrence-title");
+    const openOccurrence=(button=null)=>{
+      occurrenceForm.reset();
+      occurrenceForm.dataset.occurrence=button?.dataset.editDiaryOccurrence||"";
+      if(button){
+        occurrenceForm.querySelector('[name="studentId"]').value=button.dataset.student||"";
+        occurrenceForm.querySelector('[name="severity"]').value=button.dataset.severity||"BAIXA";
+        occurrenceForm.querySelector('[name="description"]').value=button.dataset.description||"";
+      }
+      if(title)title.textContent=button?"Editar ocorrência":"Lançar ocorrência";
+      occurrenceDialog.showModal();
+      occurrenceForm.querySelector('[name="description"]')?.focus();
+    };
+    app.querySelectorAll("[data-open-diary-occurrence]").forEach(button=>button.onclick=()=>openOccurrence());
+    app.querySelectorAll("[data-edit-diary-occurrence]").forEach(button=>button.onclick=()=>openOccurrence(button));
+    app.querySelectorAll("[data-close-diary-occurrence]").forEach(button=>button.onclick=()=>occurrenceDialog.close());
+    occurrenceForm.onsubmit=async event=>{
+      event.preventDefault();
+      try{
+        const record=await ensureDiaryRecord();
+        const raw=Object.fromEntries(new FormData(occurrenceForm));
+        const occurrenceId=Number(occurrenceForm.dataset.occurrence||0);
+        const body={studentId:raw.studentId?Number(raw.studentId):null,description:raw.description,severity:raw.severity};
+        await request(`/api/v1/units/${currentUnit}/lesson-records/${record}/occurrences${occurrenceId?`/${occurrenceId}`:""}`,{method:occurrenceId?"PUT":"POST",body:JSON.stringify(body)});
+        occurrenceDialog.close();
+        toast(occurrenceId?"Ocorrência atualizada.":"Ocorrência registrada.");
+        await render();
+      }catch(error){reportError(error);}
+    };
+    app.querySelectorAll("[data-delete-diary-occurrence]").forEach(button=>button.onclick=async()=>{
+      if(!diaryRecordId)return;
+      if(!confirm("Excluir esta ocorrência?"))return;
+      try{
+        await request(`/api/v1/units/${currentUnit}/lesson-records/${diaryRecordId}/occurrences/${button.dataset.deleteDiaryOccurrence}`,{method:"DELETE"});
+        toast("Ocorrência excluída.");
+        await render();
+      }catch(error){reportError(error);}
+    });
   }
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}
   document.querySelectorAll("[data-return-loan]").forEach(button=>button.onclick=async()=>{try{await request(`/api/v1/units/${currentUnit}/library/loans/${button.dataset.returnLoan}/return`,{method:"POST"});toast("Devolução registrada.");await render();}catch(error){reportError(error);}});

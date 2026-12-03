@@ -972,8 +972,6 @@ dialog form > .modal-cancel { grid-column: 1 / -1; width: 100%; margin-top: 4px;
   dialog .actions, dialog .settings-inline-actions, dialog .form-actions { grid-template-columns: minmax(0, 1fr); }
 }
 
-.diary-had-class { display: inline-flex; align-items: center; gap: 8px; margin: 12px 0; color: var(--text); font-size: 14px; font-weight: 700; }
-.diary-had-class input { width: 18px; height: 18px; accent-color: var(--accent); }
 .diary-table table th:first-child,
 .diary-table table td:first-child { width: 55%; }
 .diary-table table th:nth-child(2),
@@ -985,4 +983,53 @@ dialog form > .modal-cancel { grid-column: 1 / -1; width: 100%; margin-top: 4px;
 .diary-print-col { display: none; }
 @media print {
   .diary-print-col { display: table-cell !important; }
+}
+
+/* Campo de acompanhamento com lista própria, sempre visível e com largura total */
+.evaluation-mode-field { grid-column: 1 / -1; width: 100%; min-width: 0; }
+.combo-field { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 36px; width: 100%; min-width: 0; }
+.combo-field input { width: 100%; min-width: 0; padding-right: 10px; border-radius: var(--radius-md) 0 0 var(--radius-md); }
+.combo-toggle { display: grid; place-items: center; width: 36px; min-height: 40px; padding: 0; border: 1px solid var(--field-border, var(--separator)); border-left: 0; border-radius: 0 var(--radius-md) var(--radius-md) 0; background: var(--surface); color: var(--text-secondary); box-shadow: none; }
+.combo-toggle:hover { background: var(--fill); color: var(--text); }
+.combo-toggle svg { width: 16px; height: 16px; }
+.combo-menu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 90; display: grid; max-height: 220px; padding: 4px; overflow: auto; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-lg); }
+.combo-menu[hidden] { display: none; }
+.combo-option { justify-content: flex-start; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); box-shadow: none; text-align: left; font-weight: 500; }
+.combo-option:hover, .combo-option:focus-visible { background: var(--accent-soft); color: var(--accent); }
+
+/* O formulário ocupa a largura do diálogo e permanece centralizado */
+dialog { margin: auto; }
+dialog > form, dialog > .settings-inline-form, dialog > .panel { width: 100%; margin-inline: auto; }
+dialog form { width: 100%; align-content: start; justify-items: stretch; }
+
+/* Diário de classe: filtros compactos e salvamento automático */
+.diary-filter > label.diary-class-field,
+.diary-filter > label.diary-subject-field { flex: 0 1 170px; width: 170px; }
+.diary-filter > label.diary-status-field { flex: 0 1 140px; width: 140px; }
+.diary-record-form { margin-top: 14px; }
+.diary-record-form .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.diary-record-form textarea { min-height: 64px; }
+.diary-record-form .field-hint { margin: 2px 0 0; font-size: 11px; color: var(--text-secondary); }
+.autosave-indicator { position: fixed; top: 78px; right: 24px; z-index: 80; display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border: 1px solid var(--separator); border-radius: 999px; background: var(--surface); color: var(--text-secondary); box-shadow: var(--shadow-sm); font-size: 11px; font-weight: 600; }
+.autosave-indicator svg { width: 15px; height: 15px; color: var(--accent); }
+.autosave-indicator.is-visible { display: inline-flex; }
+@media (max-width: 780px) {
+  .diary-filter > label.diary-class-field,
+  .diary-filter > label.diary-subject-field,
+  .diary-filter > label.diary-status-field { flex: 1 1 120px; width: auto; }
+  .diary-record-form .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .autosave-indicator { top: 66px; right: 12px; }
+}
+
+/* Filtro universal extensível: cada linha quebra sem estourar o painel */
+.advanced-filter-slot { max-height: min(60dvh, 520px); overflow-x: hidden; overflow-y: auto; }
+.universal-filter-rows { display: grid; gap: 8px; width: 100%; min-width: 0; }
+.universal-filter-row { display: grid; grid-template-columns: minmax(112px, 160px) minmax(0, 1fr) 36px; gap: 8px; align-items: end; width: 100%; min-width: 0; }
+.universal-filter-row label { width: auto; min-width: 0; }
+.universal-filter-row input, .universal-filter-row select { width: 100%; min-width: 0; }
+.universal-filter-row > .icon-action { align-self: end; }
+.universal-filter-add { align-self: end; width: 36px; min-height: 36px; }
+@media (max-width: 640px) {
+  .universal-filter-row { grid-template-columns: minmax(0, 1fr) 36px; }
+  .universal-filter-row > label:first-child { grid-column: 1 / -1; }
 }

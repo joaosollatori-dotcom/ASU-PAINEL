@@ -17,6 +17,7 @@ import { addApplicationDocument, acceptInvitation, convertApplication, createApp
 import { create as createEvent, list as listEvents } from '../src/services/events';
 import { create as createGallery, list as listGallery } from '../src/services/gallery';
 import { addAttachment, attachmentFile, attachments, create as createLessonPlan, get as getLessonPlan, list as listLessonPlans, removeAttachment, type LessonPlanInput } from '../src/services/lesson-plans';
+import { addOccurrence, create as createLessonRecord, get as getLessonRecord, removeOccurrence, updateOccurrence } from '../src/services/lesson-records';
 import { insights } from '../src/services/intelligence';
 import { createUnit, dashboard } from '../src/services/network';
 import { contextFor, users, profiles, permissionCatalog, auditLog, invitations, profilePermissions, userPermissions, me, requestAccess, createInvitation as createAccessInvitation } from '../src/auth/access-service';
@@ -668,4 +669,19 @@ test('planejamento deriva a classe da turma e exige classe quando há variaçõe
     async () => createLessonPlan(db, 1, await planInput(1, { classId: legacyId, subjectId: legacySubject.id })),
     /Selecione a classe/,
   );
+});
+
+test('ocorrência da aula pode ser editada e excluída', async () => {
+  const year = await createYear(db, 1, { name: '2050', minGrade: 6, minAttendance: 75 });
+  const schoolClass = await createClass(db, 1, { year: year.id, name: 'Turma Ocorrência', shift: 'Tarde', capacity: 10, evaluationMode: 'Notas' });
+  const subject = await createSubject(db, 1, { schoolClass: schoolClass.id, name: 'Matemática' });
+  const record = await createLessonRecord(db, 1, { classId: schoolClass.id, subjectId: subject.id, date: '2026-03-04', content: 'Aula' });
+  const occurrence = await addOccurrence(db, 1, record.id, { description: 'Primeira ocorrência', severity: 'BAIXA' });
+  assert.equal(occurrence.description, 'Primeira ocorrência');
+  const updated = await updateOccurrence(db, 1, record.id, occurrence.id, { description: 'Ocorrência atualizada', severity: 'ALTA' });
+  assert.equal(updated.description, 'Ocorrência atualizada');
+  assert.equal(updated.severity, 'ALTA');
+  await removeOccurrence(db, 1, record.id, occurrence.id);
+  const current = await getLessonRecord(db, 1, record.id);
+  assert.equal(current.occurrences.some((item) => item.id === occurrence.id), false);
 });
