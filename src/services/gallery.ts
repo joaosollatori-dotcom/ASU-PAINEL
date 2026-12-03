@@ -56,17 +56,17 @@ async function createImpl(db: Database, unit: number, input: GalleryInput, file:
   await requireUnit(db, unit);
   if (!input || blank(input.title)) throw new BusinessError('Informe um título para a mídia.');
   const mediaType = clean(input.mediaType).toUpperCase();
-  if (!['IMAGE', 'VIDEO'].includes(mediaType)) throw new BusinessError('Tipo de mídia inválido.');
+  if (!['IMAGE', 'VIDEO'].includes(mediaType)) throw new BusinessError('Tipo de mídia inválido. Escolha Imagem ou Vídeo.');
   if (input.eventId != null) {
     const event = await exists(db, sql`SELECT EXISTS(SELECT 1 FROM unit_events WHERE id = ${input.eventId} AND unit = ${unit})`);
-    if (!event) throw new BusinessError('Evento inválido para esta unidade.');
+    if (!event) throw new BusinessError('Evento inválido para esta unidade. Selecione um evento da unidade.');
   }
   let data: Uint8Array | null = null;
   let mime = '';
   const url = clean(input.url);
   if (mediaType === 'IMAGE') {
     if (file && file.size > 0) {
-      if (file.size > 5 * 1024 * 1024) throw new BusinessError('A imagem deve ter no máximo 5 MB.');
+      if (file.size > 5 * 1024 * 1024) throw new BusinessError('A imagem deve ter no máximo 5 MB. Envie um arquivo menor.');
       mime = clean(file.type).toLowerCase();
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) throw new BusinessError('Envie uma imagem JPEG, PNG ou WebP.');
       data = new Uint8Array(await file.arrayBuffer());
@@ -107,7 +107,7 @@ function validUrl(value: string): boolean {
 function parseDate(value: string | undefined): string | null {
   if (value == null || value.trim() === '') return null;
   const text = value.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw new BusinessError('Data do evento inválida.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw new BusinessError('Data do evento inválida. Informe uma data no formato AAAA-MM-DD.');
   return text;
 }
 

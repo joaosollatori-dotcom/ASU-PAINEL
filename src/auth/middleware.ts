@@ -143,9 +143,9 @@ export async function authMiddleware(c: Context<AppEnv>, next: Next): Promise<vo
       for (const [key, entry] of sessionCache) if (entry.expiresAt <= now) sessionCache.delete(key);
     }
   }
-  if (!valid) throw new UnauthorizedError('Sessão expirada. Entre novamente.');
+  if (!valid) throw new UnauthorizedError('Sessão expirada. Faça login novamente.');
   const context = await contextFor(c.get('db'), user.id, user.email);
-  if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail.');
+  if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail. Solicite um convite ou acesso ao administrador.');
   if (!context.dev) await loadNetworkPermissions(c.get('db'), context);
   c.set('auth', context);
   c.set('token', token);
@@ -184,7 +184,7 @@ export async function accessUnitMiddleware(c: Context<AppEnv>, next: Next): Prom
 }
 
 async function applyUnit(db: Database, context: AuthContext, unit: number): Promise<void> {
-  if (!context.allowedUnits.includes(unit)) throw new AccessDeniedError('Você não tem acesso a esta unidade.');
+  if (!context.allowedUnits.includes(unit)) throw new AccessDeniedError('Você não tem acesso a esta unidade. Selecione uma unidade permitida ou solicite acesso.');
   context.unitId = unit;
   if (context.dev) {
     context.permissions = new Set(['*']);
@@ -200,7 +200,7 @@ export function requirePermission(permission: string | null) {
     const context = c.get('auth');
     if (!context) throw new UnauthorizedError('Autenticação necessária.');
     if (permission && !hasPermission(context, permission)) {
-      throw new AccessDeniedError('Você não tem permissão para esta ação.');
+      throw new AccessDeniedError('Você não tem permissão para esta ação. Solicite acesso ao administrador da unidade.');
     }
     return next();
   };
@@ -218,7 +218,7 @@ export async function teacherClassMiddleware(c: Context<AppEnv>, next: Next): Pr
   const classId = Number(raw);
   if (!Number.isFinite(classId)) return next();
   if (context.unitId == null || !(await canAccessClass(c.get('db'), context.appUserId, context.unitId, classId))) {
-    throw new AccessDeniedError('Você só pode acessar as turmas em que leciona.');
+    throw new AccessDeniedError('Você só pode acessar as turmas em que leciona. Selecione uma dessas turmas.');
   }
   return next();
 }

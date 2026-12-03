@@ -86,13 +86,13 @@ function instant(value: string | undefined): string | null {
   const text = value.trim();
   let date = new Date(text);
   if (Number.isNaN(date.getTime())) date = new Date(`${text}Z`);
-  if (Number.isNaN(date.getTime())) throw new BusinessError('Data ou hora do evento inválida.');
+  if (Number.isNaN(date.getTime())) throw new BusinessError('Data ou hora do evento inválida. Informe data e hora válidas.');
   return date.toISOString();
 }
 
 function status(value: string | undefined): string {
   const selected = value == null || value.trim() === '' ? 'PLANEJADO' : value.trim().toUpperCase();
-  if (!['PLANEJADO', 'EM_ANDAMENTO', 'CONCLUIDO', 'CANCELADO'].includes(selected)) throw new BusinessError('Situação do evento inválida.');
+  if (!['PLANEJADO', 'EM_ANDAMENTO', 'CONCLUIDO', 'CANCELADO'].includes(selected)) throw new BusinessError('Situação do evento inválida. Escolha Planejado, Em andamento, Concluído ou Cancelado.');
   return selected;
 }
 

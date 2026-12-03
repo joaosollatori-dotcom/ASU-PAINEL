@@ -61,7 +61,7 @@ export function parseDateOrNull(value: unknown, field = 'Data'): string | null {
   if (blank(value)) return null;
   const text = clean(value);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    throw new BusinessError(`${field} inválida: ${text}`);
+    throw new BusinessError(`${field} inválida: “${text}”. Use o formato AAAA-MM-DD.`);
   }
   return text;
 }

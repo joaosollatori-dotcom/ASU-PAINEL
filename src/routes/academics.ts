@@ -294,7 +294,7 @@ academics.delete('/api/v1/units/:unitId/academic/schedules/:id', requirePermissi
   const unit = Number(c.req.param('unitId'));
   const id = Number(c.req.param('id'));
   const found = (await schedules(c.get('db'), unit)).find((entry) => entry.id === id);
-  if (!found) throw new NotFoundError('Horário não encontrado.');
+  if (!found) throw new NotFoundError('Horário não encontrado. Atualize a página e selecione um horário existente.');
   await requireResource(c.get('db'), c.get('auth'), 'schedules.manage', { unit, classId: found.classId });
   await removeSchedule(c.get('db'), unit, id);
   return noContent(c);
@@ -364,7 +364,7 @@ academics.get('/api/v1/units/:unitId/lesson-plans/:id', requirePermission('lesso
   const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
   if (auth.profileCodes.has('STUDENT') && !auth.profileCodes.has('NETWORK_ADMIN')) {
     await lessonScope(c, unit, plan.classId, 'lessons.read');
-    if (plan.status !== 'APROVADO') throw new AccessDeniedError('Este planejamento ainda não foi aprovado.');
+    if (plan.status !== 'APROVADO') throw new AccessDeniedError('Este planejamento ainda não foi aprovado. Envie-o para revisão e aguarde a aprovação antes de continuar.');
   } else {
     await requireResource(c.get('db'), auth, 'lessons.read', { unit, classId: plan.classId, teacherId: plan.teacherId });
   }
@@ -545,8 +545,8 @@ async function lessonScope(
       ORDER BY e.id DESC LIMIT 1
     `);
     const classId = Number(Array.from(ownClass as unknown as Record<string, unknown>[])[0]?.class ?? 0) || null;
-    if (classId == null) throw new AccessDeniedError('Nenhuma matrícula ativa encontrada para este aluno.');
-    if (requestedClassId != null && requestedClassId !== classId) throw new AccessDeniedError('Você só pode acessar a própria turma.');
+    if (classId == null) throw new AccessDeniedError('Nenhuma matrícula ativa encontrada para este aluno. Regularize a matrícula antes de acessar.');
+    if (requestedClassId != null && requestedClassId !== classId) throw new AccessDeniedError('Você só pode acessar a própria turma. Selecione a turma do aluno.');
     return { classId, teacherId: null };
   }
 
@@ -554,14 +554,14 @@ async function lessonScope(
     const person = await ownPersonId(db, auth.appUserId, unit);
     if (requestedClassId != null) {
       const allowed = await canAccessResource(db, auth, permission, { unit, classId: requestedClassId, teacherId: person });
-      if (!allowed) throw new AccessDeniedError('Você só pode acessar as turmas em que leciona.');
+      if (!allowed) throw new AccessDeniedError('Você só pode acessar as turmas em que leciona. Selecione uma dessas turmas.');
     }
     return { classId: requestedClassId, teacherId: person };
   }
 
   if (requestedClassId != null) {
     const allowed = await canAccessResource(db, auth, permission, { unit, classId: requestedClassId });
-    if (!allowed) throw new AccessDeniedError('Você não tem permissão para acessar esta turma.');
+    if (!allowed) throw new AccessDeniedError('Você não tem permissão para acessar esta turma. Solicite acesso ao administrador da unidade.');
   }
   return { classId: requestedClassId, teacherId: null };
 }

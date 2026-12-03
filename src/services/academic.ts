@@ -226,9 +226,9 @@ async function updateClassImpl(db: Database, unit: number, id: number, input: Cl
   const section = clean(input.section) || current.section;
   const displayName = section ? `${groupName} ${section}` : groupName;
   await ensureUniqueClassName(db, unit, input.year, displayName, id);
-  if (input.capacity < current.occupied) throw new BusinessError('Capacidade inferior ao número de inscrições ativas.');
+  if (input.capacity < current.occupied) throw new BusinessError('Capacidade inferior ao número de inscrições ativas. Aumente a capacidade ou cancele inscrições antes de salvar.');
   if (input.year !== current.year && (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM enrollments WHERE class = ${id})`))) {
-    throw new BusinessError('Uma turma com inscrições não pode mudar de período.');
+    throw new BusinessError('Uma turma com inscrições não pode mudar de período. Cancele as inscrições ou crie outra turma.');
   }
   const mode = normalizeModes(input.evaluationModes, input.evaluationMode || current.evaluationMode).join(', ');
   const requested = (input.variations ?? []).map((value) => clean(value)).filter(Boolean);
@@ -244,7 +244,7 @@ async function updateClassImpl(db: Database, unit: number, id: number, input: Cl
   }
 
   if (input.year !== current.year) {
-    throw new BusinessError('Não é possível alterar as variações ao mudar o ano letivo.');
+    throw new BusinessError('Não é possível alterar as variações ao mudar o ano letivo. Crie uma nova turma no ano desejado.');
   }
   const sections = [...new Map(requested.map((value) => [value.toLocaleLowerCase('pt-BR'), value])).values()];
   const currentKey = section.toLocaleLowerCase('pt-BR');
@@ -306,7 +306,7 @@ async function removeEmptyClassVariation(db: Database, unit: number, schoolClass
       (SELECT count(*) FROM scheduled_lessons WHERE class = ${schoolClass.id} AND unit = ${unit}) scheduled
   `);
   if (Object.values(dependencies ?? {}).some((value) => Number(value) > 0)) {
-    throw new BusinessError(`A classe ${schoolClass.section || schoolClass.name} possui vínculos e não pode ser removida das variações.`);
+    throw new BusinessError(`A classe ${schoolClass.section || schoolClass.name} possui vínculos e não pode ser removida das variações. Remova os vínculos ou mantenha a classe.`);
   }
   await db.execute(sql`UPDATE enrollment_applications SET desired_class = NULL WHERE desired_class = ${schoolClass.id}`);
   await db.execute(sql`UPDATE reenrollment_invitations SET destination_class = NULL WHERE destination_class = ${schoolClass.id}`);
@@ -319,7 +319,7 @@ async function updateSubjectImpl(db: Database, unit: number, id: number, input: 
   await requireClass(db, unit, input.schoolClass);
   await validateTeacher(db, unit, input.teacher ?? null);
   if (current.schoolClass !== input.schoolClass && (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM diary_days WHERE subject = ${id})`))) {
-    throw new BusinessError('Uma matéria com lançamentos não pode mudar de turma.');
+    throw new BusinessError('Uma matéria com lançamentos não pode mudar de turma. Crie outra matéria na turma desejada.');
   }
   const mode = normalizeModes(input.evaluationModes, input.evaluationMode || current.evaluationMode).join(', ');
   await db.execute(sql`
@@ -353,9 +353,9 @@ async function deleteYearImpl(db: Database, unit: number, id: number): Promise<v
   const classCount = Number(await scalar<number>(db, sql`SELECT count(*) FROM classes WHERE year = ${id} AND unit = ${unit}`));
   if (classCount > 0) throw new BusinessError('Não é possível excluir um ano letivo com turmas cadastradas. Exclua as turmas primeiro.');
   const enrollments = Number(await scalar<number>(db, sql`SELECT count(*) FROM enrollments WHERE year = ${id} AND unit = ${unit}`));
-  if (enrollments > 0) throw new BusinessError('Não é possível excluir um ano letivo com matrículas registradas.');
+  if (enrollments > 0) throw new BusinessError('Não é possível excluir um ano letivo com matrículas registradas. Exclua ou transfira as matrículas antes.');
   const applications = Number(await scalar<number>(db, sql`SELECT count(*) FROM enrollment_applications WHERE year = ${id} AND unit = ${unit}`));
-  if (applications > 0) throw new BusinessError('Não é possível excluir um ano letivo com inscrições registradas.');
+  if (applications > 0) throw new BusinessError('Não é possível excluir um ano letivo com inscrições registradas. Exclua ou arquive as inscrições antes.');
   await db.execute(sql`DELETE FROM years WHERE id = ${id} AND unit = ${unit}`);
 }
 
@@ -372,7 +372,7 @@ async function ensureUniqueClassName(db: Database, unit: number, yearId: number,
   const found = await exists(db, sql`
     SELECT EXISTS(SELECT 1 FROM classes WHERE unit = ${unit} AND year = ${yearId} AND lower(name) = lower(${name.trim()})${exclude})
   `);
-  if (found) throw new BusinessError('Já existe uma turma com esse nome neste ano letivo.');
+  if (found) throw new BusinessError('Já existe uma turma com esse nome neste ano letivo. Escolha outro nome.');
 }
 
 async function ensureUniqueYearName(db: Database, unit: number, name: string, excludeId: number | null): Promise<void> {
@@ -380,7 +380,7 @@ async function ensureUniqueYearName(db: Database, unit: number, name: string, ex
   const found = await exists(db, sql`
     SELECT EXISTS(SELECT 1 FROM years WHERE unit = ${unit} AND lower(name) = lower(${name.trim()})${exclude})
   `);
-  if (found) throw new BusinessError('Já existe um ano letivo com esse nome nesta unidade.');
+  if (found) throw new BusinessError('Já existe um ano letivo com esse nome nesta unidade. Escolha outro nome.');
 }
 
 function splitModes(value: string | null | undefined): string[] {
@@ -587,12 +587,12 @@ export async function saveSchedule(
 ): Promise<ClassSchedule> {
   const schoolClass = await requireClass(db, unit, input.classId);
   const subject = (await subjects(db, unit, input.classId)).find((entry) => entry.id === input.subjectId);
-  if (!subject) throw new BusinessError('Matéria não pertence à turma selecionada.');
-  if (!Number.isInteger(input.weekday) || input.weekday < 1 || input.weekday > 7) throw new BusinessError('Dia da semana inválido.');
+  if (!subject) throw new BusinessError('Matéria não pertence à turma selecionada. Selecione uma matéria da turma.');
+  if (!Number.isInteger(input.weekday) || input.weekday < 1 || input.weekday > 7) throw new BusinessError('Dia da semana inválido. Escolha um dia entre 1 (segunda) e 7 (domingo).');
   const startsAt = clean(input.startsAt);
   const endsAt = clean(input.endsAt);
-  if (!/^\d{2}:\d{2}$/.test(startsAt) || !/^\d{2}:\d{2}$/.test(endsAt)) throw new BusinessError('Horário inválido.');
-  if (endsAt <= startsAt) throw new BusinessError('O fim do horário deve ser posterior ao início.');
+  if (!/^\d{2}:\d{2}$/.test(startsAt) || !/^\d{2}:\d{2}$/.test(endsAt)) throw new BusinessError('Horário inválido. Informe horas no formato HH:MM.');
+  if (endsAt <= startsAt) throw new BusinessError('O fim do horário deve ser posterior ao início. Ajuste os horários.');
   await db.execute(sql`
     INSERT INTO class_schedules(unit, class, subject, weekday, starts_at, ends_at, room, active)
     VALUES (${unit}, ${schoolClass.id}, ${subject.id}, ${input.weekday}, ${startsAt}::time, ${endsAt}::time,
@@ -613,12 +613,12 @@ export async function updateSchedule(
 ): Promise<ClassSchedule> {
   const schoolClass = await requireClass(db, unit, input.classId);
   const subject = (await subjects(db, unit, input.classId)).find((entry) => entry.id === input.subjectId);
-  if (!subject) throw new BusinessError('Matéria não pertence à turma selecionada.');
-  if (!Number.isInteger(input.weekday) || input.weekday < 1 || input.weekday > 7) throw new BusinessError('Dia da semana inválido.');
+  if (!subject) throw new BusinessError('Matéria não pertence à turma selecionada. Selecione uma matéria da turma.');
+  if (!Number.isInteger(input.weekday) || input.weekday < 1 || input.weekday > 7) throw new BusinessError('Dia da semana inválido. Escolha um dia entre 1 (segunda) e 7 (domingo).');
   const startsAt = clean(input.startsAt);
   const endsAt = clean(input.endsAt);
-  if (!/^\d{2}:\d{2}$/.test(startsAt) || !/^\d{2}:\d{2}$/.test(endsAt)) throw new BusinessError('Horário inválido.');
-  if (endsAt <= startsAt) throw new BusinessError('O fim do horário deve ser posterior ao início.');
+  if (!/^\d{2}:\d{2}$/.test(startsAt) || !/^\d{2}:\d{2}$/.test(endsAt)) throw new BusinessError('Horário inválido. Informe horas no formato HH:MM.');
+  if (endsAt <= startsAt) throw new BusinessError('O fim do horário deve ser posterior ao início. Ajuste os horários.');
   const changed = await scalar<number>(db, sql`
     UPDATE class_schedules SET class = ${schoolClass.id}, subject = ${subject.id}, weekday = ${input.weekday},
       starts_at = ${startsAt}::time, ends_at = ${endsAt}::time, room = ${clean(input.room)}, active = ${input.active !== false}
@@ -698,7 +698,7 @@ export async function generateScheduledLessons(
   `);
   const start = new Date(`${from}T00:00:00Z`);
   const end = new Date(`${to}T00:00:00Z`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) throw new BusinessError('Intervalo de datas inválido.');
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) throw new BusinessError('Intervalo de datas inválido. Informe a data final igual ou posterior à inicial.');
   for (const schedule of rows) {
     const weekday = Number(schedule.weekday);
     for (const day = new Date(start); day <= end; day.setUTCDate(day.getUTCDate() + 1)) {

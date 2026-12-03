@@ -104,7 +104,7 @@ export async function sendOtp(config: AppConfig, email: string): Promise<void> {
   if (response.status === 429) {
     throw new BusinessError('Muitos códigos solicitados. Aguarde alguns minutos e tente novamente.');
   }
-  if (!response.ok) throw new BusinessError('Não foi possível enviar o código de verificação.');
+  if (!response.ok) throw new BusinessError('Não foi possível enviar o código de verificação. Aguarde alguns minutos e tente novamente.');
 }
 
 export async function verifyOtp(config: AppConfig, email: string, code: string): Promise<SupabaseSession> {
@@ -147,7 +147,7 @@ export async function user(config: AppConfig, accessToken: string): Promise<Supa
   } catch {
     throw new BusinessError('Serviço de autenticação indisponível. Tente novamente.');
   }
-  if (!response.ok) throw new UnauthorizedError('Sessão expirada. Entre novamente.');
+  if (!response.ok) throw new UnauthorizedError('Sessão expirada. Faça login novamente.');
   const payload = (await response.json()) as Record<string, unknown>;
   return {
     id: clean(payload.id),
@@ -173,7 +173,7 @@ export async function refresh(config: AppConfig, refreshToken: string): Promise<
   } catch {
     throw new BusinessError('Serviço de autenticação indisponível. Tente novamente.');
   }
-  if (!response.ok) throw new UnauthorizedError('Sessão expirada. Entre novamente.');
+  if (!response.ok) throw new UnauthorizedError('Sessão expirada. Faça login novamente.');
   return sessionFrom((await response.json()) as Record<string, unknown>);
 }
 
@@ -197,7 +197,7 @@ export async function logout(config: AppConfig, accessToken: string | null): Pro
 export async function invite(config: AppConfig, email: string): Promise<string | null> {
   requireConfigured(config);
   if (!config.serviceRoleKey) {
-    throw new BusinessError('SUPABASE_SERVICE_ROLE_KEY não configurada para enviar convites.');
+    throw new BusinessError('SUPABASE_SERVICE_ROLE_KEY não configurada para enviar convites. Configure a chave no ambiente e tente novamente.');
   }
   let response: Response;
   try {
@@ -215,7 +215,7 @@ export async function invite(config: AppConfig, email: string): Promise<string |
     throw new BusinessError('Serviço de convite indisponível. Tente novamente.');
   }
   if (response.status === 422) return null;
-  if (!response.ok) throw new BusinessError('Não foi possível enviar o convite por e-mail.');
+  if (!response.ok) throw new BusinessError('Não foi possível enviar o convite por e-mail. Verifique o endereço e tente novamente.');
   const payload = (await response.json()) as Record<string, unknown>;
   return typeof payload.action_link === 'string' ? payload.action_link : null;
 }

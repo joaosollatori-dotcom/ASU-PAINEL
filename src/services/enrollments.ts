@@ -95,7 +95,7 @@ async function recordHistoryImpl(
   students: number[],
 ): Promise<{ created: number; skipped: number }> {
   const target = await requireClass(db, unit, classId);
-  if (target.year !== yearId) throw new BusinessError('A turma deve pertencer ao ano selecionado.');
+  if (target.year !== yearId) throw new BusinessError('A turma deve pertencer ao ano selecionado. Selecione uma turma desse ano.');
   if (students.length === 0) throw new BusinessError('Selecione ao menos um participante.');
   let created = 0;
   let skipped = 0;
@@ -141,7 +141,7 @@ async function updateImpl(
 ): Promise<Enrollment> {
   const current = await requireEnrollment(db, unit, id);
   const target = await requireClass(db, unit, classId);
-  if (target.year !== current.year) throw new BusinessError('A turma deve pertencer ao ano letivo da matrícula.');
+  if (target.year !== current.year) throw new BusinessError('A turma deve pertencer ao ano letivo da matrícula. Selecione uma turma do mesmo ano.');
   if (target.id !== current.schoolClass) await assertVacancy(target.available);
   validateStatus(status);
   if (financialStatus != null) validateFinancialStatus(financialStatus);
@@ -167,9 +167,9 @@ async function setStatusImpl(db: Database, unit: number, id: number, status: str
 
 async function transferClassImpl(db: Database, unit: number, id: number, destinationClass: number): Promise<Enrollment> {
   const source = await requireEnrollment(db, unit, id);
-  if (source.status !== 'Ativa') throw new BusinessError('Somente matrícula ativa pode trocar de turma.');
+  if (source.status !== 'Ativa') throw new BusinessError('Somente matrícula ativa pode trocar de turma. Reative ou crie uma nova matrícula.');
   const target = await requireClass(db, unit, destinationClass);
-  if (target.year !== source.year) throw new BusinessError('A turma de destino deve pertencer ao mesmo ano letivo.');
+  if (target.year !== source.year) throw new BusinessError('A turma de destino deve pertencer ao mesmo ano letivo. Selecione uma turma do ano atual.');
   await assertVacancy(target.available);
   await db.execute(sql`UPDATE enrollments SET class = ${destinationClass} WHERE id = ${id} AND unit = ${unit}`);
   await event(db, unit, id, source.student, 'TRANSFERÊNCIA_DE_TURMA', `${source.className} → ${target.name}`);
@@ -192,9 +192,9 @@ async function reenrollImpl(db: Database, unit: number, id: number, destinationC
 
 async function undoReenrollmentImpl(db: Database, unit: number, id: number): Promise<Enrollment> {
   const enrollment = await requireEnrollment(db, unit, id);
-  if (enrollment.previous == null) throw new BusinessError('Esta matrícula não foi criada por rematrícula.');
+  if (enrollment.previous == null) throw new BusinessError('Esta matrícula não foi criada por rematrícula. Use a ação de cancelamento da matrícula.');
   if (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM diary_entries WHERE enrollment = ${id})`)) {
-    throw new BusinessError('Não é possível desfazer uma rematrícula que já possui lançamentos.');
+    throw new BusinessError('Não é possível desfazer uma rematrícula que já possui lançamentos. Exclua os lançamentos antes.');
   }
   await db.execute(sql`
     UPDATE enrollments SET status = 'Cancelada', notes = 'Rematrícula desfeita', updated_at = now() WHERE id = ${id} AND unit = ${unit}
@@ -211,7 +211,7 @@ async function transferUnitImpl(
   destinationClass: number,
 ): Promise<Enrollment> {
   const source = await requireEnrollment(db, unit, id);
-  if (source.status !== 'Ativa') throw new BusinessError('Somente matrícula ativa pode ser transferida.');
+  if (source.status !== 'Ativa') throw new BusinessError('Somente matrícula ativa pode ser transferida. Reative ou crie uma nova matrícula.');
   if (destinationUnit === unit) throw new BusinessError('Selecione outra unidade.');
   await requireUnit(db, destinationUnit);
   const target = await requireClass(db, destinationUnit, destinationClass);
@@ -329,16 +329,16 @@ async function event(db: Database, unit: number, enrollment: number, student: nu
 
 function validateStatus(status: string): void {
   if (!['Ativa', 'Cancelada', 'Transferida', 'Evadida', 'Concluída', 'Trancada'].includes(status)) {
-    throw new BusinessError('Situação de matrícula inválida.');
+    throw new BusinessError('Situação de matrícula inválida. Escolha uma situação permitida na lista.');
   }
 }
 
 function validateFinancialStatus(status: string): void {
-  if (!['Não informado', 'Pendente', 'Aprovado', 'Isento'].includes(status)) throw new BusinessError('Situação financeira inválida.');
+  if (!['Não informado', 'Pendente', 'Aprovado', 'Isento'].includes(status)) throw new BusinessError('Situação financeira inválida. Escolha Não informado, Pendente, Aprovado ou Isento.');
 }
 
 function validateDocumentStatus(status: string): void {
-  if (!['Pendente', 'Incompleto', 'Completo', 'Validado'].includes(status)) throw new BusinessError('Situação documental inválida.');
+  if (!['Pendente', 'Incompleto', 'Completo', 'Validado'].includes(status)) throw new BusinessError('Situação documental inválida. Escolha Pendente, Incompleto, Completo ou Validado.');
 }
 
 async function assertStudent(db: Database, unit: number, student: number): Promise<void> {
@@ -346,11 +346,11 @@ async function assertStudent(db: Database, unit: number, student: number): Promi
     SELECT EXISTS(SELECT 1 FROM people WHERE id = ${student} AND unit = ${unit}
       AND (category = 'Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person = people.id AND pr.role = 'Aluno')))
   `);
-  if (!valid) throw new BusinessError('Aluno inválido para esta unidade.');
+  if (!valid) throw new BusinessError('Aluno inválido para esta unidade. Selecione um aluno da unidade.');
 }
 
 async function assertVacancy(available: number): Promise<void> {
-  if (available <= 0) throw new BusinessError('Não há vaga disponível na turma de destino.');
+  if (available <= 0) throw new BusinessError('Não há vaga disponível na turma de destino. Escolha outra turma ou aumente a capacidade.');
 }
 
 export const closeYear = withTransaction(closeYearImpl);

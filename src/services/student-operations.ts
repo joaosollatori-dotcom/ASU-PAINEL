@@ -150,7 +150,7 @@ async function saveExpectationImpl(
   await requireStudent(db, unit, student);
   const required = await requiredDocuments(db, unit);
   if (!required.some((entry) => entry.id === input.requirement && entry.active)) throw new BusinessError('Exigência não encontrada nesta unidade.');
-  if (!['Não entregue', 'Dispensado'].includes(input.status)) throw new BusinessError('Situação inválida.');
+  if (!['Não entregue', 'Dispensado'].includes(input.status)) throw new BusinessError('Situação inválida. Escolha Não entregue ou Dispensado.');
   if (input.status === 'Dispensado' && clean(input.notes) === '') throw new BusinessError('Informe o motivo da dispensa.');
   await db.execute(sql`
     INSERT INTO student_document_expectations(unit, student, requirement, status, notes)
@@ -367,8 +367,8 @@ async function requestUniformImpl(
   const linked = input.stockItem != null
     ? stock.find((entry) => entry.id === input.stockItem)
     : stock.find((entry) => entry.name.trim().toLocaleLowerCase('pt-BR') === input.item.trim().toLocaleLowerCase('pt-BR'));
-  if (!linked) throw new BusinessError('Material não encontrado no estoque desta unidade.');
-  if (linked.audience !== 'Para alunos') throw new BusinessError('Somente materiais para alunos podem ser solicitados como uniforme.');
+  if (!linked) throw new BusinessError('Material não encontrado no estoque desta unidade. Cadastre o material ou selecione outro item.');
+  if (linked.audience !== 'Para alunos') throw new BusinessError('Somente materiais para alunos podem ser solicitados como uniforme. Ajuste a destinação do material.');
   const id = await scalar<number>(db, sql`
     INSERT INTO uniform_requests(unit, student, enrollment, item, size, quantity, notes, stock_item)
     VALUES (${unit}, ${student}, ${input.enrollment ?? null}, ${input.item.trim()}, ${input.size.trim()},
@@ -399,10 +399,10 @@ async function updateUniformStatusImpl(
   await db.execute(sql`SELECT id FROM uniform_requests WHERE unit = ${unit} AND id = ${id} FOR UPDATE`);
   const current = await requireUniform(db, unit, id);
   if (input.status === 'Entregue' && !['Solicitado', 'Separado'].includes(current.status)) {
-    throw new BusinessError('Entrega já registrada ou solicitação indisponível.');
+    throw new BusinessError('Entrega já registrada ou solicitação indisponível. Atualize a página e verifique a situação.');
   }
   if (input.status === 'Devolvido' && current.status !== 'Entregue') {
-    throw new BusinessError('Somente uniforme entregue pode ser devolvido.');
+    throw new BusinessError('Somente uniforme entregue pode ser devolvido. Verifique a situação da solicitação.');
   }
   if (current.stockItem != null && input.status === 'Entregue' && current.deliveredMovement == null) {
     const movement = await stockMove(db, unit, {
@@ -429,7 +429,7 @@ async function updateUniformStatusImpl(
     });
     await db.execute(sql`UPDATE uniform_requests SET returned_movement = ${movement.id} WHERE unit = ${unit} AND id = ${id}`);
   }
-  if (!UNIFORM_STATUSES.includes(input.status)) throw new BusinessError('Situação de uniforme inválida.');
+  if (!UNIFORM_STATUSES.includes(input.status)) throw new BusinessError('Situação de uniforme inválida. Escolha Solicitado, Separado, Entregue, Devolvido ou Cancelado.');
   const delivered = input.status === 'Entregue' ? new Date().toISOString().slice(0, 10) : current.deliveredOn;
   const returned = input.status === 'Devolvido' ? new Date().toISOString().slice(0, 10) : current.returnedOn;
   await db.execute(sql`
@@ -467,13 +467,13 @@ async function swapUniformImpl(
 ): Promise<UniformRequest> {
   await db.execute(sql`SELECT id FROM uniform_requests WHERE unit = ${unit} AND id = ${id} FOR UPDATE`);
   const current = await requireUniform(db, unit, id);
-  if (['Devolvido', 'Cancelado'].includes(current.status)) throw new BusinessError('Não é possível alternar uma solicitação devolvida ou cancelada.');
+  if (['Devolvido', 'Cancelado'].includes(current.status)) throw new BusinessError('Não é possível alternar uma solicitação devolvida ou cancelada. Crie uma nova solicitação.');
   const stock = await stockItems(db, unit);
   const linked = input.stockItem != null
     ? stock.find((entry) => entry.id === input.stockItem)
     : stock.find((entry) => entry.name.trim().toLocaleLowerCase('pt-BR') === input.item.trim().toLocaleLowerCase('pt-BR'));
-  if (!linked) throw new BusinessError('Material não encontrado no estoque desta unidade.');
-  if (linked.audience !== 'Para alunos') throw new BusinessError('Somente materiais para alunos podem ser solicitados como uniforme.');
+  if (!linked) throw new BusinessError('Material não encontrado no estoque desta unidade. Cadastre o material ou selecione outro item.');
+  if (linked.audience !== 'Para alunos') throw new BusinessError('Somente materiais para alunos podem ser solicitados como uniforme. Ajuste a destinação do material.');
   if (current.stockItem != null && current.deliveredMovement != null) {
     await stockMove(db, unit, {
       item: current.stockItem,
@@ -527,15 +527,15 @@ function validateDocument(input: DocumentInput, file: File | null): void {
 
 function validateFile(file: File | null): void {
   if (!file || file.size === 0) throw new BusinessError('Selecione um arquivo.');
-  if (file.size > MAX_FILE_SIZE) throw new BusinessError('O arquivo deve possuir no máximo 10 MB.');
+  if (file.size > MAX_FILE_SIZE) throw new BusinessError('O arquivo deve possuir no máximo 10 MB. Envie um arquivo menor.');
 }
 
 function validateDocumentStatus(status: string): void {
-  if (!DOCUMENT_STATUSES.includes(status)) throw new BusinessError('Situação de documento inválida.');
+  if (!DOCUMENT_STATUSES.includes(status)) throw new BusinessError('Situação de documento inválida. Escolha Pendente, Entregue, Validado, Devolvido, Rejeitado ou Arquivado.');
 }
 
 function validateAppliesTo(value: string): void {
-  if (!['Aluno', 'Responsável', 'Matrícula'].includes(value)) throw new BusinessError('Aplicação do documento inválida.');
+  if (!['Aluno', 'Responsável', 'Matrícula'].includes(value)) throw new BusinessError('Aplicação do documento inválida. Escolha Aluno, Responsável ou Matrícula.');
 }
 
 function toBytes(value: unknown): Uint8Array {

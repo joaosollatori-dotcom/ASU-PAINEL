@@ -1,17 +1,41 @@
+const RESOLUTION_HINTS: Record<number, string> = {
+  400: 'Revise os dados informados e tente novamente.',
+  401: 'Entre novamente no sistema.',
+  403: 'Solicite acesso ao administrador da unidade.',
+  404: 'Atualize a página e selecione um registro existente.',
+  409: 'Revise os campos informados e tente novamente.',
+  413: 'Envie um arquivo menor.',
+  422: 'Corrija o valor indicado e tente novamente.',
+  500: 'Tente novamente; se o problema persistir, avise o suporte.',
+};
+
+const ACTION_HINT = /\b(selecione|informe|preencha|escolha|envie|remova|marque|atualize|solicite|use|aguarde|defira|matricule|cadastre|verifique|revise|aplique|tente|abra|corrija|reduza|aumente|ajuste|desfaça|exclua|ative|desative|defina|digite|localize|complete|aprove|devolva|inicie|encaminhe|confira|repita|reenvie|saia|volte|feche|salve|conclua|finalize|cancele|reabra|recarregue|descreva|justifique|identifique|regularize|transfira|arquive|crie|consulte|peça|evite|mantenha|prefira|faça|acesse|reconecte)\b/i;
+
+export function withResolution(message: string, status: number): string {
+  const text = message.trim();
+  if (!text) return RESOLUTION_HINTS[status] ?? RESOLUTION_HINTS[400];
+  if (ACTION_HINT.test(text)) return text;
+  return `${text} ${RESOLUTION_HINTS[status] ?? RESOLUTION_HINTS[400]}`;
+}
+
 export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
     readonly details: Record<string, unknown> = {},
   ) {
-    super(message);
+    super(withResolution(message, status));
     this.name = new.target.name;
   }
 }
 
 export class ValidationError extends HttpError {
   constructor(details: Record<string, string>, message = 'Revise os dados informados.') {
-    super(400, message, details);
+    super(
+      400,
+      message,
+      Object.fromEntries(Object.entries(details).map(([field, detail]) => [field, withResolution(detail, 400)])),
+    );
   }
 }
 

@@ -94,7 +94,7 @@ function itemAudience(value: unknown): string {
 function validateAudience(value: unknown): string {
   const audience = clean(value || 'Para alunos');
   if (!['Para alunos', 'Uso interno', 'Geral'].includes(audience)) {
-    throw new BusinessError('Destinação do material inválida.');
+    throw new BusinessError('Destinação do material inválida. Escolha Para alunos, Uso interno ou Geral.');
   }
   return audience;
 }
@@ -224,19 +224,19 @@ export async function move(db: Database, unit: number, input: MovementInput): Pr
     let delta: number;
     if (input.direction === 'Entrada') delta = input.quantity;
     else if (input.direction === 'Saída') delta = -input.quantity;
-    else throw new BusinessError('Movimento deve ser Entrada ou Saída.');
-    if (balance + delta < 0) throw new BusinessError(`Saldo insuficiente. Disponível: ${balance}.`);
+    else throw new BusinessError('Movimento deve ser Entrada ou Saída. Selecione uma dessas opções.');
+    if (balance + delta < 0) throw new BusinessError(`Saldo insuficiente. Disponível: ${balance}. Ajuste a quantidade ou registre uma entrada.`);
     const purpose = input.purpose == null || input.purpose === '' ? 'Movimento' : input.purpose;
-    if (!['Movimento', 'Consumo interno', 'Ajuste', 'Distribuição'].includes(purpose)) throw new BusinessError('Finalidade inválida.');
+    if (!['Movimento', 'Consumo interno', 'Ajuste', 'Distribuição'].includes(purpose)) throw new BusinessError('Finalidade inválida. Escolha Movimento, Consumo interno, Ajuste ou Distribuição.');
     if (purpose === 'Distribuição') {
-      if (input.direction !== 'Saída') throw new BusinessError('Distribuição exige saída de estoque.');
+      if (input.direction !== 'Saída') throw new BusinessError('Distribuição exige saída de estoque. Selecione a direção Saída.');
       if (!['Pessoa', 'Família', 'Grupo', 'Evento', 'Outro'].includes(clean(input.recipientType))) throw new BusinessError('Informe o tipo de destinatário.');
       if (input.recipientType === 'Pessoa') {
         if (input.person == null || !(await exists(txDb, sql`SELECT EXISTS(SELECT 1 FROM people WHERE unit = ${unit} AND id = ${input.person})`))) {
           throw new BusinessError('Selecione uma pessoa desta unidade.');
         }
       } else if (clean(input.recipientReference) === '') {
-        throw new BusinessError('Identifique o destinatário ou evento da entrega.');
+        throw new BusinessError('Identifique o destinatário ou evento da entrega. Preencha o campo correspondente.');
       }
     }
     const id = await scalar<number>(txDb, sql`

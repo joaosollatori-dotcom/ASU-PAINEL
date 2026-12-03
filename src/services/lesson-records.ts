@@ -182,7 +182,7 @@ async function enforceOccurrenceLimit(db: Database, studentId: number | null | u
       AND created_at >= now() - interval '60 days'
   `);
   if (Number(total ?? 0) >= 3) {
-    throw new BusinessError('Limite de 3 ocorrências a cada 60 dias por aluno.');
+    throw new BusinessError('Limite de 3 ocorrências a cada 60 dias por aluno. Aguarde o prazo para registrar outra ocorrência.');
   }
 }
 
@@ -197,12 +197,12 @@ export async function addOccurrence(
   if (input.studentId != null && !(await exists(db, sql`
     SELECT EXISTS(SELECT 1 FROM people WHERE id = ${input.studentId} AND unit = ${unit})
   `))) {
-    throw new BusinessError('Participante inválido para esta unidade.');
+    throw new BusinessError('Participante inválido para esta unidade. Selecione um participante da unidade.');
   }
   const severity = clean(input.severity || 'BAIXA').toUpperCase();
-  if (!['BAIXA', 'MEDIA', 'ALTA'].includes(severity)) throw new BusinessError('Gravidade da ocorrência inválida.');
+  if (!['BAIXA', 'MEDIA', 'ALTA'].includes(severity)) throw new BusinessError('Gravidade da ocorrência inválida. Escolha Baixa, Média ou Alta.');
   const kind = clean(input.kind || 'OCORRENCIA').toUpperCase();
-  if (!['OCORRENCIA', 'ADVERTENCIA'].includes(kind)) throw new BusinessError('Tipo de ocorrência inválido.');
+  if (!['OCORRENCIA', 'ADVERTENCIA'].includes(kind)) throw new BusinessError('Tipo de ocorrência inválido. Escolha Ocorrência ou Advertência.');
   await enforceOccurrenceLimit(db, input.studentId);
   const withKind = await ensureOccurrenceKindColumn(db);
   const id = withKind
@@ -234,12 +234,12 @@ export async function updateOccurrence(
   if (input.studentId != null && !(await exists(db, sql`
     SELECT EXISTS(SELECT 1 FROM people WHERE id = ${input.studentId} AND unit = ${unit})
   `))) {
-    throw new BusinessError('Participante inválido para esta unidade.');
+    throw new BusinessError('Participante inválido para esta unidade. Selecione um participante da unidade.');
   }
   const severity = clean(input.severity || 'BAIXA').toUpperCase();
-  if (!['BAIXA', 'MEDIA', 'ALTA'].includes(severity)) throw new BusinessError('Gravidade da ocorrência inválida.');
+  if (!['BAIXA', 'MEDIA', 'ALTA'].includes(severity)) throw new BusinessError('Gravidade da ocorrência inválida. Escolha Baixa, Média ou Alta.');
   const kind = clean(input.kind || 'OCORRENCIA').toUpperCase();
-  if (!['OCORRENCIA', 'ADVERTENCIA'].includes(kind)) throw new BusinessError('Tipo de ocorrência inválido.');
+  if (!['OCORRENCIA', 'ADVERTENCIA'].includes(kind)) throw new BusinessError('Tipo de ocorrência inválido. Escolha Ocorrência ou Advertência.');
   await enforceOccurrenceLimit(db, input.studentId, occurrenceId);
   const withKind = await ensureOccurrenceKindColumn(db);
   if (withKind) {
@@ -334,23 +334,23 @@ async function requireRecord(db: Database, unit: number, id: number): Promise<Re
 
 async function validate(db: Database, unit: number, input: LessonRecordInput): Promise<void> {
   await requireClass(db, unit, input.classId);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean(input.date))) throw new BusinessError('Data da aula inválida.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean(input.date))) throw new BusinessError('Data da aula inválida. Informe uma data no formato AAAA-MM-DD.');
   if (input.subjectId != null && !(await exists(db, sql`
     SELECT EXISTS(SELECT 1 FROM subjects WHERE id = ${input.subjectId} AND class = ${input.classId} AND unit = ${unit})
   `))) {
-    throw new BusinessError('Matéria inválida para a turma.');
+    throw new BusinessError('Matéria inválida para a turma. Selecione uma matéria da turma.');
   }
   if (input.teacherId != null && !(await exists(db, sql`
     SELECT EXISTS(SELECT 1 FROM people WHERE id = ${input.teacherId} AND unit = ${unit})
   `))) {
-    throw new BusinessError('Educador inválido para esta unidade.');
+    throw new BusinessError('Educador inválido para esta unidade. Selecione um educador da unidade.');
   }
   if (input.planId != null) {
     const plan = await row<Record<string, unknown>>(db, sql`
       SELECT class FROM lesson_plans WHERE id = ${input.planId} AND unit = ${unit}
     `);
     if (!plan) throw new BusinessError('Planejamento não encontrado nesta unidade.');
-    if (plan.class != null && Number(plan.class) !== input.classId) throw new BusinessError('O planejamento pertence a outra turma.');
+    if (plan.class != null && Number(plan.class) !== input.classId) throw new BusinessError('O planejamento pertence a outra turma. Selecione um planejamento desta turma.');
   }
 }
 

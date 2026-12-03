@@ -159,7 +159,7 @@ export async function requireResource(
   resource: ResourceRef,
 ): Promise<void> {
   if (!(await canAccessResource(db, context, permission, resource))) {
-    throw new AccessDeniedError('Você não tem permissão para acessar este registro.');
+    throw new AccessDeniedError('Você não tem permissão para acessar este registro. Solicite acesso ao administrador da unidade.');
   }
 }
 

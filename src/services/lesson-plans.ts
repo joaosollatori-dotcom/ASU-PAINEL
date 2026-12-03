@@ -155,7 +155,7 @@ async function addAttachmentImpl(db: Database, unit: number, planId: number, fil
     SELECT count(*)::int FROM lesson_plan_attachments WHERE unit = ${unit} AND lesson_plan = ${planId}
   `) ?? 0);
   if (total >= MAX_LESSON_PLAN_ATTACHMENTS) {
-    throw new BusinessError(`O planejamento permite no máximo ${MAX_LESSON_PLAN_ATTACHMENTS} anexos.`);
+    throw new BusinessError(`O planejamento permite no máximo ${MAX_LESSON_PLAN_ATTACHMENTS} anexos. Remova um anexo antes de adicionar outro.`);
   }
   const content = await fileBytes(file, MAX_LESSON_PLAN_ATTACHMENT_SIZE);
   const id = await scalar<number>(db, sql`
@@ -362,7 +362,7 @@ async function createImpl(db: Database, unit: number, input: LessonPlanInput): P
 async function updateImpl(db: Database, unit: number, id: number, input: LessonPlanInput): Promise<LessonPlan> {
   const current = await get(db, unit, id);
   if (current.status === 'ENVIADO' || current.status === 'EM_ANALISE') {
-    throw new BusinessError('O planejamento está em análise e não pode ser editado.');
+    throw new BusinessError('O planejamento está em análise e não pode ser editado. Aguarde a conclusão da revisão.');
   }
   const level = normalizeLevel(input.level) ?? current.level;
   const section = await validate(db, unit, level, input);
@@ -418,7 +418,7 @@ async function validate(db: Database, unit: number, level: LessonLevel, input: L
   }
   const start = parseDate(input.referenceStart);
   const end = parseDate(input.referenceEnd);
-  if (start && end && start > end) throw new BusinessError('O fim da referência deve ser posterior ao início.');
+  if (start && end && start > end) throw new BusinessError('O fim da referência deve ser posterior ao início. Ajuste as datas.');
   if (!clean(input.title)) throw new BusinessError('Informe o título do planejamento.');
   if (input.classId == null) throw new BusinessError('Selecione a turma.');
   if (input.subjectId == null) throw new BusinessError('Selecione a matéria.');
@@ -434,7 +434,7 @@ async function validate(db: Database, unit: number, level: LessonLevel, input: L
              (SELECT count(*) FROM classes s WHERE s.unit = c.unit AND s.group_name = c.group_name) siblings
       FROM classes c WHERE c.id = ${input.classId} AND c.unit = ${unit}
     `);
-    if (!found) throw new BusinessError('Turma inválida para esta unidade.');
+    if (!found) throw new BusinessError('Turma inválida para esta unidade. Selecione uma turma da unidade.');
     section = clean(found.section);
     if (!section && clean(found.groupName) && Number(found.siblings) > 1) {
       throw new BusinessError('Selecione a classe da turma.');
@@ -444,21 +444,21 @@ async function validate(db: Database, unit: number, level: LessonLevel, input: L
     if (input.classId == null || !(await exists(db, sql`
       SELECT EXISTS(SELECT 1 FROM subjects WHERE id = ${input.subjectId} AND class = ${input.classId} AND unit = ${unit})
     `))) {
-      throw new BusinessError('Atividade inválida para a turma selecionada.');
+      throw new BusinessError('Atividade inválida para a turma selecionada. Selecione uma matéria da turma.');
     }
   }
   if (input.teacherId != null && !(await exists(db, sql`SELECT EXISTS(SELECT 1 FROM people WHERE id = ${input.teacherId} AND unit = ${unit})`))) {
-    throw new BusinessError('Educador inválido para esta unidade.');
+    throw new BusinessError('Educador inválido para esta unidade. Selecione um educador da unidade.');
   }
-  if (level === 'ANNUAL' && input.parentId != null) throw new BusinessError('Planejamento anual não possui planejamento superior.');
+  if (level === 'ANNUAL' && input.parentId != null) throw new BusinessError('Planejamento anual não possui planejamento superior. Remova o planejamento superior.');
   const expected = PARENT_LEVEL[level];
   if (input.parentId != null) {
-    if (!expected) throw new BusinessError('Este nível não aceita planejamento superior.');
+    if (!expected) throw new BusinessError('Este nível não aceita planejamento superior. Remova a seleção do planejamento superior.');
     const parent = await row<Record<string, unknown>>(db, sql`
       SELECT level FROM lesson_plans WHERE id = ${input.parentId} AND unit = ${unit}
     `);
     if (!parent) throw new BusinessError('Planejamento superior não encontrado nesta unidade.');
-    if (String(parent.level) !== expected) throw new BusinessError(`O planejamento superior deve ser do nível ${expected}.`);
+    if (String(parent.level) !== expected) throw new BusinessError(`O planejamento superior deve ser do nível ${expected}. Selecione um planejamento desse nível.`);
   }
   return section;
 }
@@ -498,7 +498,7 @@ async function review(
 
 async function submitImpl(db: Database, unit: number, id: number, comment = '', reviewer: string | null = null): Promise<LessonPlan> {
   const current = await get(db, unit, id);
-  if (!['RASCUNHO', 'DEVOLVIDO'].includes(current.status)) throw new BusinessError('Apenas rascunhos ou devolvidos podem ser enviados para revisão.');
+  if (!['RASCUNHO', 'DEVOLVIDO'].includes(current.status)) throw new BusinessError('Apenas rascunhos ou devolvidos podem ser enviados para revisão. Edite o planejamento ou aguarde a devolução.');
   await db.execute(sql`
     UPDATE lesson_plans SET status = 'ENVIADO', submitted_at = now(), returned_at = NULL, updated_at = now()
     WHERE unit = ${unit} AND id = ${id}
@@ -511,7 +511,7 @@ async function submitImpl(db: Database, unit: number, id: number, comment = '', 
 
 async function startReviewImpl(db: Database, unit: number, id: number, reviewer: string | null = null): Promise<LessonPlan> {
   const current = await get(db, unit, id);
-  if (current.status !== 'ENVIADO') throw new BusinessError('Apenas planejamentos enviados podem entrar em análise.');
+  if (current.status !== 'ENVIADO') throw new BusinessError('Apenas planejamentos enviados podem entrar em análise. Envie o planejamento para revisão primeiro.');
   await db.execute(sql`
     UPDATE lesson_plans SET status = 'EM_ANALISE', reviewed_by = ${reviewer}::uuid, updated_at = now()
     WHERE unit = ${unit} AND id = ${id}
@@ -524,7 +524,7 @@ async function startReviewImpl(db: Database, unit: number, id: number, reviewer:
 
 async function approveImpl(db: Database, unit: number, id: number, comment = '', reviewer: string | null = null): Promise<LessonPlan> {
   const current = await get(db, unit, id);
-  if (!['ENVIADO', 'EM_ANALISE'].includes(current.status)) throw new BusinessError('Apenas planejamentos enviados ou em análise podem ser aprovados.');
+  if (!['ENVIADO', 'EM_ANALISE'].includes(current.status)) throw new BusinessError('Apenas planejamentos enviados ou em análise podem ser aprovados. Inicie a análise antes de aprovar.');
   await db.execute(sql`
     UPDATE lesson_plans SET status = 'APROVADO', approved_version = current_version, approved_at = now(),
       reviewed_by = ${reviewer}::uuid, updated_at = now()
@@ -538,7 +538,7 @@ async function approveImpl(db: Database, unit: number, id: number, comment = '',
 
 async function returnForChangesImpl(db: Database, unit: number, id: number, comment: string, reviewer: string | null = null): Promise<LessonPlan> {
   const current = await get(db, unit, id);
-  if (!['ENVIADO', 'EM_ANALISE'].includes(current.status)) throw new BusinessError('Apenas planejamentos enviados ou em análise podem ser devolvidos.');
+  if (!['ENVIADO', 'EM_ANALISE'].includes(current.status)) throw new BusinessError('Apenas planejamentos enviados ou em análise podem ser devolvidos. Inicie a análise antes de devolver.');
   if (clean(comment) === '') throw new BusinessError('Informe o motivo da devolução.');
   const nextVersion = current.currentVersion + 1;
   await db.execute(sql`
@@ -638,7 +638,7 @@ export async function queue(db: Database, unit: number, filter: LessonPlanFilter
 function normalizeLevel(value: unknown): LessonLevel | null {
   const code = clean(value).toUpperCase();
   if (code === '') return null;
-  if (!LEVELS.includes(code as LessonLevel)) throw new BusinessError('Nível de planejamento inválido.');
+  if (!LEVELS.includes(code as LessonLevel)) throw new BusinessError('Nível de planejamento inválido. Escolha Anual, Período, Mensal, Semanal ou Aula.');
   return code as LessonLevel;
 }
 
@@ -647,7 +647,7 @@ function normalizeStatus(value: unknown): string | null {
   if (code === '') return null;
   if (code === 'PRONTO') return 'ENVIADO';
   if (code === 'APLICADO') return 'APROVADO';
-  if (!STATUSES.includes(code)) throw new BusinessError('Situação do planejamento inválida.');
+  if (!STATUSES.includes(code)) throw new BusinessError('Situação do planejamento inválida. Escolha uma situação permitida na lista.');
   return code;
 }
 
@@ -662,7 +662,7 @@ function itemCount(value: string | null | undefined): number {
 function parseDate(value: string | null | undefined): string | null {
   if (value == null || value.trim() === '') return null;
   const text = value.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw new BusinessError('Data inválida.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw new BusinessError('Data inválida. Informe uma data no formato AAAA-MM-DD.');
   return text;
 }
 

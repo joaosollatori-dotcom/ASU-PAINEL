@@ -123,7 +123,7 @@ async function loadContext(db: Database, userId: string, email: string): Promise
   if (accepted) user = accepted;
   if (!user) user = await recognize(db, userId, email);
   if (!user) return null;
-  if (string(user.status) !== 'ACTIVE') throw new AccessDeniedError('Usuário sem acesso ativo.');
+  if (string(user.status) !== 'ACTIVE') throw new AccessDeniedError('Usuário sem acesso ativo. Solicite ao administrador a ativação do acesso.');
   const appUserId = Number(user.id);
   const identityId = user.person_identity == null ? null : Number(user.person_identity);
   return {
@@ -370,17 +370,17 @@ export async function canAccessClass(db: Database, appUserId: number | null, uni
 }
 
 export async function requireActiveAccess(context: AuthContext): Promise<void> {
-  if (context.allowedUnits.length === 0) throw new AccessDeniedError('Não há acesso ativo para este e-mail.');
+  if (context.allowedUnits.length === 0) throw new AccessDeniedError('Não há acesso ativo para este e-mail. Solicite um convite ou acesso ao administrador.');
 }
 
 export async function requireUnitAccess(context: AuthContext, unit: number): Promise<void> {
   if (!Number.isFinite(unit) || unit <= 0) throw new BusinessError('Selecione a unidade.');
-  if (!context.allowedUnits.includes(unit)) throw new AccessDeniedError('Você não tem acesso a esta unidade.');
+  if (!context.allowedUnits.includes(unit)) throw new AccessDeniedError('Você não tem acesso a esta unidade. Selecione uma unidade permitida ou solicite acesso.');
 }
 
 export async function requirePermission(context: AuthContext, permission: string): Promise<void> {
   if (!context.dev && !context.networkAdmin && !context.permissions.has('*') && !context.permissions.has(permission)) {
-    throw new AccessDeniedError('Você não tem permissão para esta ação.');
+    throw new AccessDeniedError('Você não tem permissão para esta ação. Solicite acesso ao administrador da unidade.');
   }
 }
 
@@ -555,7 +555,7 @@ export async function login(
   const email = emailInput.trim().toLowerCase();
   const session = await supabase.login(config, email, password);
   const context = await contextFor(db, session.userId, email);
-  if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail.');
+  if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail. Solicite um convite ou acesso ao administrador.');
   await requireActiveAccess(context);
   if (!config.emailVerificationEnabled) {
     await createSession(c, db, config, context, session);
@@ -624,7 +624,7 @@ export async function verify(
   }
   await db.execute(sql`UPDATE login_challenges SET consumed_at = now() WHERE id = ${id}::uuid`);
   const context = await contextFor(db, session.userId, email);
-  if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail.');
+  if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail. Solicite um convite ou acesso ao administrador.');
   await requireActiveAccess(context);
   await createSession(c, db, config, context, session);
   await auditFromContext(db, context, 'LOGIN_SUCCESS', 'auth', maskEmail(email), null, null, {
@@ -643,9 +643,9 @@ export async function magic(
   expiresIn: number | null,
 ): Promise<MeView> {
   const user = await supabase.user(config, accessToken);
-  if (!user.id) throw new UnauthorizedError('Link de acesso inválido.');
+  if (!user.id) throw new UnauthorizedError('Link de acesso inválido. Solicite um novo link ou entre com código.');
   const context = await contextFor(db, user.id, user.email);
-  if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail.');
+  if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail. Solicite um convite ou acesso ao administrador.');
   await requireActiveAccess(context);
   const expires = expiresIn == null ? 3600 : Math.max(60, expiresIn);
   await createSession(c, db, config, context, {
@@ -669,14 +669,14 @@ export async function resend(
   challengeId: string,
 ): Promise<Record<string, unknown>> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(challengeId)) {
-    throw new UnauthorizedError('Código expirado. Entre novamente.');
+    throw new UnauthorizedError('Código expirado. Solicite um novo código.');
   }
   const challenge = await row<Row>(db, sql`
     SELECT email, (consumed_at IS NOT NULL) consumed, (expires_at < now()) expired
     FROM login_challenges WHERE id = ${challengeId}::uuid
   `);
   if (!challenge || challenge.consumed || challenge.expired) {
-    throw new UnauthorizedError('Código expirado. Entre novamente.');
+    throw new UnauthorizedError('Código expirado. Solicite um novo código.');
   }
   const email = string(challenge.email);
   await supabase.sendOtp(config, email);
@@ -707,10 +707,10 @@ export async function refreshSession(
   config: AppConfig,
 ): Promise<MeView> {
   const refreshToken = getCookie(c, 'asu_refresh');
-  if (blank(refreshToken)) throw new UnauthorizedError('Sessão expirada. Entre novamente.');
+  if (blank(refreshToken)) throw new UnauthorizedError('Sessão expirada. Faça login novamente.');
   const session = await supabase.refresh(config, refreshToken!);
   const context = await contextFor(db, session.userId, session.email);
-  if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail.');
+  if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail. Solicite um convite ou acesso ao administrador.');
   await requireActiveAccess(context);
   const oldToken = getCookie(c, 'asu_session');
   if (!blank(oldToken)) {
@@ -793,7 +793,7 @@ export async function updateProfile(
   nameInput: string,
 ): Promise<MeView> {
   const name = nameInput.trim();
-  if (name.length > 120) throw new BusinessError('O nome deve ter no máximo 120 caracteres.');
+  if (name.length > 120) throw new BusinessError('O nome deve ter no máximo 120 caracteres. Reduza o texto e tente novamente.');
   await db.execute(sql`UPDATE app_users SET display_name = ${name}, updated_at = now() WHERE id = ${context.appUserId}`);
   if (context.personIdentityId != null) {
     await db.execute(sql`UPDATE person_identity SET full_name = ${name}, updated_at = now() WHERE id = ${context.personIdentityId}`);
@@ -826,7 +826,7 @@ export async function ownPhoto(db: Database, context: AuthContext): Promise<{ da
   const photo = await row<Row>(db, sql`
     SELECT photo AS data, photo_mime AS mime_type FROM app_users WHERE id = ${context.appUserId} AND photo IS NOT NULL
   `);
-  if (!photo) throw new NotFoundError('Este usuário ainda não possui foto.');
+  if (!photo) throw new NotFoundError('Este usuário ainda não possui foto. Envie uma imagem no perfil.');
   return { data: toBytes(photo.data), mimeType: string(photo.mime_type) || 'application/octet-stream' };
 }
 
@@ -847,7 +847,7 @@ export function toBytes(value: unknown): Uint8Array {
 
 async function readPhoto(file: File | null): Promise<{ data: Uint8Array; mimeType: string }> {
   if (!file || file.size === 0) throw new BusinessError('Selecione uma imagem.');
-  if (file.size > 2 * 1024 * 1024) throw new BusinessError('A foto deve ter no máximo 2 MB.');
+  if (file.size > 2 * 1024 * 1024) throw new BusinessError('A foto deve ter no máximo 2 MB. Envie uma imagem menor.');
   const mime = clean(file.type).toLowerCase();
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
     throw new BusinessError('Envie uma imagem JPEG, PNG ou WebP.');
@@ -944,9 +944,9 @@ export async function createInvitation(
   const person = await personRow(db, Number(input.unit), Number(input.personId));
   if (!person) throw new NotFoundError('Pessoa não encontrada nesta unidade.');
   const profile = await row<Row>(db, sql`SELECT id, code, name, rank FROM access_profiles WHERE id = ${Number(input.profileId)} AND active`);
-  if (!profile) throw new BusinessError('Perfil inválido.');
+  if (!profile) throw new BusinessError('Perfil inválido. Selecione um dos perfis de acesso disponíveis.');
   if (!(await canManageProfileInUnit(db, context, Number(input.unit), Number(input.profileId)))) {
-    throw new AccessDeniedError('Você não pode conceder este perfil.');
+    throw new AccessDeniedError('Você não pode conceder este perfil. Escolha um perfil permitido para sua unidade.');
   }
   const email = firstNonBlank(input.email, person.email);
   if (blank(email)) throw new BusinessError('Informe o e-mail de acesso.');
@@ -988,7 +988,7 @@ export async function approveInvitation(
   const unit = Number(invitation.unit);
   await requireUnitAccess(context, unit);
   const profile = Number(invitation.profile);
-  if (!(await canManageProfileInUnit(db, context, unit, profile))) throw new AccessDeniedError('Você não pode aprovar este perfil.');
+  if (!(await canManageProfileInUnit(db, context, unit, profile))) throw new AccessDeniedError('Você não pode aprovar este perfil. Escolha um perfil permitido para sua unidade.');
   if (string(invitation.status) !== 'PENDING_APPROVAL') return invitationView(invitation, null, null);
   const code = randomCode();
   await db.execute(sql`
@@ -1012,10 +1012,10 @@ export async function resendInvitation(
   if (!invitation) throw new NotFoundError('Convite não encontrado.');
   await requireUnitAccess(context, Number(invitation.unit));
   const status = string(invitation.status);
-  if (status === 'PENDING_APPROVAL') throw new BusinessError('O convite ainda aguarda aprovação.');
-  if (status === 'CANCELLED' || status === 'ACCEPTED') throw new BusinessError('Este convite não pode ser reenviado.');
+  if (status === 'PENDING_APPROVAL') throw new BusinessError('O convite ainda aguarda aprovação. Aguarde a análise antes de reenviar.');
+  if (status === 'CANCELLED' || status === 'ACCEPTED') throw new BusinessError('Este convite não pode ser reenviado. Crie um novo convite para a pessoa.');
   const email = await emailForInvitation(db, id);
-  if (blank(email)) throw new BusinessError('O convite não possui e-mail.');
+  if (blank(email)) throw new BusinessError('O convite não possui e-mail. Cadastre um e-mail antes de reenviar.');
   const code = randomCode();
   await db.execute(sql`
     UPDATE access_invitations SET status = 'APPROVED', code_hash = ${await sha256Hex(code)},
@@ -1065,15 +1065,15 @@ export async function approveAccessRequest(
   await requirePermission(context, 'users.approve');
   const accessRequest = await row<Row>(db, sql`SELECT * FROM access_requests WHERE id = ${id}`);
   if (!accessRequest) throw new NotFoundError('Solicitação não encontrada.');
-  if (string(accessRequest.status) !== 'PENDING') throw new BusinessError('Esta solicitação já foi analisada.');
+  if (string(accessRequest.status) !== 'PENDING') throw new BusinessError('Esta solicitação já foi analisada. Atualize a página para ver a situação atual.');
   const unit = Number(accessRequest.unit);
   await requireUnitAccess(context, unit);
   let profileId = input?.profileId ?? null;
   if (profileId == null && accessRequest.requested_profile != null) profileId = Number(accessRequest.requested_profile);
   if (profileId == null) throw new BusinessError('Selecione o perfil de acesso.');
-  if (!(await canManageProfileInUnit(db, context, unit, Number(profileId)))) throw new AccessDeniedError('Você não pode conceder este perfil.');
+  if (!(await canManageProfileInUnit(db, context, unit, Number(profileId)))) throw new AccessDeniedError('Você não pode conceder este perfil. Escolha um perfil permitido para sua unidade.');
   const email = string(accessRequest.email);
-  if (blank(email)) throw new BusinessError('A solicitação não possui e-mail.');
+  if (blank(email)) throw new BusinessError('A solicitação não possui e-mail. Peça à pessoa para atualizar o cadastro ou informe um e-mail.');
   let personId: number;
   if (input?.personId != null) {
     const person = await personRow(db, unit, Number(input.personId));
@@ -1108,7 +1108,7 @@ export async function rejectAccessRequest(
   await requirePermission(context, 'users.approve');
   const accessRequest = await row<Row>(db, sql`SELECT * FROM access_requests WHERE id = ${id}`);
   if (!accessRequest) throw new NotFoundError('Solicitação não encontrada.');
-  if (string(accessRequest.status) !== 'PENDING') throw new BusinessError('Esta solicitação já foi analisada.');
+  if (string(accessRequest.status) !== 'PENDING') throw new BusinessError('Esta solicitação já foi analisada. Atualize a página para ver a situação atual.');
   const unit = Number(accessRequest.unit);
   await requireUnitAccess(context, unit);
   await db.execute(sql`
@@ -1132,7 +1132,7 @@ async function updateAccessImpl(
 ): Promise<{ message: string }> {
   await requirePermission(context, 'users.manage');
   if (!input) throw new BusinessError('Informe o acesso.');
-  if (context.appUserId != null && context.appUserId === appUserId) throw new AccessDeniedError('Você não pode alterar o próprio acesso.');
+  if (context.appUserId != null && context.appUserId === appUserId) throw new AccessDeniedError('Você não pode alterar o próprio acesso. Peça a outro administrador para fazer a alteração.');
   const target = await row<Row>(db, sql`SELECT id, user_id, status FROM app_users WHERE id = ${appUserId}`);
   if (!target) throw new NotFoundError('Usuário não encontrado.');
   if (input.accessId != null) {
@@ -1141,10 +1141,10 @@ async function updateAccessImpl(
     return { message: 'Acesso atualizado.' };
   }
   await requireUnitAccess(context, Number(input.unit));
-  if (!(await canManageProfileInUnit(db, context, Number(input.unit), Number(input.profileId)))) throw new AccessDeniedError('Você não pode conceder este perfil.');
-  if (!(await canManageUser(db, context, appUserId, Number(input.unit)))) throw new AccessDeniedError('Você não pode gerenciar este usuário.');
+  if (!(await canManageProfileInUnit(db, context, Number(input.unit), Number(input.profileId)))) throw new AccessDeniedError('Você não pode conceder este perfil. Escolha um perfil permitido para sua unidade.');
+  if (!(await canManageUser(db, context, appUserId, Number(input.unit)))) throw new AccessDeniedError('Você não pode gerenciar este usuário. Solicite a um administrador com permissão na unidade.');
   if ((await lastNetworkAdmin(db, appUserId)) && (!input.active || (await profileCode(db, Number(input.profileId))) !== 'NETWORK_ADMIN')) {
-    throw new BusinessError('O último administrador do sistema não pode ser desativado ou perder o perfil.');
+    throw new BusinessError('O último administrador do sistema não pode ser desativado ou perder o perfil. Cadastre outro administrador antes.');
   }
   const status = input.active ? 'ACTIVE' : 'SUSPENDED';
   await db.execute(sql`DELETE FROM user_access WHERE app_user = ${appUserId} AND unit = ${Number(input.unit)}`);
@@ -1168,19 +1168,19 @@ async function updateAccessRow(
   const current = await row<Row>(db, sql`SELECT id, unit, profile, active FROM user_access WHERE id = ${Number(input.accessId)} AND app_user = ${appUserId}`);
   if (!current) throw new NotFoundError('Vínculo de acesso não encontrado.');
   const unit = Number(current.unit);
-  if (Number(input.unit) !== unit) throw new BusinessError('Unidade do acesso não confere.');
+  if (Number(input.unit) !== unit) throw new BusinessError('Unidade do acesso não confere. Selecione a unidade correta e tente novamente.');
   await requireUnitAccess(context, unit);
-  if (!(await canManageProfileInUnit(db, context, unit, Number(input.profileId)))) throw new AccessDeniedError('Você não pode conceder este perfil.');
-  if (!(await canManageUser(db, context, appUserId, unit))) throw new AccessDeniedError('Você não pode gerenciar este usuário.');
+  if (!(await canManageProfileInUnit(db, context, unit, Number(input.profileId)))) throw new AccessDeniedError('Você não pode conceder este perfil. Escolha um perfil permitido para sua unidade.');
+  if (!(await canManageUser(db, context, appUserId, unit))) throw new AccessDeniedError('Você não pode gerenciar este usuário. Solicite a um administrador com permissão na unidade.');
   const currentProfile = Number(current.profile);
   if ((await lastNetworkAdmin(db, appUserId)) && (await profileCode(db, currentProfile)) === 'NETWORK_ADMIN'
     && (!input.active || (await profileCode(db, Number(input.profileId))) !== 'NETWORK_ADMIN')) {
-    throw new BusinessError('O último administrador do sistema não pode ser desativado ou perder o perfil.');
+    throw new BusinessError('O último administrador do sistema não pode ser desativado ou perder o perfil. Cadastre outro administrador antes.');
   }
   const duplicate = await scalar<number>(db, sql`
     SELECT id FROM user_access WHERE app_user = ${appUserId} AND unit = ${unit} AND profile = ${Number(input.profileId)} AND id <> ${Number(input.accessId)}
   `);
-  if (duplicate != null) throw new BusinessError('O usuário já possui este perfil nesta unidade.');
+  if (duplicate != null) throw new BusinessError('O usuário já possui este perfil nesta unidade. Escolha outro perfil ou outra unidade.');
   const status = input.active ? 'ACTIVE' : 'SUSPENDED';
   await db.execute(sql`
     UPDATE user_access SET profile = ${Number(input.profileId)}, active = ${Boolean(input.active)}, status = ${status},
@@ -1212,13 +1212,13 @@ export async function userPermissions(db: Database, context: AuthContext, appUse
   const canEdit = hasPermission(context, 'users.permissions');
   const editable = canEdit && !self && !networkAdmin && manageable;
   const reason = networkAdmin
-    ? 'O administrador do sistema já possui todas as permissões.'
+    ? 'O administrador do sistema já possui todas as permissões. Não é necessário ajustar permissões.'
     : self
-      ? 'Você não pode alterar o próprio acesso.'
+      ? 'Você não pode alterar o próprio acesso. Peça a outro administrador para fazer a alteração.'
       : !canEdit
         ? 'Seu perfil não pode alterar permissões.'
         : !manageable
-          ? 'Você não pode gerenciar este usuário.'
+          ? 'Você não pode gerenciar este usuário. Solicite a um administrador com permissão na unidade.'
           : '';
   return {
     appUserId,
@@ -1244,7 +1244,7 @@ async function updateUserPermissionsImpl(
 ): Promise<Row> {
   await requirePermission(context, 'users.permissions');
   if (!input || Number(input.unit) <= 0) throw new BusinessError('Informe a unidade do acesso.');
-  if (context.appUserId != null && context.appUserId === appUserId) throw new AccessDeniedError('Você não pode alterar o próprio acesso.');
+  if (context.appUserId != null && context.appUserId === appUserId) throw new AccessDeniedError('Você não pode alterar o próprio acesso. Peça a outro administrador para fazer a alteração.');
   const access = await row<Row>(db, sql`
     SELECT ua.id, ua.unit, u.name unit_name, ua.profile, ap.name profile_name, ap.code profile_code
     FROM user_access ua JOIN units u ON u.id = ua.unit JOIN access_profiles ap ON ap.id = ua.profile
@@ -1252,8 +1252,8 @@ async function updateUserPermissionsImpl(
     ORDER BY ua.active DESC, ua.id LIMIT 1
   `);
   if (!access) throw new NotFoundError('Vínculo de acesso não encontrado nesta unidade.');
-  if (!(await canManageUser(db, context, appUserId, Number(input.unit)))) throw new AccessDeniedError('Você não pode gerenciar este usuário.');
-  if (string(access.profile_code) === 'NETWORK_ADMIN') throw new BusinessError('O administrador do sistema já possui todas as permissões.');
+  if (!(await canManageUser(db, context, appUserId, Number(input.unit)))) throw new AccessDeniedError('Você não pode gerenciar este usuário. Solicite a um administrador com permissão na unidade.');
+  if (string(access.profile_code) === 'NETWORK_ADMIN') throw new BusinessError('O administrador do sistema já possui todas as permissões. Não é necessário ajustar permissões.');
   const accessId = Number(access.id);
   const known = new Set(await allPermissions(db));
   const normalized = new Map<string, { effect: string; scope: string | null; resourceId: number | null }>();
@@ -1262,10 +1262,10 @@ async function updateUserPermissionsImpl(
     const code = clean(override.code);
     const effect = clean(override.effect).toUpperCase();
     const scope = clean(override.scope).toUpperCase();
-    if (!known.has(code)) throw new BusinessError(`Permissão desconhecida: ${code}.`);
+    if (!known.has(code)) throw new BusinessError(`Permissão desconhecida: ${code}. Selecione uma permissão da lista disponível.`);
     if (!['GRANT', 'DENY'].includes(effect)) throw new BusinessError(`Efeito inválido para ${code}: use GRANT ou DENY.`);
-    if (scope !== '' && !['OWN', 'CLASS', 'UNIT', 'NETWORK'].includes(scope)) throw new BusinessError(`Escopo inválido para ${code}.`);
-    if (normalized.has(code)) throw new BusinessError(`A permissão ${code} foi informada mais de uma vez.`);
+    if (scope !== '' && !['OWN', 'CLASS', 'UNIT', 'NETWORK'].includes(scope)) throw new BusinessError(`Escopo inválido para ${code}. Escolha OWN, CLASS, UNIT ou NETWORK.`);
+    if (normalized.has(code)) throw new BusinessError(`A permissão ${code} foi informada mais de uma vez. Remova a duplicidade antes de salvar.`);
     normalized.set(code, {
       effect,
       scope: scope === '' ? null : scope,
@@ -1323,12 +1323,12 @@ async function disableUserImpl(
   appUserId: number,
 ): Promise<{ message: string }> {
   await requirePermission(context, 'users.manage');
-  if (context.appUserId != null && context.appUserId === appUserId) throw new AccessDeniedError('Você não pode desativar o próprio acesso.');
+  if (context.appUserId != null && context.appUserId === appUserId) throw new AccessDeniedError('Você não pode desativar o próprio acesso. Peça a outro administrador para fazer a alteração.');
   const target = await row<Row>(db, sql`SELECT id, status FROM app_users WHERE id = ${appUserId}`);
   if (!target) throw new NotFoundError('Usuário não encontrado.');
-  if (await lastNetworkAdmin(db, appUserId)) throw new BusinessError('O último administrador do sistema não pode ser desativado.');
+  if (await lastNetworkAdmin(db, appUserId)) throw new BusinessError('O último administrador do sistema não pode ser desativado. Cadastre outro administrador antes.');
   for (const unit of await allowedUnits(db, appUserId)) {
-    if (!(await canManageUser(db, context, appUserId, unit))) throw new AccessDeniedError('Você não pode desativar este usuário.');
+    if (!(await canManageUser(db, context, appUserId, unit))) throw new AccessDeniedError('Você não pode desativar este usuário. Solicite a um administrador com permissão na unidade.');
   }
   await db.execute(sql`UPDATE app_users SET status = 'DISABLED', disabled_at = now(), updated_at = now() WHERE id = ${appUserId}`);
   await db.execute(sql`UPDATE user_sessions SET revoked_at = now() WHERE app_user = ${appUserId} AND revoked_at IS NULL`);
@@ -1347,7 +1347,7 @@ async function enableUserImpl(
   const target = await row<Row>(db, sql`SELECT id, status FROM app_users WHERE id = ${appUserId}`);
   if (!target) throw new NotFoundError('Usuário não encontrado.');
   for (const unit of await allowedUnits(db, appUserId)) {
-    if (!(await canManageUser(db, context, appUserId, unit))) throw new AccessDeniedError('Você não pode ativar este usuário.');
+    if (!(await canManageUser(db, context, appUserId, unit))) throw new AccessDeniedError('Você não pode ativar este usuário. Solicite a um administrador com permissão na unidade.');
   }
   await db.execute(sql`UPDATE app_users SET status = 'ACTIVE', disabled_at = NULL, updated_at = now() WHERE id = ${appUserId}`);
   await auditFromContext(db, context, 'USER_ENABLED', 'app_user', String(appUserId), { status: string(target.status) }, { status: 'ACTIVE' }, { ip: c.get('ip'), userAgent: c.get('userAgent') });

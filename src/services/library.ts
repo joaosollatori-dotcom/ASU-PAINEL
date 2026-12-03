@@ -115,7 +115,7 @@ export async function copies(db: Database, unit: number): Promise<Copy[]> {
 }
 
 async function createCopyImpl(db: Database, unit: number, book: number, name: string): Promise<Copy> {
-  if (!(await books(db, unit, '')).some((entry) => entry.id === book)) throw new BusinessError('Obra inválida para esta unidade.');
+  if (!(await books(db, unit, '')).some((entry) => entry.id === book)) throw new BusinessError('Obra inválida para esta unidade. Selecione uma obra da unidade.');
   const id = await scalar<number>(db, sql`
     INSERT INTO book_copies(unit, book, name) VALUES (${unit}, ${book}, ${name.trim()}) RETURNING id
   `);
@@ -123,7 +123,7 @@ async function createCopyImpl(db: Database, unit: number, book: number, name: st
 }
 
 async function updateCopyImpl(db: Database, unit: number, id: number, book: number, name: string): Promise<Copy> {
-  if (!(await books(db, unit, '')).some((entry) => entry.id === book)) throw new BusinessError('Obra inválida para esta unidade.');
+  if (!(await books(db, unit, '')).some((entry) => entry.id === book)) throw new BusinessError('Obra inválida para esta unidade. Selecione uma obra da unidade.');
   const changed = await scalar<number>(db, sql`
     UPDATE book_copies SET book = ${book}, name = ${name.trim()} WHERE unit = ${unit} AND id = ${id} RETURNING id
   `);
@@ -160,12 +160,12 @@ export async function loans(db: Database, unit: number, openOnly: boolean): Prom
 async function loanImpl(db: Database, unit: number, copy: number, student: number, dueOn: string): Promise<Loan> {
   const target = (await copies(db, unit)).find((entry) => entry.id === copy);
   if (!target) throw new NotFoundError('Exemplar não encontrado.');
-  if (!target.available) throw new BusinessError('Exemplar já está emprestado.');
+  if (!target.available) throw new BusinessError('Exemplar já está emprestado. Escolha outro exemplar ou aguarde a devolução.');
   const validStudent = await exists(db, sql`
     SELECT EXISTS(SELECT 1 FROM people WHERE id = ${student} AND unit = ${unit}
       AND (category = 'Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person = people.id AND pr.role = 'Aluno')))
   `);
-  if (!validStudent) throw new BusinessError('Aluno inválido para esta unidade.');
+  if (!validStudent) throw new BusinessError('Aluno inválido para esta unidade. Selecione um aluno da unidade.');
   const id = await scalar<number>(db, sql`
     INSERT INTO book_loans(unit, copy, student, due_on) VALUES (${unit}, ${copy}, ${student}, ${dueOn}) RETURNING id
   `);

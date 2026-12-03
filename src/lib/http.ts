@@ -32,7 +32,7 @@ export function safeFileName(value: unknown): string {
 
 export function validateFile(file: File | null, max = MAX_FILE_SIZE): File {
   if (!file || file.size === 0) throw new BusinessError('Selecione um arquivo.');
-  if (file.size > max) throw new BusinessError(`O arquivo deve possuir no máximo ${Math.floor(max / 1024 / 1024)} MB.`);
+  if (file.size > max) throw new BusinessError(`O arquivo deve possuir no máximo ${Math.floor(max / 1024 / 1024)} MB. Envie um arquivo menor.`);
   return file;
 }
 
@@ -43,6 +43,6 @@ export async function fileBytes(file: File | null, max = MAX_FILE_SIZE): Promise
 
 export function parseId(value: string | undefined, label = 'Registro'): number {
   const id = Number(value);
-  if (!Number.isFinite(id) || id <= 0) throw new BusinessError(`${label} inválido.`);
+  if (!Number.isFinite(id) || id <= 0) throw new BusinessError(`Informe um identificador válido para ${label}.`);
   return id;
 }

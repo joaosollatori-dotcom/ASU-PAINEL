@@ -21,12 +21,12 @@ import { access } from './routes/access';
 const app = new Hono<AppEnv>();
 
 const DATABASE_ERROR_MESSAGES: Record<string, string> = {
-  '42501': 'O banco de dados bloqueou a operação por permissão ou política de acesso.',
+  '42501': 'O banco de dados bloqueou a operação por permissão ou política de acesso. Solicite ao administrador a revisão das permissões.',
   '42703': 'O banco de dados está desatualizado (coluna ausente). Aplique as migrações pendentes.',
   '42P01': 'O banco de dados está desatualizado (tabela ausente). Aplique as migrações pendentes.',
   '42P10': 'O banco de dados está desatualizado (restrição única ausente). Aplique as migrações pendentes.',
-  '23502': 'Um campo obrigatório não foi preenchido no banco de dados.',
-  '42804': 'O banco de dados tem um tipo de dado incompatível com a operação.',
+  '23502': 'Um campo obrigatório não foi preenchido no banco de dados. Preencha todos os campos obrigatórios e tente novamente.',
+  '42804': 'O banco de dados tem um tipo de dado incompatível com a operação. Verifique a migração pendente ou avise o suporte.',
 };
 
 app.use(
@@ -85,7 +85,7 @@ app.route('/', resources);
 app.notFound((c) => {
   const path = new URL(c.req.url).pathname;
   if (path.startsWith('/api/')) {
-    return c.json({ timestamp: new Date().toISOString(), status: 404, message: 'Rota não encontrada.', details: {} }, 404);
+    return c.json({ timestamp: new Date().toISOString(), status: 404, message: 'Rota não encontrada. Verifique o endereço ou volte ao início.', details: {} }, 404);
   }
   const index = new URL(c.req.url);
   index.pathname = '/index.html';
@@ -133,7 +133,7 @@ app.onError((error, c) => {
     {
       timestamp: new Date().toISOString(),
       status: 500,
-      message: DATABASE_ERROR_MESSAGES[databaseError.code ?? ''] ?? 'Erro interno ao processar a solicitação.',
+      message: DATABASE_ERROR_MESSAGES[databaseError.code ?? ''] ?? 'Erro interno ao processar a solicitação. Tente novamente; se o problema persistir, avise o suporte.',
       details: {},
     },
     500,

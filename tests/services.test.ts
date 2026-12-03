@@ -25,7 +25,7 @@ import type { AppConfig } from '../src/env';
 import { addRoles, changeRole, createPerson, roles, search as searchPeople, updatePerson } from '../src/services/people';
 import { developmentContext } from '../src/auth/context';
 import { createRequiredDocument, expectations, requiredDocuments, saveExpectation } from '../src/services/student-operations';
-import { checkConstraintMessage, unwrapDatabaseError } from '../src/lib/errors';
+import { AccessDeniedError, BusinessError, checkConstraintMessage, NotFoundError, ValidationError, unwrapDatabaseError, withResolution } from '../src/lib/errors';
 import { ensurePedagogicalSchema } from '../src/db/schema-bootstrap';
 import { eventInputSchema, lessonPlanInputSchema, parseValue } from '../src/lib/validation';
 
@@ -333,6 +333,15 @@ test('violações de check informam o campo e a regra', () => {
   assert.equal(checkConstraintMessage('classes_capacity_check'), 'A capacidade da turma deve ser maior que zero.');
   assert.equal(checkConstraintMessage('years_min_attendance_check'), 'A frequência mínima deve estar entre 0 e 100.');
   assert.match(checkConstraintMessage('nova_regra_check'), /nova regra/);
+});
+
+test('mensagens de erro sem orientação recebem uma dica de resolução', () => {
+  assert.match(new BusinessError('A nota deve estar entre 0 e 10.').message, /Corrija o valor indicado/);
+  assert.match(new NotFoundError('Horário não encontrado.').message, /Atualize a página/);
+  assert.match(new AccessDeniedError('Você não tem permissão para acessar esta turma.').message, /Solicite acesso/);
+  assert.equal(new BusinessError('Selecione a turma.').message, 'Selecione a turma.');
+  assert.match(new ValidationError({ body: 'JSON inválido.' }).details.body as string, /Revise os dados/);
+  assert.equal(withResolution('Tente novamente mais tarde.', 422), 'Tente novamente mais tarde.');
 });
 
 test('pré-matrícula de aluno existente', async () => {

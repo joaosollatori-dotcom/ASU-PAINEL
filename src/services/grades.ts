@@ -41,7 +41,7 @@ export async function diary(
 ): Promise<DiaryDay> {
   await requireClass(db, unit, classId);
   const selected = (await subjects(db, unit, classId)).find((entry) => entry.id === subjectId);
-  if (!selected) throw new BusinessError('Disciplina não pertence à turma selecionada.');
+  if (!selected) throw new BusinessError('Disciplina não pertence à turma selecionada. Selecione uma matéria da turma.');
   if (!selected.evaluationModes.includes('Notas')) throw new BusinessError('Esta matéria não utiliza notas. Use Encontros e presença.');
   const lessonDate = validDate(date);
   const day = await row<Record<string, unknown>>(db, sql`
@@ -82,12 +82,12 @@ async function saveDiaryImpl(
   entries: DiaryEntryInput[],
 ): Promise<DiaryDay> {
   const current = await diary(db, unit, classId, subjectId, date);
-  if (current.students.length === 0) throw new BusinessError('A turma não possui inscrições ativas.');
+  if (current.students.length === 0) throw new BusinessError('A turma não possui inscrições ativas. Matricule ao menos um participante antes de lançar notas.');
   const allowed = new Set(current.students.map((entry) => entry.enrollment));
   const byEnrollment = new Map<number, DiaryEntryInput>();
   for (const entry of entries) {
-    if (!allowed.has(entry.enrollment)) throw new BusinessError('Matrícula não pertence à turma.');
-    if (byEnrollment.has(entry.enrollment)) throw new BusinessError('Matrícula repetida no diário.');
+    if (!allowed.has(entry.enrollment)) throw new BusinessError('Matrícula não pertence à turma. Atualize a página e selecione uma matrícula da turma.');
+    if (byEnrollment.has(entry.enrollment)) throw new BusinessError('Matrícula repetida no diário. Remova a duplicidade e salve novamente.');
     byEnrollment.set(entry.enrollment, entry);
   }
   if (hadClass) {
@@ -99,7 +99,7 @@ async function saveDiaryImpl(
         throw new BusinessError('Informe uma nota entre 0 e 10 para os alunos presentes.');
       }
       if (entry.attendance === 'F' && entry.grade != null && (!Number.isFinite(Number(entry.grade)) || Number(entry.grade) < 0 || Number(entry.grade) > 10)) {
-        throw new BusinessError('A nota deve estar entre 0 e 10.');
+        throw new BusinessError('A nota deve estar entre 0 e 10. Informe um valor nesse intervalo.');
       }
     }
   }
@@ -133,14 +133,14 @@ async function saveDiaryEntryImpl(
 ): Promise<DiaryDay> {
   const current = await diary(db, unit, classId, subjectId, date);
   if (!current.students.some((student) => student.enrollment === enrollment)) {
-    throw new BusinessError('Matrícula não pertence à turma.');
+    throw new BusinessError('Matrícula não pertence à turma. Atualize a página e selecione uma matrícula da turma.');
   }
   if (input.attendance !== 'P' && input.attendance !== 'F') throw new BusinessError('Marque P ou F para o aluno.');
   if (input.attendance === 'P' && (input.grade == null || !Number.isFinite(Number(input.grade)) || Number(input.grade) < 0 || Number(input.grade) > 10)) {
     throw new BusinessError('Informe uma nota entre 0 e 10 para o aluno presente.');
   }
   if (input.attendance === 'F' && input.grade != null && (!Number.isFinite(Number(input.grade)) || Number(input.grade) < 0 || Number(input.grade) > 10)) {
-    throw new BusinessError('A nota deve estar entre 0 e 10.');
+    throw new BusinessError('A nota deve estar entre 0 e 10. Informe um valor nesse intervalo.');
   }
   const dayId = Number(await scalar<number>(db, sql`
     INSERT INTO diary_days(unit, class, subject, lesson_date, had_class)
@@ -166,7 +166,7 @@ async function removeDiaryEntryImpl(
 ): Promise<DiaryDay> {
   const current = await diary(db, unit, classId, subjectId, date);
   if (!current.students.some((student) => student.enrollment === enrollment)) {
-    throw new BusinessError('Matrícula não pertence à turma.');
+    throw new BusinessError('Matrícula não pertence à turma. Atualize a página e selecione uma matrícula da turma.');
   }
   await db.execute(sql`
     DELETE FROM diary_entries

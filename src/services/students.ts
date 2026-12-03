@@ -508,11 +508,11 @@ async function findGuardian(db: Database, unit: number, input: GuardianInput): P
 function validate(input: StudentInput, allowIncomplete = false): void {
   if (!input.birth && !allowIncomplete) throw new BusinessError('Informe a data de nascimento do aluno.');
   const cpf = digits(input.cpf);
-  if (cpf !== '' && !validCpf(cpf)) throw new BusinessError('CPF do aluno inválido.');
+  if (cpf !== '' && !validCpf(cpf)) throw new BusinessError('CPF do aluno inválido. Confira os 11 dígitos.');
   const cep = digits(input.postalCode);
-  if (cep !== '' && cep.length !== 8) throw new BusinessError('CEP deve possuir 8 números.');
+  if (cep !== '' && cep.length !== 8) throw new BusinessError('CEP deve possuir 8 números. Informe os 8 dígitos.');
   if (clean(input.state).toUpperCase() !== '' && clean(input.state).toUpperCase().length !== 2) {
-    throw new BusinessError('UF do endereço deve possuir 2 letras.');
+    throw new BusinessError('UF do endereço deve possuir 2 letras. Informe a sigla do estado.');
   }
 }
 

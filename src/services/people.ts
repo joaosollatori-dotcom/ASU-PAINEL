@@ -91,7 +91,7 @@ async function createPersonImpl(db: Database, unit: number, input: PersonInput):
 async function updatePersonImpl(db: Database, unit: number, id: number, input: PersonInput): Promise<Person> {
   const current = await requirePerson(db, unit, id);
   if (current.category !== input.category) {
-    throw new BusinessError('A categoria deste cadastro não pode ser alterada sem revisar seus vínculos.');
+    throw new BusinessError('A categoria deste cadastro não pode ser alterada sem revisar seus vínculos. Remova os vínculos ou crie outro cadastro.');
   }
   await db.execute(sql`
     UPDATE people SET category = ${input.category.trim()}, name = ${input.name.trim()}, email = ${clean(input.email)},
@@ -113,7 +113,7 @@ export async function roles(db: Database, unit: number, id: number): Promise<str
 
 async function changeRoleImpl(db: Database, unit: number, id: number, role: string): Promise<Person> {
   const person = await requirePerson(db, unit, id);
-  if (!PERSON_ROLES.includes(role as (typeof PERSON_ROLES)[number])) throw new BusinessError('Papel inválido.');
+  if (!PERSON_ROLES.includes(role as (typeof PERSON_ROLES)[number])) throw new BusinessError('Papel inválido. Escolha um dos papéis disponíveis na lista.');
   if (role === 'Aluno' && person.birth.trim() === '') throw new BusinessError('Complete o nascimento antes de vincular como participante.');
   if (person.category !== role) {
     await db.execute(sql`UPDATE people SET category = ${role} WHERE unit = ${unit} AND id = ${id}`);
@@ -126,7 +126,7 @@ async function addRolesImpl(db: Database, unit: number, id: number, input: strin
   const person = await requirePerson(db, unit, id);
   if (!input) throw new BusinessError('Selecione os papéis.');
   for (const role of input) {
-    if (!PERSON_ROLES.includes(role as (typeof PERSON_ROLES)[number])) throw new BusinessError('Papel inválido.');
+    if (!PERSON_ROLES.includes(role as (typeof PERSON_ROLES)[number])) throw new BusinessError('Papel inválido. Escolha um dos papéis disponíveis na lista.');
     if (role === 'Aluno' && person.birth.trim() === '') throw new BusinessError('Complete o nascimento antes de vincular como participante.');
     await db.execute(sql`INSERT INTO person_roles(person, role) VALUES (${id}, ${role}) ON CONFLICT DO NOTHING`);
   }
@@ -148,7 +148,7 @@ export async function photo(db: Database, unit: number, id: number): Promise<{ d
   const found = await row<Record<string, unknown>>(db, sql`
     SELECT photo data, photo_mime mime_type FROM people WHERE unit = ${unit} AND id = ${id} AND photo IS NOT NULL
   `);
-  if (!found) throw new NotFoundError('Esta pessoa ainda não possui foto.');
+  if (!found) throw new NotFoundError('Esta pessoa ainda não possui foto. Envie uma imagem no cadastro.');
   return { data: toBytes(found.data), mimeType: String(found.mime_type ?? 'application/octet-stream') };
 }
 
@@ -179,7 +179,7 @@ function toBytes(value: unknown): Uint8Array {
 
 async function readPhoto(file: File | null): Promise<{ data: Uint8Array; mimeType: string }> {
   if (!file || file.size === 0) throw new BusinessError('Selecione uma imagem.');
-  if (file.size > 2 * 1024 * 1024) throw new BusinessError('A foto deve ter no máximo 2 MB.');
+  if (file.size > 2 * 1024 * 1024) throw new BusinessError('A foto deve ter no máximo 2 MB. Envie uma imagem menor.');
   const mime = clean(file.type).toLowerCase();
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) throw new BusinessError('Envie uma imagem JPEG, PNG ou WebP.');
   return { data: new Uint8Array(await file.arrayBuffer()), mimeType: mime };

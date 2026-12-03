@@ -84,8 +84,8 @@ export async function saveAttendance(
 ): Promise<Attendance[]> {
   const roster = await attendance(db, unit, schoolClass, meeting);
   for (const entry of entries) {
-    if (!roster.some((item) => item.enrollment === entry.enrollment)) throw new BusinessError('Participante fora da lista deste encontro.');
-    if (!['Não registrada', 'Presente', 'Ausente', 'Ausência justificada'].includes(entry.status)) throw new BusinessError('Presença inválida.');
+    if (!roster.some((item) => item.enrollment === entry.enrollment)) throw new BusinessError('Participante fora da lista deste encontro. Atualize a página e use a lista atual.');
+    if (!['Não registrada', 'Presente', 'Ausente', 'Ausência justificada'].includes(entry.status)) throw new BusinessError('Presença inválida. Escolha Não registrada, Presente, Ausente ou Ausência justificada.');
     const notes = entry.notes == null ? '' : entry.notes.trim();
     if (entry.status === 'Ausência justificada' && notes === '') throw new BusinessError('Informe a justificativa da ausência.');
     await db.execute(sql`
@@ -104,6 +104,6 @@ export async function saveAttendance(
 async function validateSubject(db: Database, unit: number, schoolClass: number, subject: number | null): Promise<void> {
   if (subject == null) return;
   if (!(await subjects(db, unit, schoolClass)).some((entry) => entry.id === subject)) {
-    throw new BusinessError('Matéria não pertence à turma selecionada.');
+    throw new BusinessError('Matéria não pertence à turma selecionada. Selecione uma matéria da turma.');
   }
 }

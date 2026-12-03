@@ -172,7 +172,7 @@ async function createPhaseImpl(db: Database, unit: number, year: number, input: 
     if (Number(duplicate.position) === input.position) {
       throw new BusinessError('Já existe uma fase nesta ordem no ano letivo. Escolha outra ordem.');
     }
-    throw new BusinessError('Já existe uma fase com este nome no ano letivo.');
+    throw new BusinessError('Já existe uma fase com este nome no ano letivo. Escolha outro nome.');
   }
   const id = await scalar<number>(db, sql`
     INSERT INTO enrollment_phases(unit, year, name, phase_type, position, required, active)
@@ -267,17 +267,17 @@ async function createApplicationImpl(
 ): Promise<Application> {
   await requireYear(db, unit, input.year);
   const configured = await settings(db, unit, input.year);
-  if (!configured.portalEnabled) throw new BusinessError('O portal de inscrições está fechado neste período.');
-  if (input.kind === 'Rematrícula' && !configured.reenrollmentEnabled) throw new BusinessError('A rematrícula está fechada neste período.');
+  if (!configured.portalEnabled) throw new BusinessError('O portal de inscrições está fechado neste período. Aguarde a abertura ou fale com a secretaria.');
+  if (input.kind === 'Rematrícula' && !configured.reenrollmentEnabled) throw new BusinessError('A rematrícula está fechada neste período. Aguarde a abertura ou fale com a secretaria.');
   if (input.desiredClass != null) {
     const target = await requireClass(db, unit, input.desiredClass);
-    if (target.year !== input.year) throw new BusinessError('Turma e ano letivo não correspondem.');
+    if (target.year !== input.year) throw new BusinessError('Turma e ano letivo não correspondem. Selecione uma turma do ano informado.');
   }
-  if (!['Nova matrícula', 'Rematrícula'].includes(input.kind)) throw new BusinessError('Tipo de inscrição inválido.');
+  if (!['Nova matrícula', 'Rematrícula'].includes(input.kind)) throw new BusinessError('Tipo de inscrição inválido. Escolha Nova matrícula ou Rematrícula.');
   const existing = input.studentId == null ? null : await requireStudent(db, unit, input.studentId);
   const student = existing?.student ?? input.student;
   const cpfDigits = clean(student.cpf).replace(/\D/g, '');
-  if (cpfDigits !== '' && !validCpf(cpfDigits)) throw new BusinessError('CPF do aluno inválido.');
+  if (cpfDigits !== '' && !validCpf(cpfDigits)) throw new BusinessError('CPF do aluno inválido. Confira os 11 dígitos.');
   const guardian = existing ? existing.guardians[0] ?? null : primaryGuardian(input.student);
   const relationship = existing && guardian && 'relationship' in guardian ? clean(guardian.relationship) : guardian ? guardianRelationship(input.student, guardian) : '';
   const birth = student.birth && /^\d{4}-\d{2}-\d{2}$/.test(student.birth) ? student.birth : null;
@@ -302,7 +302,7 @@ async function preEnrollImpl(db: Database, unit: number, studentId: number): Pro
     SELECT EXISTS(SELECT 1 FROM enrollment_applications WHERE unit = ${unit} AND year = ${target.id} AND student = ${studentId}
       AND status NOT IN ('Cancelada', 'Indeferida'))
   `);
-  if (already) throw new BusinessError(`Este participante já possui pré-matrícula para ${target.name}.`);
+  if (already) throw new BusinessError(`Este participante já possui pré-matrícula para ${target.name}. Consulte a inscrição existente.`);
   const student = detail.student;
   const birth = student.birth && /^\d{4}-\d{2}-\d{2}$/.test(student.birth) ? student.birth : null;
   if (!birth) throw new BusinessError('Informe a data de nascimento antes de registrar a pré-matrícula.');
@@ -375,7 +375,7 @@ async function addApplicationDocumentImpl(
 ): Promise<ApplicationDocument[]> {
   const application = await requireApplication(db, unit, id);
   if (application.createdEnrollment != null) throw new BusinessError('A inscrição já foi convertida. Use os documentos do participante.');
-  if (clean(type) === '' || !['Entregue', 'Validado', 'Dispensado'].includes(status)) throw new BusinessError('Documento ou situação inválida.');
+  if (clean(type) === '' || !['Entregue', 'Validado', 'Dispensado'].includes(status)) throw new BusinessError('Documento ou situação inválida. Selecione o tipo e uma situação válida.');
   const waived = status === 'Dispensado';
   if (waived && clean(notes) === '') throw new BusinessError('Justifique a dispensa.');
   if (!waived && (!file || file.size === 0 || file.size > MAX_FILE_SIZE)) throw new BusinessError('Envie um arquivo de até 10 MB.');
@@ -394,7 +394,7 @@ export async function applicationFile(db: Database, unit: number, id: number, do
     SELECT file_name "fileName", coalesce(mime_type, 'application/octet-stream') "mimeType", content
     FROM application_documents WHERE id = ${document} AND unit = ${unit} AND application = ${id} AND content IS NOT NULL
   `);
-  if (!found) throw new NotFoundError('Arquivo não encontrado.');
+  if (!found) throw new NotFoundError('Arquivo não encontrado. Atualize a página e tente novamente.');
   return { fileName: String(found.fileName ?? 'documento.bin'), mimeType: String(found.mimeType ?? 'application/octet-stream'), content: toBytes(found.content) };
 }
 
@@ -415,14 +415,14 @@ async function checkRequiredDocuments(db: Database, unit: number, application: A
                        AND sd.document_type = r.name AND sd.status = 'Validado'))
   `);
   if (missing.length > 0) {
-    throw new BusinessError(`Documentos aguardando validação ou dispensa justificada: ${missing.map((entry) => String(entry.name)).join(', ')}`);
+    throw new BusinessError(`Documentos aguardando validação ou dispensa justificada: ${missing.map((entry) => String(entry.name)).join(', ')}. Regularize os documentos antes de deferir.`);
   }
 }
 
 async function updateApplicationStatusImpl(db: Database, unit: number, id: number, status: string, reviewNotes: string): Promise<Application> {
   const current = await requireApplication(db, unit, id);
-  if (!APPLICATION_STATUSES.includes(status)) throw new BusinessError('Situação de inscrição inválida.');
-  if (current.status === 'Convertida') throw new BusinessError('Inscrição já convertida em matrícula.');
+  if (!APPLICATION_STATUSES.includes(status)) throw new BusinessError('Situação de inscrição inválida. Escolha uma situação permitida na lista.');
+  if (current.status === 'Convertida') throw new BusinessError('Inscrição já convertida em matrícula. Consulte a matrícula gerada.');
   if (status === 'Deferida') await checkRequiredDocuments(db, unit, current);
   await db.execute(sql`
     UPDATE enrollment_applications SET status = ${status}, review_notes = ${clean(reviewNotes)}, reviewed_at = now()
@@ -435,17 +435,17 @@ async function updateApplicationStatusImpl(db: Database, unit: number, id: numbe
 async function convertApplicationImpl(db: Database, unit: number, id: number, schoolClass: number, origin: string): Promise<Enrollment> {
   const application = await requireApplication(db, unit, id);
   if (application.status !== 'Deferida') throw new BusinessError('Defira a inscrição antes de convertê-la em matrícula.');
-  if (application.createdEnrollment != null) throw new BusinessError('Inscrição já convertida.');
+  if (application.createdEnrollment != null) throw new BusinessError('Inscrição já convertida. Consulte a matrícula gerada.');
   await checkRequiredDocuments(db, unit, application);
   const target = await requireClass(db, unit, schoolClass);
-  if (target.year !== application.year) throw new BusinessError('A turma deve pertencer ao período da inscrição.');
+  if (target.year !== application.year) throw new BusinessError('A turma deve pertencer ao período da inscrição. Selecione uma turma do ano da inscrição.');
   const student = application.student != null
     ? await requireStudent(db, unit, application.student)
     : await createStudent(db, unit, JSON.parse(application.formData) as StudentInput, { allowIncomplete: true });
   const active = await exists(db, sql`
     SELECT EXISTS(SELECT 1 FROM enrollments WHERE unit = ${unit} AND student = ${student.student.id} AND year = ${application.year} AND status = 'Ativa')
   `);
-  if (active) throw new BusinessError('Este participante já possui matrícula ativa neste período.');
+  if (active) throw new BusinessError('Este participante já possui matrícula ativa neste período. Cancele a matrícula atual antes de criar outra.');
   const enrollment = await createEnrollment(db, unit, student.student.id, schoolClass, defaulted(origin, application.origin));
   await db.execute(sql`
     UPDATE enrollment_applications SET status = 'Convertida', reviewed_at = now(),
@@ -508,7 +508,7 @@ async function createInvitationImpl(
 ): Promise<Invitation> {
   const enrollment = await requireEnrollment(db, unit, enrollmentId);
   if (input.destinationClass != null) await requireClass(db, unit, input.destinationClass);
-  if (!['Link', 'E-mail', 'WhatsApp'].includes(input.channel)) throw new BusinessError('Canal de envio inválido.');
+  if (!['Link', 'E-mail', 'WhatsApp'].includes(input.channel)) throw new BusinessError('Canal de envio inválido. Escolha Link, E-mail ou WhatsApp.');
   const days = input.validDays == null ? 30 : Math.max(1, Math.min(input.validDays, 120));
   const id = await scalar<number>(db, sql`
     INSERT INTO reenrollment_invitations(unit, enrollment, guardian, channel, destination_class, expires_at)
@@ -530,14 +530,14 @@ async function acceptInvitationImpl(db: Database, token: string, destinationClas
   const invitation = await invitationByToken(db, token);
   if (invitation.expiresAt && new Date(invitation.expiresAt).getTime() < Date.now()) {
     await db.execute(sql`UPDATE reenrollment_invitations SET status = 'Expirado' WHERE id = ${invitation.id}`);
-    throw new BusinessError('Este link de rematrícula expirou.');
+    throw new BusinessError('Este link de rematrícula expirou. Solicite um novo link à secretaria.');
   }
-  if (['Aceito', 'Cancelado', 'Expirado'].includes(invitation.status)) throw new BusinessError('Este link de rematrícula não está disponível.');
+  if (['Aceito', 'Cancelado', 'Expirado'].includes(invitation.status)) throw new BusinessError('Este link de rematrícula não está disponível. Solicite um novo link à secretaria.');
   const destination = invitation.destinationClass ?? destinationClass;
   if (destination == null) throw new BusinessError('Selecione a turma da rematrícula.');
   const target = await requireClass(db, invitation.unit, destination);
   const configured = await settings(db, invitation.unit, target.year);
-  if (!configured.reenrollmentEnabled) throw new BusinessError('A rematrícula online está fechada no período de destino.');
+  if (!configured.reenrollmentEnabled) throw new BusinessError('A rematrícula online está fechada no período de destino. Aguarde a abertura ou fale com a secretaria.');
   const created = await reenroll(db, invitation.unit, invitation.enrollment, destination);
   await db.execute(sql`UPDATE reenrollment_invitations SET status = 'Aceito', accepted_at = now() WHERE id = ${invitation.id}`);
   await event(db, invitation.unit, created.id, null, created.student, 'REMATRÍCULA_ONLINE_CONCLUÍDA', 'Link aceito pelo responsável.');
@@ -580,7 +580,7 @@ async function event(
 }
 
 function validatePhase(phaseType: string): void {
-  if (!PHASE_TYPES.includes(phaseType)) throw new BusinessError('Tipo de fase inválido.');
+  if (!PHASE_TYPES.includes(phaseType)) throw new BusinessError('Tipo de fase inválido. Escolha Cadastro, Documentos, Análise, Financeiro, Enturmação ou Conclusão.');
 }
 
 function primaryGuardian(student: StudentInput): GuardianInput | null {

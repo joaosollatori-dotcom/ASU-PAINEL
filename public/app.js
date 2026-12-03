@@ -400,7 +400,7 @@ const authInitials = name => (name || "AS").split(/\s+/).filter(Boolean).slice(0
 
 async function request(path, options = {}) {
   if (previewApi) return previewApi.request(path, options);
-  if (!apiBase) throw new Error("Configure a URL da API para usar o painel.");
+  if (!apiBase) throw new Error("Configure a URL da API para usar o painel. Abra Configuração > Conexão com a API e informe o endereço.");
   const method = (options.method || "GET").toUpperCase();
   const cacheable = method === "GET" && !options.body && options.cache !== false && !options._retry;
   const cacheKey = `${currentUnit}|${path}`;
@@ -422,7 +422,7 @@ async function request(path, options = {}) {
       auth = null;
     }
     const body = response.status === 204 ? null : await response.json().catch(() => null);
-    if (!response.ok) { console.error("Now API", path, response.status, body); const error = new Error(body?.message || `Falha HTTP ${response.status}.`); error.status=response.status;error.fields=body?.fields||{};throw error; }
+    if (!response.ok) { console.error("Now API", path, response.status, body); const error = new Error(body?.message || `Falha HTTP ${response.status}. Tente novamente; se o problema persistir, avise o suporte.`); error.status=response.status;error.fields=body?.fields||{};throw error; }
     if (method !== "GET") responseCache.clear();
     else if (cacheable) responseCache.set(cacheKey, {body, expiresAt: Date.now() + 15_000});
     return body;
@@ -864,7 +864,7 @@ function showEnrollmentMain(card, anchor, focusOperations=false) {
 function showEnrollmentOperation(card, anchor, operation) {
   const ctx=window.enrollmentContext||{};
   const origin=(ctx.active||[]).find(item=>item.id===Number(anchor.dataset.enrollment));
-  if(!origin){toast("Matrícula não encontrada.");return;}
+  if(!origin){toast("Matrícula não encontrada. Atualize a página e selecione uma matrícula existente.");return;}
   const titles={"class-transfer-form":"Transferir turma","reenrollment-form":"Inscrever em outro período","unit-transfer-form":"Transferir unidade","invitation-form":"Gerar convite"};
   const classOptions=items=>options(items.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})));
   let fields="",submitLabel="";
@@ -1026,7 +1026,7 @@ function setupAdvancedSearch(route) {
         }).filter(item=>item.term);
       };
       genericForm.onsubmit=event=>{event.preventDefault();updateGenericRows();updateFilterCount();applySearch();};
-      genericForm.querySelector("[data-add-universal-filter]").onclick=()=>{if(rowsHost.children.length>=8){toast("Limite de 8 filtros por tela.");return;}addRow();rowsHost.lastElementChild?.querySelector("select")?.focus({preventScroll:true});};
+      genericForm.querySelector("[data-add-universal-filter]").onclick=()=>{if(rowsHost.children.length>=8){toast("Limite de 8 filtros por tela. Remova um filtro antes de adicionar outro.");return;}addRow();rowsHost.lastElementChild?.querySelector("select")?.focus({preventScroll:true});};
       addRow();
       slot.append(genericForm);
     }
@@ -2372,7 +2372,7 @@ async function bind(route) {
   const lessonForm=$("#lesson-plan-form");
   const lessonAttachments=lessonForm?.querySelector('[name="attachments"]');
   if(lessonAttachments)lessonAttachments.addEventListener("change",()=>{const files=[...lessonAttachments.files||[]],existing=Number(lessonForm.dataset.attachments||0),oversized=files.find(file=>file.size>50*1024*1024);if(files.length+existing>5){toast("Selecione no máximo 5 anexos no total.");lessonAttachments.value="";}else if(oversized){toast(`${oversized.name} excede 50 MB.`);lessonAttachments.value="";}});
-  if(lessonForm)lessonForm.onsubmit=async event=>{event.preventDefault();try{const missingTag=[["bnccSkills","Habilidades"],["methodology","Metodologia"],["activities","Atividades"]].find(([field])=>{const wrapper=lessonForm.querySelector(`[data-tag-field="${field}"]`),control=wrapper?.querySelector(`[name="${field}"]`),filled=String(control?.value||"").trim();wrapper?.classList.toggle("is-invalid",!filled);return !filled;});if(missingTag){toast(`Informe ${missingTag[1]}.`);lessonForm.querySelector(`[data-tag-field="${missingTag[0]}"] .tag-entry-input`)?.focus();return;}if(!String(lessonForm.elements.title.value||"").trim())lessonForm.elements.title.value=`Planejamento sem título (${randomCode(4)})`;const raw=Object.fromEntries(new FormData(lessonForm));const files=[...(lessonForm.querySelector('[name="attachments"]')?.files||[])];delete raw.attachments;const existingAttachments=Number(lessonForm.dataset.attachments||0);if(files.length+existingAttachments>5)throw new Error("O planejamento permite no máximo 5 anexos.");const oversized=files.find(file=>file.size>50*1024*1024);if(oversized)throw new Error(`O arquivo ${oversized.name} excede 50 MB.`);const payload={...raw,classId:raw.classId?Number(raw.classId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,subjectId:raw.subjectId?Number(raw.subjectId):null,parentId:raw.parentId?Number(raw.parentId):null,scheduledOn:raw.scheduledOn||null,referenceStart:raw.referenceStart||null,referenceEnd:raw.referenceEnd||null,bnccSkills:String(raw.bnccSkills||"").split(",").map(item=>item.trim()).filter(Boolean),materialIds:String(raw.materialIds||"").split(",").map(item=>Number(item)).filter(item=>Number.isFinite(item)&&item>0)};for(const key of Object.keys(payload))if(key.startsWith("materialDraft"))delete payload[key];delete payload.status;const id=lessonForm.dataset.plan;const plan=await request(`/api/v1/units/${currentUnit}/lesson-plans${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});for(const file of files){const multipart=new FormData();multipart.append("file",file);await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/attachments`,{method:"POST",body:multipart});}saved(lessonForm);toast(files.length?`Planejamento salvo com ${files.length} arquivo(s).`:"Planejamento salvo.");pendingFormView=null;lastFormView=null;location.hash=lessonRoute();await render();}catch(error){reportError(error);}};
+  if(lessonForm)lessonForm.onsubmit=async event=>{event.preventDefault();try{const missingTag=[["bnccSkills","Habilidades"],["methodology","Metodologia"],["activities","Atividades"]].find(([field])=>{const wrapper=lessonForm.querySelector(`[data-tag-field="${field}"]`),control=wrapper?.querySelector(`[name="${field}"]`),filled=String(control?.value||"").trim();wrapper?.classList.toggle("is-invalid",!filled);return !filled;});if(missingTag){toast(`Informe ${missingTag[1]}.`);lessonForm.querySelector(`[data-tag-field="${missingTag[0]}"] .tag-entry-input`)?.focus();return;}if(!String(lessonForm.elements.title.value||"").trim())lessonForm.elements.title.value=`Planejamento sem título (${randomCode(4)})`;const raw=Object.fromEntries(new FormData(lessonForm));const files=[...(lessonForm.querySelector('[name="attachments"]')?.files||[])];delete raw.attachments;const existingAttachments=Number(lessonForm.dataset.attachments||0);if(files.length+existingAttachments>5)throw new Error("O planejamento permite no máximo 5 anexos. Remova um anexo antes de adicionar outro.");const oversized=files.find(file=>file.size>50*1024*1024);if(oversized)throw new Error(`O arquivo ${oversized.name} excede 50 MB. Envie um arquivo menor.`);const payload={...raw,classId:raw.classId?Number(raw.classId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,subjectId:raw.subjectId?Number(raw.subjectId):null,parentId:raw.parentId?Number(raw.parentId):null,scheduledOn:raw.scheduledOn||null,referenceStart:raw.referenceStart||null,referenceEnd:raw.referenceEnd||null,bnccSkills:String(raw.bnccSkills||"").split(",").map(item=>item.trim()).filter(Boolean),materialIds:String(raw.materialIds||"").split(",").map(item=>Number(item)).filter(item=>Number.isFinite(item)&&item>0)};for(const key of Object.keys(payload))if(key.startsWith("materialDraft"))delete payload[key];delete payload.status;const id=lessonForm.dataset.plan;const plan=await request(`/api/v1/units/${currentUnit}/lesson-plans${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});for(const file of files){const multipart=new FormData();multipart.append("file",file);await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/attachments`,{method:"POST",body:multipart});}saved(lessonForm);toast(files.length?`Planejamento salvo com ${files.length} arquivo(s).`:"Planejamento salvo.");pendingFormView=null;lastFormView=null;location.hash=lessonRoute();await render();}catch(error){reportError(error);}};
   const planAction=async(id,action,body={})=>{try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${id}/${action}`,{method:"POST",body:JSON.stringify(body)});toast("Planejamento atualizado.");await render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-submit-plan]").forEach(button=>button.onclick=()=>planAction(button.dataset.submitPlan,"submit"));
   document.querySelectorAll("[data-start-review]").forEach(button=>button.onclick=()=>planAction(button.dataset.startReview,"start-review"));
@@ -2572,7 +2572,7 @@ async function bind(route) {
     };
     updateApplicationClasses(applicationForm);
   }
-  const documentForm=$("#document-form"); if(documentForm)documentForm.onsubmit=async event=>{event.preventDefault();try{const raw=new FormData(documentForm);const student=Number(raw.get("student")||documentForm.dataset.student);if(!student)throw new Error("Selecione um participante antes de anexar.");const file=raw.get("file");if(file?.size>10*1024*1024)throw new Error("O limite é 10 MB por arquivo.");const multipart=new FormData();multipart.append("data",new Blob([JSON.stringify({documentType:raw.get("documentType"),displayName:raw.get("displayName"),status:raw.get("status"),returnedOn:null,notes:raw.get("notes")||"",enrollment:null})],{type:"application/json"}));multipart.append("file",raw.get("file"));await request(`/api/v1/units/${currentUnit}/students/${student}/documents`,{method:"POST",body:multipart});saved(documentForm);$("#document-dialog")?.close();toast("Documento salvo.");await render();}catch(error){reportError(error);}};
+  const documentForm=$("#document-form"); if(documentForm)documentForm.onsubmit=async event=>{event.preventDefault();try{const raw=new FormData(documentForm);const student=Number(raw.get("student")||documentForm.dataset.student);if(!student)throw new Error("Selecione um participante antes de anexar.");const file=raw.get("file");if(file?.size>10*1024*1024)throw new Error("O limite é 10 MB por arquivo. Envie um arquivo menor.");const multipart=new FormData();multipart.append("data",new Blob([JSON.stringify({documentType:raw.get("documentType"),displayName:raw.get("displayName"),status:raw.get("status"),returnedOn:null,notes:raw.get("notes")||"",enrollment:null})],{type:"application/json"}));multipart.append("file",raw.get("file"));await request(`/api/v1/units/${currentUnit}/students/${student}/documents`,{method:"POST",body:multipart});saved(documentForm);$("#document-dialog")?.close();toast("Documento salvo.");await render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-open-document]").forEach(button=>button.onclick=()=>{const dialog=$("#document-dialog");if(!dialog)return;dialog.showModal();dialog.querySelector('[name="student"]')?.focus();});
   document.querySelectorAll("[data-close-document]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
   document.querySelectorAll("[data-document-delete]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o documento ${button.dataset.name} deste participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.student}/documents/${button.dataset.documentDelete}`,{method:"DELETE"});toast("Documento excluído.");await render();}catch(error){reportError(error);}});
@@ -3502,7 +3502,7 @@ function enhanceTagFields(root) {
       const exists = texts().some(node => node.textContent.toLocaleLowerCase("pt-BR") === clean.toLocaleLowerCase("pt-BR"));
       if (exists) { sync(); return; }
       if (enforceLimit && max && texts().length >= max) {
-        toast(`Limite de ${max} itens neste campo.`);
+        toast(`Limite de ${max} itens neste campo. Remova um item antes de adicionar outro.`);
         return;
       }
       const item = document.createElement("li");
@@ -3586,7 +3586,7 @@ function enhanceResourceFields(root) {
         data.append("siteUrl", valueOf("materialDraftSite"));
         const files = form.querySelector('[name="materialDraftFiles"]').files;
         for (const file of files) {
-          if (file.size > 10 * 1024 * 1024) throw new Error("O limite é 10 MB por arquivo.");
+          if (file.size > 10 * 1024 * 1024) throw new Error("O limite é 10 MB por arquivo. Envie um arquivo menor.");
           data.append("files", file);
         }
         const material = await request(`/api/v1/units/${currentUnit}/lesson-materials`, { method: "POST", body: data });
@@ -3801,7 +3801,7 @@ async function consumeMagicLink() {
   const accessToken=values.get("access_token");
   if(!accessToken) {
     if(values.get("error")) {
-      toast(values.get("error_description")||"Link de acesso inválido.");
+      toast(values.get("error_description")||"Link de acesso inválido. Solicite um novo link ou entre com código.");
       history.replaceState(null,"","#entrar");activeHash="#entrar";
     }
     return false;

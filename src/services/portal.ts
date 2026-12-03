@@ -24,7 +24,7 @@ export interface PortalView {
 }
 
 export async function portal(db: Database, context: AuthContext, unit: number): Promise<PortalView> {
-  if (!context.allowedUnits.includes(unit)) throw new BusinessError('Unidade não autorizada.');
+  if (!context.allowedUnits.includes(unit)) throw new BusinessError('Unidade não autorizada. Selecione uma unidade do seu acesso.');
   const unitRow = await query<Record<string, unknown>>(db, sql`SELECT id, name FROM units WHERE id = ${unit}`);
   if (!unitRow.length) throw new BusinessError('Unidade não encontrada.');
   const base = { unit: { id: Number(unitRow[0].id), name: String(unitRow[0].name ?? '') } };

@@ -8,7 +8,7 @@ const optionalInt = z.union([z.number(), z.string(), z.null()]).optional().trans
   if (value == null || value === '') return null;
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) {
-    ctx.addIssue({ code: 'custom', message: 'Número inválido.' });
+    ctx.addIssue({ code: 'custom', message: 'Informe um número válido, sem letras ou símbolos.' });
     return z.NEVER;
   }
   return Math.trunc(parsed);
@@ -16,7 +16,7 @@ const optionalInt = z.union([z.number(), z.string(), z.null()]).optional().trans
 const optionalDate = z.union([z.string(), z.null()]).optional().transform((value, ctx) => {
   if (value == null || value === '') return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    ctx.addIssue({ code: 'custom', message: 'Data inválida.' });
+    ctx.addIssue({ code: 'custom', message: 'Informe uma data válida no formato AAAA-MM-DD.' });
     return z.NEVER;
   }
   return value;
@@ -200,7 +200,7 @@ export const copyInputSchema = z.object({
 export const loanInputSchema = z.object({
   copy: z.coerce.number().int(),
   student: z.coerce.number().int(),
-  dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.'),
+  dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Informe uma data válida no formato AAAA-MM-DD.'),
 });
 
 export const stockItemInputSchema = z.object({
@@ -378,7 +378,7 @@ export const invitationInputSchema = z.object({
 });
 
 export const meetingInputSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.'),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Informe uma data válida no formato AAAA-MM-DD.'),
   topic: z.string().min(1, 'Informe o tema.'),
   subject: optionalInt,
 });
@@ -508,13 +508,35 @@ export async function parseBody<T>(c: Context, schema: z.ZodType<T>): Promise<T>
   return parseValue(schema, raw);
 }
 
+function validationMessage(issue: z.ZodIssue): string {
+  const detail = issue as z.ZodIssue & { minimum?: unknown; maximum?: unknown };
+  switch (issue.code) {
+    case 'invalid_type':
+      return 'Preencha este campo com um valor válido.';
+    case 'too_small':
+      return detail.minimum == null ? 'Informe um valor dentro do mínimo exigido.' : `Informe um valor maior ou igual a ${String(detail.minimum)}.`;
+    case 'too_big':
+      return detail.maximum == null ? 'Informe um valor dentro do máximo permitido.' : `Informe um valor menor ou igual a ${String(detail.maximum)}.`;
+    case 'invalid_format':
+      return 'Informe um valor no formato esperado.';
+    case 'invalid_value':
+      return 'Escolha uma das opções válidas.';
+    case 'invalid_union':
+      return 'Informe um valor válido para este campo.';
+    case 'unrecognized_keys':
+      return 'Remova os campos não reconhecidos e tente novamente.';
+    default:
+      return issue.message;
+  }
+}
+
 export function parseValue<T>(schema: z.ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(raw ?? {});
   if (!parsed.success) {
     const details: Record<string, string> = {};
     for (const issue of parsed.error.issues) {
       const key = issue.path.length ? issue.path.join('.') : 'body';
-      if (!(key in details)) details[key] = issue.message;
+      if (!(key in details)) details[key] = validationMessage(issue);
     }
     throw new ValidationError(details);
   }
