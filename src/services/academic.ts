@@ -3,7 +3,6 @@ import { BusinessError, NotFoundError } from '../lib/errors';
 import { clean, dateOnly } from '../lib/values';
 import { requireUnit } from './network';
 
-const MODES = ['Não definido', 'Notas', 'Frequência', 'Descritivo', 'Sem classificação'];
 
 export interface AcademicYear {
   id: number;
@@ -223,7 +222,8 @@ async function updateYearImpl(db: Database, unit: number, id: number, input: Yea
 async function updateClassImpl(db: Database, unit: number, id: number, input: ClassInput): Promise<SchoolClass> {
   const current = await requireClass(db, unit, id);
   await requireYear(db, unit, input.year);
-  const { groupName, section } = classParts(input.name, input.section);
+  const { groupName } = classParts(input.name, '');
+  const section = clean(input.section) || current.section;
   const displayName = section ? `${groupName} ${section}` : groupName;
   await ensureUniqueClassName(db, unit, input.year, displayName, id);
   if (input.capacity < current.occupied) throw new BusinessError('Capacidade inferior ao número de inscrições ativas.');
@@ -386,17 +386,10 @@ function normalizeModes(values: string[] | undefined, legacy?: string | null): s
   if (selected.length > 0) {
     const unique = [...new Set(selected)];
     if (unique.length < 2) throw new BusinessError('Selecione pelo menos duas formas de acompanhamento.');
-    for (const mode of unique) {
-      if (mode === 'Não definido' || !MODES.includes(mode)) throw new BusinessError('Modalidade de acompanhamento inválida.');
-    }
     return unique;
   }
   const inherited = splitModes(legacy);
-  if (inherited.length === 0) return ['Não definido'];
-  for (const mode of inherited) {
-    if (!MODES.includes(mode)) throw new BusinessError('Modalidade de acompanhamento inválida.');
-  }
-  return inherited;
+  return inherited.length === 0 ? ['Não definido'] : inherited;
 }
 
 async function validateTeacher(db: Database, unit: number, teacher: number | null): Promise<void> {

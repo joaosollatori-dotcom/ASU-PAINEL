@@ -140,11 +140,12 @@ BEGIN
 END $$`;
 
 const EVALUATION_KEY = 'evaluation-modes-20261203';
+const EVALUATION_TEXT_KEY = 'evaluation-text-20261203170000';
 const EVALUATION_MODES = [
   'ALTER TABLE classes DROP CONSTRAINT IF EXISTS classes_evaluation_mode_check',
   'ALTER TABLE subjects DROP CONSTRAINT IF EXISTS subjects_evaluation_mode_check',
-  "ALTER TABLE classes ADD CONSTRAINT classes_evaluation_mode_check CHECK (evaluation_mode ~ '^(Não definido|Notas|Frequência|Descritivo|Sem classificação)(, (Não definido|Notas|Frequência|Descritivo|Sem classificação))*$')",
-  "ALTER TABLE subjects ADD CONSTRAINT subjects_evaluation_mode_check CHECK (evaluation_mode ~ '^(Não definido|Notas|Frequência|Descritivo|Sem classificação)(, (Não definido|Notas|Frequência|Descritivo|Sem classificação))*$')",
+  "ALTER TABLE classes ADD CONSTRAINT classes_evaluation_mode_check CHECK (length(btrim(evaluation_mode)) > 0)",
+  "ALTER TABLE subjects ADD CONSTRAINT subjects_evaluation_mode_check CHECK (length(btrim(evaluation_mode)) > 0)",
 ];
 
 const DIARY_KEY = 'daily-diary-20261203';
@@ -183,6 +184,9 @@ export function ensurePedagogicalSchema(db: Database): Promise<void> {
     });
     await runOnce(db, EVALUATION_KEY, EVALUATION_MODES).catch((error) => {
       console.error('Falha ao permitir múltiplas modalidades de acompanhamento:', error);
+    });
+    await runOnce(db, EVALUATION_TEXT_KEY, EVALUATION_MODES).catch((error) => {
+      console.error('Falha ao liberar texto no acompanhamento:', error);
     });
     await runOnce(db, DIARY_KEY, DIARY_STATEMENTS).catch((error) => {
       console.error('Falha ao aplicar o diário diário:', error);

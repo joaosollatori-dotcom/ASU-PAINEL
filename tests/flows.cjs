@@ -84,6 +84,10 @@ test('ficha mantém pessoa nos documentos e distingue homônimos',async()=>{
   await page.waitForFunction(()=>document.querySelector('#document-form')?.dataset.student==='1');
   assert.match(await page.locator('#app h1').innerText(),/Documentos - Nome igual/);
 });
+test('diário realizado não exibe texto introdutório',async()=>{
+  await open('registros');
+  assert.doesNotMatch(await page.locator('#app').innerText(),/Registre o que aconteceu em cada aula, tarefas e ocorrências/);
+});
 test('link mágico confirma a sessão e abre o painel',async()=>{
   await page.goto(base+'/#access_token=test-access&refresh_token=test-refresh&expires_in=3600&type=magiclink');
   await page.locator('#app[aria-busy]').waitFor({state:'detached'});
@@ -721,8 +725,7 @@ test('anos letivos e turmas usam cadastro em modal e ações de ícone',async()=
   await page.locator('#class-form [name="shift"]').fill('Tarde');
   await page.locator('#class-form [name="capacity"]').fill('12');
   await page.locator('#class-form [name="year"]').selectOption('10');
-  await page.locator('#class-form [name="evaluationModes"][value="Notas"]').check();
-  await page.locator('#class-form [name="evaluationModes"][value="Frequência"]').check();
+  await page.locator('#class-form [name="evaluationModes"]').fill('Notas, Frequência');
   await page.locator('#class-form button[type="submit"]').click();
   await classDialog.waitFor({state:'hidden'});
   const classWrite=writes.find(item=>item.path.endsWith('/academic/classes'));assert.ok(classWrite);assert.equal(JSON.parse(classWrite.body).name,'Grupo B');
@@ -833,9 +836,7 @@ test('turmas cadastra variações de classe em uma única operação',async()=>{
   await dialog.locator('[name="name"]').fill('Esmeralda');
   await dialog.locator('[name="shift"]').fill('Tarde');
   await dialog.locator('[name="capacity"]').fill('20');
-  await dialog.locator('[name="evaluationModes"][value="Notas"]').check();
-  await dialog.locator('[name="evaluationModes"][value="Frequência"]').check();
-  await dialog.locator('[data-variations-toggle]').check();
+  await dialog.locator('[name="evaluationModes"]').fill('Notas, Frequência');
   await dialog.locator('[name="variations"]').fill('A, B');
   await dialog.locator('button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Turma cadastrada.');
@@ -857,13 +858,15 @@ test('modal de turma remove curso, etapa e nível e usa vagas',async()=>{
   assert.equal(await dialog.locator('[name="grade"]').count(),0);
   assert.equal(await dialog.locator('[name="capacity"]').count(),1);
   assert.match(await dialog.innerText(),/Vagas/);
-  assert.equal(await dialog.locator('[data-variations-toggle]').count(),1);
-  assert.equal(await dialog.locator('[data-variations-field]').count(),1);
+  assert.equal(await dialog.locator('[data-variations-toggle]').count(),0);
+  assert.equal(await dialog.locator('[name="variations"]').count(),1);
+  assert.equal(await dialog.locator('[name="variations"]').isVisible(),true);
+  assert.match(await dialog.innerText(),/Separe por vírgula/);
   assert.equal(await dialog.locator('[name="evaluationMode"]').count(),0);
-  assert.equal(await dialog.locator('[name="evaluationModes"]').count(),4);
-  assert.match(await dialog.locator('.mode-picker legend').innerText(),/Acompanhamento padrão \* \(escolha 2 ou mais\)/);
-  assert.equal(await dialog.locator('.mode-picker small').count(),0);
-  assert.equal(await dialog.locator('.mode-picker').evaluate(element=>getComputedStyle(element).backgroundColor),'rgba(0, 0, 0, 0)');
+  assert.equal(await dialog.locator('fieldset.mode-picker').count(),0);
+  assert.equal(await dialog.locator('[name="evaluationModes"]').count(),1);
+  assert.equal(await dialog.locator('[name="evaluationModes"]').getAttribute('list'),'evaluation-mode-options');
+  assert.match(await dialog.locator('label:has([name="evaluationModes"])').innerText(),/Acompanhamento padrão \* \(escolha 2 ou mais\)/);
   assert.equal(await dialog.locator('.actions .modal-cancel').count(),1);
   assert.equal(await dialog.locator('form > .modal-cancel').count(),0);
   assert.deepEqual(await page.locator('#app table thead th').allTextContents(),['Turma','Classe','Ano','Turno','Ocupação','Vagas','Ações']);
@@ -877,7 +880,7 @@ test('modal de turma exige duas formas de acompanhamento',async()=>{
   await dialog.locator('[name="name"]').fill('Modalidade única');
   await dialog.locator('[name="shift"]').fill('Tarde');
   await dialog.locator('[name="capacity"]').fill('10');
-  await dialog.locator('[name="evaluationModes"][value="Notas"]').check();
+  await dialog.locator('[name="evaluationModes"]').fill('Notas');
   await dialog.locator('button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('pelo menos duas'));
   assert.equal(writes.filter(item=>item.path.endsWith('/academic/classes')).length,0);
@@ -898,18 +901,17 @@ test('edição de turma exibe e envia as variações existentes',async()=>{
   assert.equal(await dialog.locator('.modal-cancel').count(),1);
   assert.equal(await dialog.locator('.actions .modal-cancel').count(),1);
   assert.equal(await dialog.locator('form > .modal-cancel').count(),0);
-  assert.equal(await dialog.locator('[data-variations-toggle]').isChecked(),true);
-  assert.equal(await dialog.locator('[data-variations-field]').isVisible(),true);
+  assert.equal(await dialog.locator('[data-variations-toggle]').count(),0);
   assert.equal(await dialog.locator('[name="variations"]').inputValue(),'A, B');
-  assert.equal(await dialog.locator('[name="evaluationModes"][value="Notas"]').isChecked(),true);
-  assert.equal(await dialog.locator('[name="evaluationModes"][value="Frequência"]').isChecked(),true);
+  assert.equal(await dialog.locator('[name="evaluationModes"]').inputValue(),'Notas, Frequência');
   await dialog.locator('[name="variations"]').fill('A, B, C');
+  await dialog.locator('[name="evaluationModes"]').fill('Notas, Relatório narrativo');
   await dialog.locator('button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Cadastro atualizado.');
   const write=writes.filter(item=>item.path.endsWith('/academic/classes/20')).at(-1);
   assert.ok(write);
   assert.deepEqual(JSON.parse(write.body).variations,['A','B','C']);
-  assert.deepEqual(JSON.parse(write.body).evaluationModes,['Notas','Frequência']);
+  assert.deepEqual(JSON.parse(write.body).evaluationModes,['Notas','Relatório narrativo']);
 });
 
 test('planejamento não exibe aviso de matéria sem vínculo',async()=>{

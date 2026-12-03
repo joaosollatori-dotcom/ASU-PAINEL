@@ -491,7 +491,7 @@ test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
   const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
   assert.equal(rls.rows[0].relrowsecurity, false);
   const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
-  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'daily-diary-20261203', 'evaluation-modes-20261203', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'pedagogical-20261203']);
+  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'daily-diary-20261203', 'evaluation-modes-20261203', 'evaluation-text-20261203170000', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'pedagogical-20261203']);
 });
 
 test('planejamento preenche as colunas legadas e aceita referências opcionais', async () => {
@@ -555,7 +555,6 @@ test('edição de turma adiciona e remove variações vazias', async () => {
   await updateClass(db, 1, first.id, {
     year: year.id,
     name: 'Turmalina',
-    section: 'A',
     variations: ['A', 'B', 'C'],
     shift: 'Tarde',
     capacity: 20,
@@ -633,6 +632,14 @@ test('acompanhamento exige ao menos duas modalidades e combina variáveis', asyn
     () => createClass(db, 1, { year: year.id, name: 'Modalidade única', shift: 'Tarde', capacity: 10, evaluationModes: ['Notas'] }),
     /pelo menos duas/,
   );
+  const custom = await createClass(db, 1, {
+    year: year.id,
+    name: 'Acompanhamento livre',
+    shift: 'Tarde',
+    capacity: 10,
+    evaluationModes: ['Notas', 'Relatório narrativo'],
+  });
+  assert.deepEqual(custom.evaluationModes, ['Notas', 'Relatório narrativo']);
   const subject = await createSubject(db, 1, { schoolClass: schoolClass.id, name: 'Matemática', evaluationModes: ['Notas', 'Descritivo'] });
   assert.deepEqual(subject.evaluationModes, ['Notas', 'Descritivo']);
   await assert.rejects(
