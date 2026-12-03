@@ -30,6 +30,7 @@ export interface SchoolClass {
   occupied: number;
   available: number;
   evaluationMode: string;
+  evaluationModes: string[];
 }
 
 export interface Subject {
@@ -41,6 +42,7 @@ export interface Subject {
   teacher: number | null;
   teacherName: string;
   evaluationMode: string;
+  evaluationModes: string[];
 }
 
 export interface YearInput {
@@ -61,6 +63,7 @@ export interface ClassInput {
   shift: string;
   capacity: number;
   evaluationMode?: string;
+  evaluationModes?: string[];
 }
 
 export interface SubjectInput {
@@ -68,6 +71,7 @@ export interface SubjectInput {
   name: string;
   teacher?: number | null;
   evaluationMode?: string;
+  evaluationModes?: string[];
 }
 
 export async function years(db: Database, unit: number): Promise<AcademicYear[]> {
@@ -144,6 +148,7 @@ function toClass(entry: Record<string, unknown>): SchoolClass {
     occupied: Number(entry.occupied ?? 0),
     available: Number(entry.available ?? 0),
     evaluationMode: String(entry.evaluationmode ?? entry.evaluationMode ?? 'Não definido'),
+    evaluationModes: splitModes(String(entry.evaluationmode ?? entry.evaluationMode ?? 'Não definido')),
   };
 }
 
@@ -161,7 +166,7 @@ async function createClassImpl(db: Database, unit: number, input: ClassInput): P
     .filter((value, index, list) => value !== '' || list.length === 1);
   const sections = [...new Map(requested.map((value) => value.trim()).filter(Boolean).map((value) => [value.toLocaleLowerCase('pt-BR'), value])).values()];
   if (sections.length === 0) sections.push('');
-  const mode = input.evaluationMode == null || input.evaluationMode.trim() === '' ? 'Não definido' : normalizeMode(input.evaluationMode);
+  const mode = normalizeModes(input.evaluationModes, input.evaluationMode).join(', ');
   let firstId: number | null = null;
   for (const section of sections) {
     const displayName = section ? `${groupName} ${section}` : groupName;
@@ -195,15 +200,14 @@ export async function subjects(db: Database, unit: number, classId: number | nul
     teacher: entry.teacher == null ? null : Number(entry.teacher),
     teacherName: String(entry.teachername ?? entry.teacherName ?? ''),
     evaluationMode: String(entry.evaluationmode ?? entry.evaluationMode ?? 'Não definido'),
+    evaluationModes: splitModes(String(entry.evaluationmode ?? entry.evaluationMode ?? 'Não definido')),
   }));
 }
 
 async function createSubjectImpl(db: Database, unit: number, input: SubjectInput): Promise<Subject> {
   const schoolClass = await requireClass(db, unit, input.schoolClass);
   await validateTeacher(db, unit, input.teacher ?? null);
-  const mode = normalizeMode(
-    input.evaluationMode == null || input.evaluationMode.trim() === '' ? schoolClass.evaluationMode : input.evaluationMode,
-  );
+  const mode = normalizeModes(input.evaluationModes, input.evaluationMode || schoolClass.evaluationMode).join(', ');
   const id = await scalar<number>(db, sql`
     INSERT INTO subjects(unit, class, name, teacher, evaluation_mode)
     VALUES (${unit}, ${input.schoolClass}, ${input.name.trim()}, ${input.teacher ?? null}, ${mode}) RETURNING id
@@ -237,10 +241,7 @@ async function updateClassImpl(db: Database, unit: number, id: number, input: Cl
   if (input.year !== current.year && (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM enrollments WHERE class = ${id})`))) {
     throw new BusinessError('Uma turma com inscrições não pode mudar de período.');
   }
-  const mode =
-    input.evaluationMode == null || input.evaluationMode.trim() === ''
-      ? current.evaluationMode
-      : normalizeMode(input.evaluationMode);
+  const mode = normalizeModes(input.evaluationModes, input.evaluationMode || current.evaluationMode).join(', ');
   const requested = (input.variations ?? []).map((value) => clean(value)).filter(Boolean);
   if (requested.length === 0) {
     await db.execute(sql`
@@ -332,9 +333,7 @@ async function updateSubjectImpl(db: Database, unit: number, id: number, input: 
   if (current.schoolClass !== input.schoolClass && (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM marks WHERE subject = ${id})`))) {
     throw new BusinessError('Uma matéria com lançamentos não pode mudar de turma.');
   }
-  const mode = normalizeMode(
-    input.evaluationMode == null || input.evaluationMode.trim() === '' ? current.evaluationMode : input.evaluationMode,
-  );
+  const mode = normalizeModes(input.evaluationModes, input.evaluationMode || current.evaluationMode).join(', ');
   await db.execute(sql`
     UPDATE subjects SET name = ${input.name.trim()}, class = ${input.schoolClass}, teacher = ${input.teacher ?? null},
       evaluation_mode = ${mode} WHERE id = ${id} AND unit = ${unit}
@@ -391,10 +390,26 @@ async function ensureUniqueYearName(db: Database, unit: number, name: string, ex
   if (found) throw new BusinessError('Já existe um ano letivo com esse nome nesta unidade.');
 }
 
-function normalizeMode(value: string): string {
-  const selected = value == null ? 'Não definido' : value;
-  if (!MODES.includes(selected)) throw new BusinessError('Modalidade de acompanhamento inválida.');
-  return selected;
+function splitModes(value: string | null | undefined): string[] {
+  return [...new Set(String(value ?? '').split(',').map((entry) => entry.trim()).filter(Boolean))];
+}
+
+function normalizeModes(values: string[] | undefined, legacy?: string | null): string[] {
+  const selected = (values ?? []).map((value) => clean(value)).filter(Boolean);
+  if (selected.length > 0) {
+    const unique = [...new Set(selected)];
+    if (unique.length < 2) throw new BusinessError('Selecione pelo menos duas formas de acompanhamento.');
+    for (const mode of unique) {
+      if (mode === 'Não definido' || !MODES.includes(mode)) throw new BusinessError('Modalidade de acompanhamento inválida.');
+    }
+    return unique;
+  }
+  const inherited = splitModes(legacy);
+  if (inherited.length === 0) return ['Não definido'];
+  for (const mode of inherited) {
+    if (!MODES.includes(mode)) throw new BusinessError('Modalidade de acompanhamento inválida.');
+  }
+  return inherited;
 }
 
 async function validateTeacher(db: Database, unit: number, teacher: number | null): Promise<void> {
