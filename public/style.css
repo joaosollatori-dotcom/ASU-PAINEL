@@ -58,6 +58,8 @@
   --topbar-height: 68px;
   --content-max: 1280px;
   --page-gutter: clamp(20px, 4vw, 48px);
+  --modal-gap: clamp(8px, 2.5vw, 20px);
+  --modal-padding: clamp(14px, 2.5vw, 24px);
   --control-height: 44px;
   --transition: 180ms cubic-bezier(.2, .8, .2, 1);
 }
@@ -312,7 +314,7 @@ td form.panel { display: inline-block; margin: 0; padding: 0; border: 0; backgro
 .enrollment-action-operations > strong { display: block; margin-bottom: 7px; color: var(--text-secondary); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .enrollment-action-operations .row-actions { flex-wrap: nowrap; gap: 5px; }
 .enrollment-action-operations .muted { margin: 0; font-size: 12px; }
-.enrollment-modal { width: fit-content; min-width: min(340px, calc(100vw - 32px)); max-width: min(520px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 32px); margin: auto; padding: 16px; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overflow: auto; }
+.enrollment-modal { width: fit-content; height: fit-content; margin: auto; padding: var(--modal-padding); border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overflow: auto; }
 .enrollment-modal::backdrop { background: rgba(0, 0, 0, .45); backdrop-filter: blur(2px); }
 .enrollment-modal .enrollment-action-head { margin-bottom: 12px; }
 .enrollment-modal .enrollment-action-form { margin: 0; }
@@ -390,8 +392,8 @@ input[type="file"] { padding: 7px 10px; font-size: 13px; }
 .file-name { min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .file-control.has-file .file-name { color: var(--text); font-weight: 600; }
 .file-field small { color: var(--text-secondary); font-size: 11px; }
-.document-dialog { width: min(720px, calc(100vw - 32px)); max-height: min(90dvh, 820px); overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none; }
-.settings-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.document-dialog { overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none; }
+.settings-dialog { overflow-y: auto; }
 #phase-dialog .settings-inline-form, #required-document-dialog .settings-inline-form { margin: 0; padding: 0; border: 0; background: transparent; }
 #document-dialog #document-form, #document-swap-dialog #document-swap-form, #uniform-swap-dialog #uniform-swap-form { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 #document-dialog #document-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -511,11 +513,9 @@ body.auth-mode .content-frame { width: 100%; max-width: 460px; padding: 0; }
 .unit-option strong { font-size: 15px; font-weight: 600; }
 .unit-option span { color: var(--text-secondary); font-size: 12px; }
 
-/* Diálogos */
-dialog { width: min(560px, calc(100vw - 32px)); height: auto; max-height: min(85dvh, 820px); padding: 22px; overflow: auto; border: 1px solid var(--separator); border-radius: var(--radius-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
+/* Diálogos: todos os modais usam o conteúdo como base, com limites de viewport e respiro. */
+dialog { width: fit-content; height: fit-content; min-width: min(20rem, calc(100vw - var(--modal-gap) - var(--modal-gap))); max-width: calc(100vw - var(--modal-gap) - var(--modal-gap)); max-height: calc(100vh - var(--modal-gap) - var(--modal-gap)); max-height: calc(100dvh - var(--modal-gap) - var(--modal-gap)); margin: auto; padding: var(--modal-padding); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--separator); border-radius: var(--radius-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
 dialog::backdrop { background: rgba(0, 0, 0, .36); backdrop-filter: blur(4px); }
-#application-dialog { width: min(920px, calc(100vw - 32px)); height: fit-content; }
-.person-dialog, .role-dialog { width: min(760px, calc(100vw - 32px)); height: fit-content; }
 .person-dialog .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .role-card { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
@@ -525,15 +525,12 @@ dialog::backdrop { background: rgba(0, 0, 0, .36); backdrop-filter: blur(4px); }
 .role-card strong { color: var(--text); font-size: 13px; }
 .role-card small { color: var(--text-secondary); font-size: 11px; font-weight: 400; line-height: 1.35; }
 .print-only { display: none; }
-.print-dialog { width: min(720px, calc(100vw - 32px)); height: fit-content; }
-.history-bulk-dialog { width: min(620px, calc(100vw - 32px)); height: fit-content; max-height: min(90dvh, 760px); }
 .history-bulk-hint { margin: 0 0 16px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
 .history-bulk-dialog .enrollment-action-head small { overflow: visible; white-space: normal; }
 .history-bulk-form { display: grid; gap: 16px; }
 .history-bulk-form select[multiple] { min-height: 150px; padding: 8px; background-image: none; }
 .history-bulk-form label small { color: var(--text-tertiary); font-size: 11px; line-height: 1.4; }
 .history-bulk-actions { display: flex; justify-content: flex-end; gap: 10px; }
-.stock-movement-dialog, .uniform-dialog { width: min(820px, calc(100vw - 32px)); height: fit-content; max-height: min(90dvh, 820px); }
 #stock-movement-dialog #movement-form, #uniform-dialog #uniform-form { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 form.panel > label.variation-field { grid-column: 1 / -1; }
 .variation-field textarea { min-height: 96px; resize: vertical; }
@@ -625,7 +622,6 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .dashboard-block { padding: 16px; }
   form.panel, form.panel:not(.filter-panel), .form-grid, .filter-panel { grid-template-columns: minmax(0, 1fr); }
   form.panel { padding: 16px; gap: 14px; }
-  .document-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); padding: 18px; }
   #document-dialog #document-form { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   form.panel.filter-panel { width: 100%; padding: 12px 14px; gap: 10px; }
   form.panel.filter-panel > label, form.panel.filter-panel > label:first-child { flex: 1 1 120px; width: auto; }
@@ -663,13 +659,10 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .auth-brand { margin-bottom: 18px; }
   .auth-card h1 { font-size: 26px; }
   .form-actions > button, .form-actions > a { width: 100%; justify-content: center; }
-  dialog { padding: 18px; border-radius: var(--radius-lg); }
-  .document-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: 16px; }
+  dialog { border-radius: var(--radius-lg); }
   .document-dialog .enrollment-action-head { align-items: flex-start; gap: 10px; }
   .document-dialog .file-control { align-items: flex-start; flex-wrap: wrap; }
   .document-dialog .file-name { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
-  .history-bulk-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
-  .stock-movement-dialog, .uniform-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
   .history-bulk-hint { margin-bottom: 12px; }
   .history-bulk-form { gap: 12px; }
   .history-bulk-form select[multiple] { min-height: 120px; }
@@ -752,7 +745,6 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 .gallery-card small { color: var(--text-secondary); font-size: 11px; }
 .gallery-card p { margin: 0; color: var(--text-secondary); font-size: 12px; }
 .video-link { display: grid; place-items: center; min-height: 180px; padding: 16px; background: var(--fill); color: var(--accent); font-weight: 600; text-align: center; text-decoration: none; }
-.permissions-dialog { width: min(760px, calc(100vw - 32px)); }
 .permission-list { display: grid; gap: 16px; max-height: 52dvh; overflow: auto; padding-right: 4px; }
 .permission-group { display: grid; gap: 8px; }
 .permission-group h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); }
