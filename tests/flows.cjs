@@ -255,6 +255,25 @@ test('impressão permite personalizar metadados, formato e colunas',async()=>{
   assert.match(await page.locator('#print-style').textContent(),/#ff0000/);
   assert.deepEqual(errors,[]);
 });
+test('impressão mantém o cabeçalho das tabelas em desktop e mobile',async()=>{
+  await open('alunos');
+  await page.emulateMedia({media:'print'});
+  const header=page.locator('#app .table-wrap thead');
+  const firstHeader=header.locator('th').first();
+  assert.equal(await header.evaluate(element=>getComputedStyle(element).display),'table-header-group');
+  assert.equal(await firstHeader.evaluate(element=>getComputedStyle(element).display),'table-cell');
+  assert.equal(await firstHeader.locator('.table-sort').evaluate(element=>getComputedStyle(element).display),'inline-flex');
+  assert.ok((await firstHeader.innerText()).trim().length>0);
+  await page.setViewportSize({width:390,height:844});
+  await page.emulateMedia({media:'print'});
+  assert.equal(await header.evaluate(element=>getComputedStyle(element).display),'table-header-group');
+  assert.equal(await firstHeader.locator('.table-sort').evaluate(element=>getComputedStyle(element).display),'inline-flex');
+  assert.equal(await page.locator('#app .table-wrap tbody tr').first().evaluate(element=>getComputedStyle(element).display),'table-row');
+  assert.equal(await page.locator('#app .table-wrap tbody td').first().evaluate(element=>getComputedStyle(element).display),'table-cell');
+  assert.equal(await page.locator('#app .table-wrap tbody td').first().evaluate(element=>getComputedStyle(element,'::before').content),'none');
+  await page.emulateMedia({media:'screen'});
+  await page.setViewportSize({width:1280,height:720});
+});
 test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),1);assert.equal(await page.locator('#student-document-filter').count(),0);assert.equal(await page.locator('#app tbody tr').count(),2);assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);assert.equal(await page.locator('[data-open-document]').count(),1);await page.locator('[data-open-document]').click();assert.equal(await page.locator('#document-dialog').evaluate(element=>element.open),true);assert.equal(await page.locator('#document-form [name="student"] option').count(),3);await page.locator('[data-close-document]').click();});
 test('documentos mostra uma coluna por documento solicitado com anexo',async()=>{
   await open('documentos-aluno');

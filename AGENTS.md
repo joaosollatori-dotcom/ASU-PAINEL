@@ -124,3 +124,4 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - A nova inscrição de pré-matrícula usa `Turma pretendida` (agrupamento) e `Classe`; o valor enviado em `desiredClass` é resolvido no frontend. Nome e CPF consultam o cadastro a cada digitação e exibem apenas os nomes em uma lista; ao selecionar, os dados são reaproveitados e a inscrição é enviada.
 - Em Documentos, a tabela de arquivos do aluno não é renderizada quando vazia; o título continua “Documentos - Nome”.
 - O modal de nova matrícula tem largura de conteúdo, altura ajustável e o botão de registrar antes de cancelar, ocupando mais espaço que o cancelamento.
+- Impressão universal: todo `thead` usa `display: table-header-group` no `@media print` para repetir o cabeçalho em cada página. O `@media print` também restaura tabelas que o layout mobile transforma em cards e reexibe o texto dos botões `.table-sort`; não oculte `th` nem buttons de ordenação na impressão.
