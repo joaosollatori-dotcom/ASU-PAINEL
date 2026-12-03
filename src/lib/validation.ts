@@ -2,8 +2,9 @@ import { z } from 'zod';
 import type { Context } from 'hono';
 import { ValidationError } from './errors';
 
-const optionalText = z.union([z.string(), z.null(), z.undefined()]).transform((value) => (value == null ? '' : value));
-const optionalInt = z.union([z.number(), z.string(), z.null(), z.undefined()]).transform((value, ctx) => {
+// `z.undefined()` dentro de um union faz o Zod 4.6+ exigir a chave em objetos; use `.nullish()`/`.optional()`.
+const optionalText = z.string().nullish().transform((value) => value ?? '');
+const optionalInt = z.union([z.number(), z.string(), z.null()]).optional().transform((value, ctx) => {
   if (value == null || value === '') return null;
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) {
@@ -12,7 +13,7 @@ const optionalInt = z.union([z.number(), z.string(), z.null(), z.undefined()]).t
   }
   return Math.trunc(parsed);
 });
-const optionalDate = z.union([z.string(), z.null(), z.undefined()]).transform((value, ctx) => {
+const optionalDate = z.union([z.string(), z.null()]).optional().transform((value, ctx) => {
   if (value == null || value === '') return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     ctx.addIssue({ code: 'custom', message: 'Data inválida.' });
@@ -447,7 +448,7 @@ export const reviewInputSchema = z.object({
 export const permissionOverrideInputSchema = z.object({
   code: z.string().min(1),
   effect: z.string().min(1),
-  scope: z.union([z.string(), z.null(), z.undefined()]).optional(),
+  scope: z.string().nullish(),
   resourceId: optionalInt,
 });
 
