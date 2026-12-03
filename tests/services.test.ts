@@ -25,6 +25,7 @@ import { addRoles, changeRole, createPerson, roles, search as searchPeople, upda
 import { developmentContext } from '../src/auth/context';
 import { createRequiredDocument, expectations, requiredDocuments, saveExpectation } from '../src/services/student-operations';
 import { unwrapDatabaseError } from '../src/lib/errors';
+import { eventInputSchema, lessonPlanInputSchema, parseValue } from '../src/lib/validation';
 
 const root = path.join(import.meta.dirname, '..');
 let db: Database;
@@ -442,4 +443,13 @@ test('seed de uniformes cria cinco solicitações e baixa o estoque', async () =
   assert.equal(balances['UNIF-AGA'], 49);
   assert.equal(balances['UNIF-KIT'], 48);
   assert.deepEqual(stock.find((entry) => entry.code === 'UNIF-CAM')?.variations, ['PP', 'P', 'M', 'G', 'GG']);
+});
+
+test('validação aceita campos opcionais ausentes', () => {
+  const plan = parseValue(lessonPlanInputSchema, { title: 'Plano mínimo' });
+  assert.equal(plan.title, 'Plano mínimo');
+  assert.equal(plan.status, '');
+  assert.deepEqual(plan.bnccSkills, []);
+  const event = parseValue(eventInputSchema, { title: 'Evento mínimo' });
+  assert.equal(event.status, '');
 });
