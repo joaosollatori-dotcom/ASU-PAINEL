@@ -828,7 +828,9 @@ test('planejamento de aulas anexa arquivos e lista os existentes',async()=>{
     {name:'plano.pdf',mimeType:'application/pdf',buffer:Buffer.from('plano')},
     {name:'imagem.png',mimeType:'image/png',buffer:Buffer.from('imagem')}
   ]);
-  await page.locator('#lesson-plan-form button').click();
+  const planLabels=await page.locator('#lesson-plan-form label').allTextContents();
+  assert.ok(planLabels.every(text=>!/opcional/i.test(text)),'nenhum rótulo pode exibir (opcional)');
+  await page.locator('#lesson-plan-form button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('2 arquivo(s)'));
   const uploads=writes.filter(item=>item.path.endsWith('/lesson-plans/99/attachments'));
   assert.equal(uploads.length,2);
@@ -1008,7 +1010,7 @@ test('documentos da inscrição exige motivo só na dispensa e estiliza arquivo'
  assert.equal(await notes.isVisible(),true);
  assert.equal(await notes.evaluate(el=>el.required),true);
  assert.equal(await file.evaluate(el=>el.required),false);
- assert.match(await form.locator('[data-file-label]').innerText(),/Arquivo \(opcional\)/);
+ assert.equal((await form.locator('[data-file-label]').innerText()).trim(),'Arquivo');
  await file.setInputFiles({name:'comprovante.pdf',mimeType:'application/pdf',buffer:Buffer.from('pdf')});
  assert.equal(await form.locator('[data-file-name]').innerText(),'comprovante.pdf');
  await form.locator('[name="status"]').selectOption('Validado');
