@@ -34,6 +34,10 @@ export interface LessonPlan {
   periodName: string;
   referenceStart: string | null;
   referenceEnd: string | null;
+  schoolClass: number;
+  periodType: string;
+  startsOn: string | null;
+  endsOn: string | null;
   objective: string;
   provocation: string;
   referencesText: string;
@@ -206,7 +210,9 @@ export async function list(db: Database, unit: number, filter: number | null | L
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT lp.id, lp.unit, lp.class "classId", lp.subject "subjectId", lp.teacher "teacherId", lp.title,
            lp.scheduled_on "scheduledOn", lp.status, lp.level, lp.parent "parentId", lp.period "periodId",
-           lp.reference_start "referenceStart", lp.reference_end "referenceEnd", lp.objective, lp.provocation,
+           lp.reference_start "referenceStart", lp.reference_end "referenceEnd",
+           lp.school_class "schoolClass", lp.period_type "periodType", lp.starts_on "startsOn", lp.ends_on "endsOn",
+           lp.objective, lp.provocation,
            lp.references_text "referencesText", lp.warmup, lp.creation, lp.sharing, lp.resources, lp.methodology,
            lp.activities, lp.evaluation, lp.notes, lp.bncc_skills "bnccSkills", lp.current_version "currentVersion",
            lp.approved_version "approvedVersion", lp.submitted_at "submittedAt", lp.approved_at "approvedAt",
@@ -254,6 +260,10 @@ function toPlan(entry: Record<string, unknown>): LessonPlan {
     periodName: String(entry.periodName ?? ''),
     referenceStart: dateOnly(entry.referenceStart),
     referenceEnd: dateOnly(entry.referenceEnd),
+    schoolClass: Number(entry.schoolClass ?? 0),
+    periodType: String(entry.periodType ?? ''),
+    startsOn: dateOnly(entry.startsOn),
+    endsOn: dateOnly(entry.endsOn),
     objective: String(entry.objective ?? ''),
     provocation: String(entry.provocation ?? ''),
     referencesText: String(entry.referencesText ?? ''),
@@ -299,11 +309,15 @@ async function createImpl(db: Database, unit: number, input: LessonPlanInput): P
   const level = normalizeLevel(input.level) ?? 'LESSON';
   await validate(db, unit, level, input);
   const id = await scalar<number>(db, sql`
-    INSERT INTO lesson_plans(unit, class, subject, teacher, title, scheduled_on, status, level, parent, period,
-      reference_start, reference_end, objective, provocation, references_text, warmup, creation, sharing, resources,
-      methodology, activities, evaluation, notes, bncc_skills, current_version)
-    VALUES (${unit}, ${input.classId ?? null}, ${input.subjectId ?? null}, ${input.teacherId ?? null}, ${input.title.trim()},
-      ${parseDate(input.scheduledOn)}, 'RASCUNHO', ${level}, ${input.parentId ?? null}, ${input.periodId ?? null},
+    INSERT INTO lesson_plans(unit, class, school_class, subject, teacher, title, scheduled_on, starts_on, ends_on,
+      period_type, status, level, parent, period, reference_start, reference_end, objective, provocation,
+      references_text, warmup, creation, sharing, resources, methodology, activities, evaluation, notes,
+      bncc_skills, current_version)
+    VALUES (${unit}, ${input.classId ?? null}, ${input.classId ?? 0}, ${input.subjectId ?? null}, ${input.teacherId ?? null},
+      ${input.title.trim()}, ${parseDate(input.scheduledOn)},
+      coalesce(${parseDate(input.referenceStart)}::date, ${parseDate(input.scheduledOn)}::date, current_date),
+      coalesce(${parseDate(input.referenceEnd)}::date, ${parseDate(input.scheduledOn)}::date, ${parseDate(input.referenceStart)}::date, current_date),
+      ${level}, 'RASCUNHO', ${level}, ${input.parentId ?? null}, ${input.periodId ?? null},
       ${parseDate(input.referenceStart)}, ${parseDate(input.referenceEnd)}, ${clean(input.objective)}, ${clean(input.provocation)},
       ${clean(input.referencesText)}, ${clean(input.warmup)}, ${clean(input.creation)}, ${clean(input.sharing)},
       ${clean(input.resources)}, ${clean(input.methodology)}, ${clean(input.activities)}, ${clean(input.evaluation)},
@@ -323,8 +337,12 @@ async function updateImpl(db: Database, unit: number, id: number, input: LessonP
   await validate(db, unit, level, input);
   const nextVersion = current.currentVersion + 1;
   await db.execute(sql`
-    UPDATE lesson_plans SET class = ${input.classId ?? null}, subject = ${input.subjectId ?? null},
+    UPDATE lesson_plans SET class = ${input.classId ?? null}, school_class = ${input.classId ?? 0},
+      subject = ${input.subjectId ?? null},
       teacher = ${input.teacherId ?? null}, title = ${input.title.trim()}, scheduled_on = ${parseDate(input.scheduledOn)},
+      starts_on = coalesce(${parseDate(input.referenceStart)}::date, ${parseDate(input.scheduledOn)}::date, current_date),
+      ends_on = coalesce(${parseDate(input.referenceEnd)}::date, ${parseDate(input.scheduledOn)}::date, ${parseDate(input.referenceStart)}::date, current_date),
+      period_type = ${level},
       level = ${level}, parent = ${input.parentId ?? null}, period = ${input.periodId ?? null},
       reference_start = ${parseDate(input.referenceStart)}, reference_end = ${parseDate(input.referenceEnd)},
       objective = ${clean(input.objective)}, provocation = ${clean(input.provocation)},

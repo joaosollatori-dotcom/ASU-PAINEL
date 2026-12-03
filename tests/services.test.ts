@@ -461,5 +461,23 @@ test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
   const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
   assert.equal(rls.rows[0].relrowsecurity, false);
   const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
-  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'pedagogical-20261203']);
+  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'lesson-plans-legacy-20261203', 'pedagogical-20261203']);
+});
+
+test('planejamento preenche as colunas legadas school_class, period_type, starts_on e ends_on', async () => {
+  await pglite.exec(`ALTER TABLE asu.lesson_plans ALTER COLUMN school_class DROP DEFAULT;
+    ALTER TABLE asu.lesson_plans ALTER COLUMN period_type DROP DEFAULT;
+    ALTER TABLE asu.lesson_plans ALTER COLUMN starts_on DROP DEFAULT;
+    ALTER TABLE asu.lesson_plans ALTER COLUMN ends_on DROP DEFAULT;`);
+  const plan = await createLessonPlan(db, 1, {
+    title: 'Plano legado',
+    level: 'ANNUAL',
+    referenceStart: '2026-03-02',
+    referenceEnd: '2026-04-30',
+    bnccSkills: [],
+  });
+  assert.equal(plan.schoolClass, 0);
+  assert.equal(plan.periodType, 'ANNUAL');
+  assert.equal(plan.startsOn, '2026-03-02');
+  assert.equal(plan.endsOn, '2026-04-30');
 });
