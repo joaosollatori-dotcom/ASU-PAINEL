@@ -679,6 +679,22 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .print-only { display: block !important; }
   .print-meta-title { color: var(--accent); }
   .print-meta-grid strong { color: #000; }
+
+  /* Em impressão, toda tabela volta ao layout tabular e repete o cabeçalho em cada página. */
+  table { display: table !important; width: 100% !important; min-width: 0 !important; border-collapse: collapse !important; }
+  thead { display: table-header-group !important; }
+  tbody { display: table-row-group !important; }
+  tr { display: table-row !important; }
+  th, td { display: table-cell !important; }
+  .table-wrap { overflow: visible !important; }
+  .table-wrap tbody tr { padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; }
+  .table-wrap td { display: table-cell !important; padding: 8px 10px !important; border-bottom: 1px solid #d1d1d1 !important; }
+  .table-wrap td::before { content: none !important; }
+  .table-wrap th { padding: 8px 10px !important; background: #f2f2f2 !important; color: #000 !important; white-space: normal !important; overflow-wrap: anywhere; }
+  .table-wrap th .table-sort { display: inline-flex !important; color: inherit !important; background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
+  .table-wrap th .table-sort::after { content: none !important; }
+  .table-wrap tbody tr { break-inside: avoid; }
+  .table-wrap thead { break-after: avoid; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
