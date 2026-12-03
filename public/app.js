@@ -61,7 +61,7 @@ const normalizeModal = dialog => {
     const cancel = cancels.shift() || document.createElement("button");
     cancels.forEach(button => button.remove());
     cancel.type = "button";
-    cancel.className = "button-secondary modal-cancel";
+    cancel.classList.add("button-secondary", "modal-cancel");
     cancel.textContent = "Cancelar";
     cancel.setAttribute("aria-label", "Cancelar");
     cancel.title = "Cancelar";
