@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { sql, type Database } from '../src/db/client';
-import { createYear, createClass, createSubject, periods, calendars, saveCalendar, schedules, saveSchedule, generateScheduledLessons, scheduledLessons } from '../src/services/academic';
+import { createYear, createClass, createSubject, calendars, saveCalendar, schedules, saveSchedule, generateScheduledLessons, scheduledLessons } from '../src/services/academic';
 import { createStudent } from '../src/services/students';
 import { create as createEnrollment } from '../src/services/enrollments';
 import { createPerson } from '../src/services/people';
@@ -102,7 +102,7 @@ before(async () => {
   const b = await createUnit(db, 'Escola Arquitetura B', '', '');
   unitA = a.id;
   unitB = b.id;
-  const y = await createYear(db, unitA, { name: '2026', periods: 4, minGrade: 6, minAttendance: 75 });
+  const y = await createYear(db, unitA, { name: '2026', minGrade: 6, minAttendance: 75 });
   yearA = y.id;
   const c1 = await createClass(db, unitA, { year: yearA, name: 'Esmeralda A', shift: 'Manhã', capacity: 30, evaluationMode: 'Notas' });
   const c2 = await createClass(db, unitA, { year: yearA, name: 'Esmeralda B', shift: 'Manhã', capacity: 30, evaluationMode: 'Notas' });
@@ -118,11 +118,7 @@ before(async () => {
   await createEnrollment(db, unitA, student, classA, 'Teste de arquitetura');
 });
 
-test('estrutura acadêmica: períodos, calendário, horários e aulas programadas', async () => {
-  const list = await periods(db, unitA, yearA);
-  assert.equal(list.length, 4);
-  assert.equal(list[0].name, '1º Bimestre');
-
+test('estrutura acadêmica: calendário, horários e aulas programadas', async () => {
   await saveCalendar(db, unitA, {
     year: yearA,
     name: 'Calendário 2026',
@@ -153,8 +149,7 @@ test('estrutura acadêmica: períodos, calendário, horários e aulas programada
 });
 
 test('planejamento multinível, versões e fluxo de aprovação', async () => {
-  const period = (await periods(db, unitA, yearA))[0];
-  const basePlan = { ...planTexts, classId: classA, subjectId: subjectA, teacherId: teacher, periodId: period.id, scheduledOn: '2026-03-02' };
+  const basePlan = { ...planTexts, classId: classA, subjectId: subjectA, teacherId: teacher, scheduledOn: '2026-03-02' };
   const annual = await createPlan(db, unitA, {
     ...basePlan,
     title: 'Planejamento anual',
@@ -256,7 +251,6 @@ test('materiais didáticos: cadastro e vínculo com o planejamento', async () =>
   const content = await materialFile(db, unitA, withFile.id, withFile.files[0].id);
   assert.deepEqual([...content.content], [1, 2, 3]);
 
-  const period = (await periods(db, unitA, yearA))[0];
   const plan = await createPlan(db, unitA, {
     ...planTexts,
     title: 'Aula com materiais',
@@ -264,7 +258,6 @@ test('materiais didáticos: cadastro e vínculo com o planejamento', async () =>
     classId: classA,
     subjectId: subjectA,
     teacherId: teacher,
-    periodId: period.id,
     scheduledOn: '2026-03-02',
     materialIds: [material.id],
   });
@@ -277,7 +270,6 @@ test('materiais didáticos: cadastro e vínculo com o planejamento', async () =>
     classId: classA,
     subjectId: subjectA,
     teacherId: teacher,
-    periodId: period.id,
     scheduledOn: '2026-03-02',
     materialIds: [],
   });
@@ -285,7 +277,6 @@ test('materiais didáticos: cadastro e vínculo com o planejamento', async () =>
 });
 
 test('diário realizado: registro, atividades e ocorrências', async () => {
-  const period = (await periods(db, unitA, yearA))[0];
   const plan = await createPlan(db, unitA, {
     ...planTexts,
     title: 'Aula para registro',
@@ -293,7 +284,6 @@ test('diário realizado: registro, atividades e ocorrências', async () => {
     classId: classA,
     subjectId: subjectA,
     teacherId: teacher,
-    periodId: period.id,
     scheduledOn: '2026-03-09',
     referenceStart: '2026-03-09',
     referenceEnd: '2026-03-09',

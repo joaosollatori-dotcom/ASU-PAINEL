@@ -17,9 +17,6 @@ const STATEMENTS: string[] = [
   "ALTER TABLE user_permission_overrides DROP CONSTRAINT IF EXISTS user_permission_overrides_scope_check",
   "ALTER TABLE user_permission_overrides ADD CONSTRAINT user_permission_overrides_scope_check\n    CHECK (scope IS NULL OR scope IN ('OWN','CLASS','UNIT','NETWORK'))",
   "SET search_path TO asu, public",
-  "CREATE TABLE IF NOT EXISTS academic_periods (\n    id BIGSERIAL PRIMARY KEY,\n    unit INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE,\n    year INTEGER NOT NULL REFERENCES years(id) ON DELETE CASCADE,\n    name TEXT NOT NULL,\n    position INTEGER NOT NULL CHECK (position > 0),\n    kind TEXT NOT NULL DEFAULT 'ETAPA',\n    starts_on DATE,\n    ends_on DATE,\n    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),\n    UNIQUE (year, position)\n)",
-  "CREATE INDEX IF NOT EXISTS academic_periods_unit_idx ON academic_periods(unit, year)",
-  "INSERT INTO academic_periods(unit, year, name, position, kind)\nSELECT y.unit, y.id,\n    p || CASE WHEN y.periods = 4 THEN 'º Bimestre' WHEN y.periods = 3 THEN 'º Trimestre'\n              WHEN y.periods = 2 THEN 'º Semestre' ELSE 'ª Etapa' END,\n    p,\n    CASE WHEN y.periods = 4 THEN 'BIMESTRE' WHEN y.periods = 3 THEN 'TRIMESTRE'\n         WHEN y.periods = 2 THEN 'SEMESTRE' ELSE 'ETAPA' END\nFROM years y CROSS JOIN LATERAL generate_series(1, y.periods) p\nON CONFLICT (year, position) DO NOTHING",
   "CREATE TABLE IF NOT EXISTS academic_calendars (\n    id BIGSERIAL PRIMARY KEY,\n    unit INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE,\n    year INTEGER NOT NULL REFERENCES years(id) ON DELETE CASCADE,\n    name TEXT NOT NULL,\n    starts_on DATE,\n    ends_on DATE,\n    events JSONB NOT NULL DEFAULT '[]',\n    active BOOLEAN NOT NULL DEFAULT true,\n    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),\n    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),\n    UNIQUE (year, name)\n)",
   "CREATE INDEX IF NOT EXISTS academic_calendars_unit_idx ON academic_calendars(unit, year)",
   "CREATE TABLE IF NOT EXISTS class_schedules (\n    id BIGSERIAL PRIMARY KEY,\n    unit INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE,\n    class INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,\n    subject INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,\n    weekday INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 7),\n    starts_at TIME NOT NULL,\n    ends_at TIME NOT NULL,\n    room TEXT NOT NULL DEFAULT '',\n    active BOOLEAN NOT NULL DEFAULT true,\n    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),\n    UNIQUE (class, subject, weekday, starts_at)\n)",
@@ -32,15 +29,13 @@ const STATEMENTS: string[] = [
   "INSERT INTO profile_permissions(profile,permission)\nSELECT ap.id,p.id FROM access_profiles ap JOIN permissions p ON p.code IN (\n    'calendar.read','calendar.manage','schedules.read','schedules.manage'\n) WHERE ap.code IN ('NETWORK_ADMIN','UNIT_DIRECTOR')\nON CONFLICT DO NOTHING",
   "INSERT INTO profile_permissions(profile,permission)\nSELECT ap.id,p.id FROM access_profiles ap JOIN permissions p ON p.code IN (\n    'calendar.read','calendar.manage','schedules.read','schedules.manage'\n) WHERE ap.code='SECRETARY'\nON CONFLICT DO NOTHING",
   "INSERT INTO profile_permissions(profile,permission)\nSELECT ap.id,p.id FROM access_profiles ap JOIN permissions p ON p.code IN (\n    'calendar.read','schedules.read'\n) WHERE ap.code IN ('TEACHER','STUDENT')\nON CONFLICT DO NOTHING",
-  "ALTER TABLE academic_periods ENABLE ROW LEVEL SECURITY",
   "ALTER TABLE academic_calendars ENABLE ROW LEVEL SECURITY",
   "ALTER TABLE class_schedules ENABLE ROW LEVEL SECURITY",
   "ALTER TABLE scheduled_lessons ENABLE ROW LEVEL SECURITY",
-  "DO $$\nDECLARE table_name TEXT;\nBEGIN\n    FOR table_name IN SELECT unnest(ARRAY['academic_periods','academic_calendars','class_schedules','scheduled_lessons'])\n    LOOP\n        EXECUTE format('DROP POLICY IF EXISTS %I ON asu.%I', table_name || '_authenticated_unit', table_name);\n        EXECUTE format(\n            'CREATE POLICY %I ON asu.%I FOR ALL TO authenticated USING (\n                EXISTS (SELECT 1 FROM asu.user_access ua\n                    WHERE ua.user_id = nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid\n                      AND ua.unit = asu.%I.unit AND ua.active AND ua.status = ''ACTIVE''\n                      AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)\n                      AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))\n            ) WITH CHECK (\n                EXISTS (SELECT 1 FROM asu.user_access ua\n                    WHERE ua.user_id = nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid\n                      AND ua.unit = asu.%I.unit AND ua.active AND ua.status = ''ACTIVE''\n                      AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)\n                      AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))\n            )',\n            table_name || '_authenticated_unit', table_name, table_name, table_name\n        );\n    END LOOP;\nEND $$",
+  "DO $$\nDECLARE table_name TEXT;\nBEGIN\n    FOR table_name IN SELECT unnest(ARRAY['academic_calendars','class_schedules','scheduled_lessons'])\n    LOOP\n        EXECUTE format('DROP POLICY IF EXISTS %I ON asu.%I', table_name || '_authenticated_unit', table_name);\n        EXECUTE format(\n            'CREATE POLICY %I ON asu.%I FOR ALL TO authenticated USING (\n                EXISTS (SELECT 1 FROM asu.user_access ua\n                    WHERE ua.user_id = nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid\n                      AND ua.unit = asu.%I.unit AND ua.active AND ua.status = ''ACTIVE''\n                      AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)\n                      AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))\n            ) WITH CHECK (\n                EXISTS (SELECT 1 FROM asu.user_access ua\n                    WHERE ua.user_id = nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid\n                      AND ua.unit = asu.%I.unit AND ua.active AND ua.status = ''ACTIVE''\n                      AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)\n                      AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))\n            )',\n            table_name || '_authenticated_unit', table_name, table_name, table_name\n        );\n    END LOOP;\nEND $$",
   "SET search_path TO asu, public",
   "ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS level TEXT NOT NULL DEFAULT 'LESSON'",
   "ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS parent BIGINT",
-  "ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS period BIGINT",
   "ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS reference_start DATE",
   "ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS reference_end DATE",
   "ALTER TABLE lesson_plans ADD COLUMN IF NOT EXISTS bncc_skills JSONB NOT NULL DEFAULT '[]'",
@@ -62,8 +57,6 @@ const STATEMENTS: string[] = [
   "ALTER TABLE lesson_plans ADD CONSTRAINT lesson_plans_level_check\n    CHECK (level IN ('ANNUAL','PERIOD','MONTHLY','WEEKLY','LESSON'))",
   "ALTER TABLE lesson_plans DROP CONSTRAINT IF EXISTS lesson_plans_parent_fkey",
   "ALTER TABLE lesson_plans ADD CONSTRAINT lesson_plans_parent_fkey\n    FOREIGN KEY (parent) REFERENCES lesson_plans(id) ON DELETE SET NULL",
-  "ALTER TABLE lesson_plans DROP CONSTRAINT IF EXISTS lesson_plans_period_fkey",
-  "ALTER TABLE lesson_plans ADD CONSTRAINT lesson_plans_period_fkey\n    FOREIGN KEY (period) REFERENCES academic_periods(id) ON DELETE SET NULL",
   "CREATE INDEX IF NOT EXISTS lesson_plans_parent_idx ON lesson_plans(unit, parent)",
   "CREATE INDEX IF NOT EXISTS lesson_plans_teacher_idx ON lesson_plans(unit, teacher, status)",
   "CREATE TABLE IF NOT EXISTS lesson_plan_versions (\n    id BIGSERIAL PRIMARY KEY,\n    unit INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE,\n    plan BIGINT NOT NULL REFERENCES lesson_plans(id) ON DELETE CASCADE,\n    version INTEGER NOT NULL,\n    snapshot JSONB NOT NULL,\n    status TEXT NOT NULL,\n    created_by UUID,\n    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),\n    UNIQUE (plan, version)\n)",
@@ -154,6 +147,21 @@ const EVALUATION_MODES = [
   "ALTER TABLE subjects ADD CONSTRAINT subjects_evaluation_mode_check CHECK (evaluation_mode ~ '^(Não definido|Notas|Frequência|Descritivo|Sem classificação)(, (Não definido|Notas|Frequência|Descritivo|Sem classificação))*$')",
 ];
 
+const DIARY_KEY = 'daily-diary-20261203';
+const DIARY_STATEMENTS = [
+  'DROP TABLE IF EXISTS closures',
+  'DROP TABLE IF EXISTS marks',
+  'ALTER TABLE lesson_plans DROP CONSTRAINT IF EXISTS lesson_plans_period_fkey',
+  'ALTER TABLE lesson_plans DROP COLUMN IF EXISTS period',
+  'DROP TABLE IF EXISTS academic_periods CASCADE',
+  'ALTER TABLE years DROP COLUMN IF EXISTS periods',
+  "CREATE TABLE IF NOT EXISTS diary_days (\n    id BIGSERIAL PRIMARY KEY,\n    unit INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE,\n    class INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,\n    subject INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,\n    lesson_date DATE NOT NULL,\n    had_class BOOLEAN NOT NULL DEFAULT false,\n    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),\n    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),\n    UNIQUE (class, subject, lesson_date)\n)",
+  "CREATE INDEX IF NOT EXISTS diary_days_unit_class_idx ON diary_days(unit, class, lesson_date)",
+  "CREATE TABLE IF NOT EXISTS diary_entries (\n    id BIGSERIAL PRIMARY KEY,\n    unit INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE,\n    day BIGINT NOT NULL REFERENCES diary_days(id) ON DELETE CASCADE,\n    enrollment BIGINT NOT NULL REFERENCES enrollments(id) ON DELETE CASCADE,\n    grade NUMERIC(4,1) CHECK (grade BETWEEN 0 AND 10),\n    attendance TEXT NOT NULL CHECK (attendance IN ('P', 'F')),\n    notes TEXT NOT NULL DEFAULT '',\n    UNIQUE (day, enrollment)\n)",
+  "CREATE INDEX IF NOT EXISTS diary_entries_day_idx ON diary_entries(day)",
+  "CREATE INDEX IF NOT EXISTS diary_entries_enrollment_idx ON diary_entries(enrollment)",
+];
+
 let ready: Promise<void> | null = null;
 
 export function ensurePedagogicalSchema(db: Database): Promise<void> {
@@ -175,6 +183,9 @@ export function ensurePedagogicalSchema(db: Database): Promise<void> {
     });
     await runOnce(db, EVALUATION_KEY, EVALUATION_MODES).catch((error) => {
       console.error('Falha ao permitir múltiplas modalidades de acompanhamento:', error);
+    });
+    await runOnce(db, DIARY_KEY, DIARY_STATEMENTS).catch((error) => {
+      console.error('Falha ao aplicar o diário diário:', error);
     });
   })();
   return ready;

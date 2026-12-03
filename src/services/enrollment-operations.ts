@@ -336,7 +336,6 @@ async function nextYear(db: Database, unit: number, studentId: number) {
   const template = all[0] ?? null;
   return createYear(db, unit, {
     name,
-    periods: template == null ? 4 : template.periods,
     minGrade: template == null ? 6 : template.minGrade,
     minAttendance: template == null ? 75 : template.minAttendance,
   });

@@ -5,7 +5,6 @@ import { requirePermission } from '../auth/middleware';
 import { fileResponse, noContent } from '../lib/http';
 import {
   academicCalendarInputSchema,
-  academicPeriodInputSchema,
   attendanceBatchSchema,
   classScheduleInputSchema,
   homeworkInputSchema,
@@ -18,7 +17,7 @@ import {
   occurrenceInputSchema,
 } from '../lib/validation';
 import { parseBody, parseValue } from '../lib/validation';
-import { closePeriod, diary, results, saveDiary } from '../services/grades';
+import { diary, results, saveDiary } from '../services/grades';
 import { attendance, create as createMeeting, list as listMeetings, saveAttendance, update as updateMeeting } from '../services/meetings';
 import {
   addAttachment,
@@ -53,13 +52,11 @@ import {
 import {
   calendars,
   generateScheduledLessons,
-  periods,
   removeSchedule,
   saveCalendar,
   saveSchedule,
   scheduledLessons,
   schedules,
-  updatePeriod,
 } from '../services/academic';
 import { accessibleClassIds, canAccessResource, ownPersonId, requireResource } from '../auth/authorization';
 import { portal } from '../services/portal';
@@ -68,20 +65,32 @@ import { AccessDeniedError, BusinessError, NotFoundError } from '../lib/errors';
 
 export const academics = new Hono<AppEnv>();
 
-academics.get('/api/v1/units/:unitId/classes/:classId/diary', requirePermission('grades.read'), async (c) => {
-  const subject = Number(c.req.query('subject'));
-  const period = Number(c.req.query('period'));
-  return c.json(await diary(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('classId')), subject, period));
-});
+academics.get('/api/v1/units/:unitId/classes/:classId/diary', requirePermission('grades.read'), async (c) =>
+  c.json(await diary(
+    c.get('db'),
+    Number(c.req.param('unitId')),
+    Number(c.req.param('classId')),
+    Number(c.req.query('subject')),
+    String(c.req.query('date') ?? ''),
+  )),
+);
 
 academics.put('/api/v1/units/:unitId/classes/:classId/diary', requirePermission('grades.write'), async (c) => {
-  const body = (await c.req.json()) as { subject: number; period: number; marks: { enrollment: number; grade: number; lessons: number; absences: number }[] };
-  return c.json(await saveDiary(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('classId')), Number(body.subject), Number(body.period), body.marks ?? []));
-});
-
-academics.post('/api/v1/units/:unitId/classes/:classId/periods/:period/close', requirePermission('grades.close'), async (c) => {
-  await closePeriod(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('classId')), Number(c.req.param('period')));
-  return noContent(c);
+  const body = (await c.req.json()) as {
+    subject: number;
+    date: string;
+    hadClass: boolean;
+    entries: { enrollment: number; grade: number | null; attendance: 'P' | 'F' | null; notes?: string }[];
+  };
+  return c.json(await saveDiary(
+    c.get('db'),
+    Number(c.req.param('unitId')),
+    Number(c.req.param('classId')),
+    Number(body.subject),
+    String(body.date),
+    Boolean(body.hadClass),
+    body.entries ?? [],
+  ));
 });
 
 academics.get('/api/v1/units/:unitId/classes/:classId/results', requirePermission('grades.read'), async (c) =>
@@ -201,16 +210,6 @@ academics.get('/api/v1/units/:unitId/intelligence/insights', requirePermission('
 academics.get('/api/v1/units/:unitId/portal', async (c) =>
   c.json(await portal(c.get('db'), c.get('auth'), Number(c.req.param('unitId')))),
 );
-
-academics.get('/api/v1/units/:unitId/academic/periods', requirePermission('calendar.read'), async (c) => {
-  const year = c.req.query('year');
-  return c.json(await periods(c.get('db'), Number(c.req.param('unitId')), year ? Number(year) : null));
-});
-
-academics.put('/api/v1/units/:unitId/academic/periods/:id', requirePermission('calendar.manage'), async (c) => {
-  const input = await parseBody(c, academicPeriodInputSchema);
-  return c.json(await updatePeriod(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
-});
 
 academics.get('/api/v1/units/:unitId/academic/calendars', requirePermission('calendar.read'), async (c) => {
   const year = c.req.query('year');

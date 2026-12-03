@@ -17,12 +17,12 @@ window.createPreviewApi = function createPreviewApi() {
         {id:103,unit:1,category:"Responsável",name:"Marina Souza",email:"marina@exemplo.com",phone:"(68) 99999-0103",birth:"",education:"",contract:""},
         {id:104,unit:1,category:"Professor",name:"João Mendes",email:"joao@asu.edu.br",phone:"(68) 99999-0104",birth:"",education:"Licenciatura em Matemática",contract:"CLT"}
       ],
-      years:[{id:111,unit:1,name:"2026",periods:4,minGrade:6,minAttendance:75}],
+      years:[{id:111,unit:1,name:"2026",minGrade:6,minAttendance:75}],
       classes:[{id:121,unit:1,year:111,name:"6º A",course:"Ensino Fundamental",stage:"Anos finais",grade:"6º ano",shift:"Manhã",capacity:30,evaluationMode:"Notas"}],
       subjects:[{id:131,unit:1,schoolClass:121,name:"Matemática",teacher:104,evaluationMode:"Notas"}],
       enrollments:[{id:141,unit:1,student:101,schoolClass:121,year:111,origin:"Matrícula presencial",status:"Ativa",previous:null}],
       applications:[],
-      marks:[{enrollment:141,subject:131,period:1,grade:8.5,lessons:20,absences:1}],
+      diary:{},
       books:[{id:151,unit:1,name:"O Pequeno Príncipe",author:"Antoine de Saint-Exupéry",publisher:"Agir",media:"Livro",language:"Português",collection:"Literatura",subject:"Ficção",digitalUrl:"",videoUrl:""}],
       copies:[{id:161,unit:1,book:151,name:"ASU-M-0001"}], loans:[],
       items:[{id:171,unit:1,name:"Papel A4",code:"MAT-001",measure:"Resma"}],
@@ -33,17 +33,17 @@ window.createPreviewApi = function createPreviewApi() {
         {id:201,unit:2,category:"Aluno",name:"Luiza Fernandes",email:"luiza@exemplo.com",phone:"(68) 99999-0201",birth:"2015-01-11",education:"",contract:""},
         {id:202,unit:2,category:"Professor",name:"Raquel Alves",email:"raquel@asu.edu.br",phone:"(68) 99999-0202",birth:"",education:"Licenciatura em Letras",contract:"CLT"}
       ],
-      years:[{id:211,unit:2,name:"2026",periods:4,minGrade:6,minAttendance:75}],
+      years:[{id:211,unit:2,name:"2026",minGrade:6,minAttendance:75}],
       classes:[{id:221,unit:2,year:211,name:"5º A",course:"Ensino Fundamental",stage:"Anos iniciais",grade:"5º ano",shift:"Tarde",capacity:25,evaluationMode:"Notas"}],
       subjects:[{id:231,unit:2,schoolClass:221,name:"Língua Portuguesa",teacher:202,evaluationMode:"Notas"}],
       enrollments:[{id:241,unit:2,student:201,schoolClass:221,year:211,origin:"Matrícula online",status:"Ativa",previous:null}],
-      applications:[],marks:[],books:[],copies:[],loans:[],items:[],movements:[]
+      applications:[],diary:{},books:[],copies:[],loans:[],items:[],movements:[]
     }
   };
 
   const clone = value => structuredClone(value);
   const bodyOf = options => options.body ? JSON.parse(options.body) : {};
-  const unitData = id => data[id] || (data[id] = {people:[],years:[],classes:[],subjects:[],enrollments:[],applications:[],marks:[],books:[],copies:[],loans:[],items:[],movements:[]});
+  const unitData = id => data[id] || (data[id] = {people:[],years:[],classes:[],subjects:[],enrollments:[],applications:[],diary:{},books:[],copies:[],loans:[],items:[],movements:[]});
   const byId = (items,id) => items.find(item => item.id === Number(id));
   const classesView = id => {
     const d=unitData(id);
@@ -130,7 +130,7 @@ window.createPreviewApi = function createPreviewApi() {
         const currentYear=Math.max(...d.years.map(item=>Number(item.name)||0),new Date().getFullYear());
         const targetName=String(currentYear+1);
         let target=d.years.find(item=>item.name===targetName);
-        if(!target){const template=d.years[0]||{};target={id:nextId(),unit,name:targetName,periods:template.periods||4,minGrade:template.minGrade||6,minAttendance:template.minAttendance||75};d.years.push(target);}
+        if(!target){const template=d.years[0]||{};target={id:nextId(),unit,name:targetName,minGrade:template.minGrade||6,minAttendance:template.minAttendance||75};d.years.push(target);}
         if(d.applications.some(item=>item.student===studentId&&item.year===target.id&&!["Cancelada","Indeferida"].includes(item.status)))throw new Error(`Este participante já possui pré-matrícula para ${targetName}.`);
         const application={id:nextId(),token:"preview",unit,year:target.id,desiredClass:null,kind:"Rematrícula",studentName:person.name,birthDate:person.birth||"",cpf:"",currentSchool:"",guardianName:"Não informado",guardianRelationship:"Responsável",guardianPhone:"",guardianEmail:"",origin:"Pré-matrícula na ficha do aluno",status:"Recebida",formData:"{}",reviewNotes:"",submittedAt:new Date().toISOString(),reviewedAt:null,createdStudent:null,createdEnrollment:null,student:studentId};
         d.applications.push(application);return clone(applicationsView(unit).find(item=>item.id===application.id));
@@ -164,10 +164,14 @@ window.createPreviewApi = function createPreviewApi() {
     if(area==="classes") {
       const classId=Number(parts[5]); const operation=parts[6];
       if(operation==="diary") {
-        if(method==="PUT"){for(const mark of payload.marks){const current=d.marks.find(item=>item.enrollment===mark.enrollment&&item.subject===payload.subject&&item.period===payload.period);if(current)Object.assign(current,mark);else d.marks.push({...mark,subject:payload.subject,period:payload.period});}}
-        const subject=Number(url.searchParams.get("subject")||payload.subject);const period=Number(url.searchParams.get("period")||payload.period);return clone(d.enrollments.filter(item=>item.schoolClass===classId&&item.status==="Ativa").map(enrollment=>{const mark=d.marks.find(item=>item.enrollment===enrollment.id&&item.subject===subject&&item.period===period)||{};return{enrollment:enrollment.id,studentName:byId(d.people,enrollment.student)?.name,subject,subjectName:byId(d.subjects,subject)?.name,period,grade:mark.grade??null,lessons:mark.lessons??null,absences:mark.absences??null,closed:false};}));
+        const subject=Number(url.searchParams.get("subject")||payload.subject);
+        const lessonDate=String(url.searchParams.get("date")||payload.date||date);
+        const key=`${classId}:${subject}:${lessonDate}`;
+        const roster=()=>d.enrollments.filter(item=>item.schoolClass===classId&&item.status==="Ativa").map(enrollment=>{const entry=(d.diary[key]?.students||[]).find(item=>item.enrollment===enrollment.id)||{};return{enrollment:enrollment.id,studentName:byId(d.people,enrollment.student)?.name,grade:entry.grade??null,attendance:entry.attendance??null,notes:entry.notes||""};});
+        if(method==="PUT")d.diary[key]={date:lessonDate,subject,subjectName:byId(d.subjects,subject)?.name||"",hadClass:Boolean(payload.hadClass),students:payload.hadClass?(payload.entries||[]):[]};
+        return clone({date:lessonDate,subject,subjectName:byId(d.subjects,subject)?.name||"",hadClass:Boolean(d.diary[key]?.hadClass),students:roster()});
       }
-      if(operation==="results") return clone(d.enrollments.filter(e=>e.schoolClass===classId&&e.status==="Ativa").flatMap(e=>d.subjects.filter(s=>s.schoolClass===classId).map(s=>{const marks=d.marks.filter(m=>m.enrollment===e.id&&m.subject===s.id);const mean=marks.length?marks.reduce((sum,m)=>sum+m.grade,0)/marks.length:null;const lessons=marks.reduce((sum,m)=>sum+m.lessons,0);const absences=marks.reduce((sum,m)=>sum+m.absences,0);const attendance=lessons?Math.round(10000*(lessons-absences)/lessons)/100:null;return{student_name:byId(d.people,e.student)?.name,subject_name:s.name,mean:mean===null?null:Math.round(mean*100)/100,attendance,status:mean===null?"Sem lançamento":mean>=6&&(attendance??100)>=75?"Aprovado":"Em recuperação"};})));
+      if(operation==="results") return clone(d.enrollments.filter(e=>e.schoolClass===classId&&e.status==="Ativa").flatMap(e=>d.subjects.filter(s=>s.schoolClass===classId).map(s=>{const entries=Object.values(d.diary).filter(day=>day.subject===s.id).flatMap(day=>day.students||[]).filter(item=>item.enrollment===e.id&&item.grade!=null);const mean=entries.length?entries.reduce((sum,item)=>sum+Number(item.grade),0)/entries.length:null;const attendance=entries.length?Math.round(10000*entries.filter(item=>item.attendance==="P").length/entries.length)/100:null;return{student_name:byId(d.people,e.student)?.name,subject_name:s.name,mean:mean===null?null:Math.round(mean*100)/100,attendance,status:mean===null?"Sem lançamento":mean>=6&&(attendance??100)>=75?"Aprovado":"Em recuperação"};})));
     }
     if(area==="library") {
       const resource=parts[5];

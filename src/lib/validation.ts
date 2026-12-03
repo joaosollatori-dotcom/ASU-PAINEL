@@ -88,7 +88,6 @@ export const unitInputSchema = z.object({
 
 export const academicYearInputSchema = z.object({
   name: z.string().min(1, 'Informe o nome.'),
-  periods: z.coerce.number().int().min(1).max(12),
   minGrade: z.coerce.number().min(0).max(10),
   minAttendance: z.coerce.number().min(0).max(100),
 });
@@ -241,7 +240,6 @@ export const lessonPlanInputSchema = z.object({
   status: optionalText,
   level: optionalText,
   parentId: optionalInt,
-  periodId: optionalInt,
   referenceStart: optionalDate,
   referenceEnd: optionalDate,
   objective: optionalText,
@@ -291,11 +289,6 @@ export const academicCalendarInputSchema = z.object({
   active: z.boolean().optional().default(true),
 });
 
-export const academicPeriodInputSchema = z.object({
-  name: optionalText,
-  startsOn: optionalDate,
-  endsOn: optionalDate,
-});
 
 export const classScheduleInputSchema = z.object({
   classId: z.coerce.number().int(),

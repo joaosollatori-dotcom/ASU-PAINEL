@@ -193,7 +193,7 @@ async function reenrollImpl(db: Database, unit: number, id: number, destinationC
 async function undoReenrollmentImpl(db: Database, unit: number, id: number): Promise<Enrollment> {
   const enrollment = await requireEnrollment(db, unit, id);
   if (enrollment.previous == null) throw new BusinessError('Esta matrícula não foi criada por rematrícula.');
-  if (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM marks WHERE enrollment = ${id})`)) {
+  if (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM diary_entries WHERE enrollment = ${id})`)) {
     throw new BusinessError('Não é possível desfazer uma rematrícula que já possui lançamentos.');
   }
   await db.execute(sql`

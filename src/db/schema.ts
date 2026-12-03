@@ -12,6 +12,7 @@ import { bigint,
   serial,
   text,
   timestamp,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -79,7 +80,6 @@ export const years = pgTable('years', {
   id: serial('id').primaryKey(),
   unit: integer('unit').notNull(),
   name: text('name').notNull(),
-  periods: integer('periods').notNull(),
   minGrade: doublePrecision('min_grade').notNull(),
   minAttendance: doublePrecision('min_attendance').notNull(),
 });
@@ -125,26 +125,33 @@ export const enrollments = pgTable('enrollments', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const marks = pgTable(
-  'marks',
+export const diaryDays = pgTable(
+  'diary_days',
   {
-    enrollment: integer('enrollment').notNull(),
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    unit: integer('unit').notNull(),
+    class: integer('class').notNull(),
     subject: integer('subject').notNull(),
-    period: integer('period').notNull(),
-    grade: doublePrecision('grade').notNull(),
-    lessons: integer('lessons').notNull(),
-    absences: integer('absences').notNull(),
+    lessonDate: date('lesson_date').notNull(),
+    hadClass: boolean('had_class').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.enrollment, table.subject, table.period] })],
+  (table) => [unique().on(table.class, table.subject, table.lessonDate)],
 );
 
-export const closures = pgTable(
-  'closures',
+export const diaryEntries = pgTable(
+  'diary_entries',
   {
-    class: integer('class').notNull(),
-    period: integer('period').notNull(),
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    unit: integer('unit').notNull(),
+    day: bigint('day', { mode: 'number' }).notNull(),
+    enrollment: bigint('enrollment', { mode: 'number' }).notNull(),
+    grade: numeric('grade'),
+    attendance: text('attendance').notNull(),
+    notes: text('notes').notNull().default(''),
   },
-  (table) => [primaryKey({ columns: [table.class, table.period] })],
+  (table) => [unique().on(table.day, table.enrollment)],
 );
 
 export const featureCatalog = pgTable('feature_catalog', {
@@ -718,7 +725,6 @@ export const lessonPlans = pgTable('lesson_plans', {
   status: text('status').notNull().default('RASCUNHO'),
   level: text('level').notNull().default('LESSON'),
   parent: bigint('parent', { mode: 'number' }),
-  period: bigint('period', { mode: 'number' }),
   referenceStart: date('reference_start'),
   referenceEnd: date('reference_end'),
   schoolClass: integer('school_class'),
@@ -754,18 +760,6 @@ export const permissionScopes = pgTable('permission_scopes', {
   code: text('code').primaryKey(),
   name: text('name').notNull(),
   rank: integer('rank').notNull(),
-});
-
-export const academicPeriods = pgTable('academic_periods', {
-  id: bigserial('id', { mode: 'number' }).primaryKey(),
-  unit: integer('unit').notNull(),
-  year: integer('year').notNull(),
-  name: text('name').notNull(),
-  position: integer('position').notNull(),
-  kind: text('kind').notNull().default('ETAPA'),
-  startsOn: date('starts_on'),
-  endsOn: date('ends_on'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const academicCalendars = pgTable('academic_calendars', {

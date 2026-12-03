@@ -35,14 +35,17 @@ export async function insights(db: Database, unit: number): Promise<Insight[]> {
   `), '#prematriculas');
   await add('attendance', 'Frequência em atenção', 'Participantes com frequência abaixo de 75%.', 'critical', await count(db, sql`
     SELECT count(*) FROM (
-      SELECT e.student, 100.0 * sum(m.lessons - m.absences) / nullif(sum(m.lessons), 0) pct
-      FROM marks m JOIN enrollments e ON e.id = m.enrollment
+      SELECT e.student, 100.0 * count(*) FILTER (WHERE de.attendance = 'P') / nullif(count(de.id), 0) pct
+      FROM diary_entries de
+      JOIN diary_days dd ON dd.id = de.day AND dd.unit = ${unit}
+      JOIN enrollments e ON e.id = de.enrollment
       WHERE e.unit = ${unit} GROUP BY e.student
     ) x WHERE x.pct < 75
   `), '#resultados');
   await add('grades', 'Média em atenção', 'Participantes com média abaixo de 5,0.', 'critical', await count(db, sql`
     SELECT count(*) FROM (
-      SELECT e.student, avg(m.grade) average FROM marks m JOIN enrollments e ON e.id = m.enrollment
+      SELECT e.student, avg(de.grade) average
+      FROM diary_entries de JOIN enrollments e ON e.id = de.enrollment
       WHERE e.unit = ${unit} GROUP BY e.student
     ) x WHERE x.average < 5
   `), '#resultados');

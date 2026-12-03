@@ -9,7 +9,6 @@ export interface AcademicYear {
   id: number;
   unit: number;
   name: string;
-  periods: number;
   minGrade: number;
   minAttendance: number;
 }
@@ -47,7 +46,6 @@ export interface Subject {
 
 export interface YearInput {
   name: string;
-  periods: number;
   minGrade: number;
   minAttendance: number;
 }
@@ -77,14 +75,13 @@ export interface SubjectInput {
 export async function years(db: Database, unit: number): Promise<AcademicYear[]> {
   await requireUnit(db, unit);
   const rows = await query<Record<string, unknown>>(db, sql`
-    SELECT id, unit, name, periods, min_grade minGrade, min_attendance minAttendance
+    SELECT id, unit, name, min_grade minGrade, min_attendance minAttendance
     FROM years WHERE unit = ${unit} ORDER BY name DESC
   `);
   return rows.map((entry) => ({
     id: Number(entry.id),
     unit: Number(entry.unit),
     name: String(entry.name ?? ''),
-    periods: Number(entry.periods),
     minGrade: Number(entry.mingrade ?? entry.minGrade ?? 0),
     minAttendance: Number(entry.minattendance ?? entry.minAttendance ?? 0),
   }));
@@ -92,7 +89,7 @@ export async function years(db: Database, unit: number): Promise<AcademicYear[]>
 
 export async function requireYear(db: Database, unit: number, id: number): Promise<AcademicYear> {
   const found = await row<Record<string, unknown>>(db, sql`
-    SELECT id, unit, name, periods, min_grade minGrade, min_attendance minAttendance
+    SELECT id, unit, name, min_grade minGrade, min_attendance minAttendance
     FROM years WHERE unit = ${unit} AND id = ${id}
   `);
   if (!found) throw new NotFoundError('Ano letivo não encontrado.');
@@ -100,7 +97,6 @@ export async function requireYear(db: Database, unit: number, id: number): Promi
     id: Number(found.id),
     unit: Number(found.unit),
     name: String(found.name ?? ''),
-    periods: Number(found.periods),
     minGrade: Number(found.mingrade ?? found.minGrade ?? 0),
     minAttendance: Number(found.minattendance ?? found.minAttendance ?? 0),
   };
@@ -110,10 +106,9 @@ async function createYearImpl(db: Database, unit: number, input: YearInput): Pro
   await requireUnit(db, unit);
   await ensureUniqueYearName(db, unit, input.name, null);
   const id = await scalar<number>(db, sql`
-    INSERT INTO years(unit, name, periods, min_grade, min_attendance)
-    VALUES (${unit}, ${input.name.trim()}, ${input.periods}, ${input.minGrade}, ${input.minAttendance}) RETURNING id
+    INSERT INTO years(unit, name, min_grade, min_attendance)
+    VALUES (${unit}, ${input.name.trim()}, ${input.minGrade}, ${input.minAttendance}) RETURNING id
   `);
-  await syncPeriods(db, unit, Number(id), input.periods);
   return requireYear(db, unit, Number(id));
 }
 
@@ -218,16 +213,10 @@ async function createSubjectImpl(db: Database, unit: number, input: SubjectInput
 async function updateYearImpl(db: Database, unit: number, id: number, input: YearInput): Promise<AcademicYear> {
   await requireYear(db, unit, id);
   await ensureUniqueYearName(db, unit, input.name, id);
-  const outside = await exists(db, sql`
-    SELECT EXISTS(SELECT 1 FROM marks m JOIN enrollments e ON e.id = m.enrollment
-    WHERE e.unit = ${unit} AND e.year = ${id} AND m.period > ${input.periods})
-  `);
-  if (outside) throw new BusinessError('Há lançamentos em etapas que seriam removidas.');
   await db.execute(sql`
-    UPDATE years SET name = ${input.name.trim()}, periods = ${input.periods}, min_grade = ${input.minGrade},
+    UPDATE years SET name = ${input.name.trim()}, min_grade = ${input.minGrade},
       min_attendance = ${input.minAttendance} WHERE id = ${id} AND unit = ${unit}
   `);
-  await syncPeriods(db, unit, id, input.periods);
   return requireYear(db, unit, id);
 }
 
@@ -314,7 +303,6 @@ async function removeEmptyClassVariation(db: Database, unit: number, schoolClass
       (SELECT count(*) FROM lesson_plans WHERE class = ${schoolClass.id} AND unit = ${unit}) plans,
       (SELECT count(*) FROM lesson_records WHERE class = ${schoolClass.id} AND unit = ${unit}) records,
       (SELECT count(*) FROM homework_assignments WHERE class = ${schoolClass.id} AND unit = ${unit}) homework,
-      (SELECT count(*) FROM closures WHERE class = ${schoolClass.id}) closures,
       (SELECT count(*) FROM scheduled_lessons WHERE class = ${schoolClass.id} AND unit = ${unit}) scheduled
   `);
   if (Object.values(dependencies ?? {}).some((value) => Number(value) > 0)) {
@@ -330,7 +318,7 @@ async function updateSubjectImpl(db: Database, unit: number, id: number, input: 
   if (!current) throw new NotFoundError('Matéria não encontrada.');
   await requireClass(db, unit, input.schoolClass);
   await validateTeacher(db, unit, input.teacher ?? null);
-  if (current.schoolClass !== input.schoolClass && (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM marks WHERE subject = ${id})`))) {
+  if (current.schoolClass !== input.schoolClass && (await exists(db, sql`SELECT EXISTS(SELECT 1 FROM diary_days WHERE subject = ${id})`))) {
     throw new BusinessError('Uma matéria com lançamentos não pode mudar de turma.');
   }
   const mode = normalizeModes(input.evaluationModes, input.evaluationMode || current.evaluationMode).join(', ');
@@ -350,7 +338,6 @@ async function deleteClassImpl(db: Database, unit: number, id: number): Promise<
   await db.execute(sql`DELETE FROM meetings WHERE class = ${id}`);
   await db.execute(sql`UPDATE enrollment_applications SET desired_class = NULL WHERE desired_class = ${id}`);
   await db.execute(sql`UPDATE reenrollment_invitations SET destination_class = NULL WHERE destination_class = ${id}`);
-  await db.execute(sql`DELETE FROM closures WHERE class = ${id}`);
   await db.execute(sql`DELETE FROM subjects WHERE class = ${id} AND unit = ${unit}`);
   await db.execute(sql`DELETE FROM classes WHERE id = ${id} AND unit = ${unit}`);
 }
@@ -430,17 +417,6 @@ export const updateSubject = withTransaction(updateSubjectImpl);
 export const deleteClass = withTransaction(deleteClassImpl);
 export const deleteYear = withTransaction(deleteYearImpl);
 
-export interface AcademicPeriod {
-  id: number;
-  unit: number;
-  year: number;
-  name: string;
-  position: number;
-  kind: string;
-  startsOn: string | null;
-  endsOn: string | null;
-}
-
 export interface AcademicCalendar {
   id: number;
   unit: number;
@@ -484,61 +460,6 @@ export interface ScheduledLesson {
   planId: number | null;
   planStatus: string;
   planTitle: string;
-}
-
-function periodName(position: number, total: number): { name: string; kind: string } {
-  if (total === 4) return { name: `${position}º Bimestre`, kind: 'BIMESTRE' };
-  if (total === 3) return { name: `${position}º Trimestre`, kind: 'TRIMESTRE' };
-  if (total === 2) return { name: `${position}º Semestre`, kind: 'SEMESTRE' };
-  return { name: `${position}ª Etapa`, kind: 'ETAPA' };
-}
-
-export async function syncPeriods(db: Database, unit: number, year: number, total: number): Promise<void> {
-  for (let position = 1; position <= total; position += 1) {
-    const { name, kind } = periodName(position, total);
-    await db.execute(sql`
-      INSERT INTO academic_periods(unit, year, name, position, kind)
-      VALUES (${unit}, ${year}, ${name}, ${position}, ${kind})
-      ON CONFLICT (year, position) DO UPDATE SET name = excluded.name, kind = excluded.kind
-    `);
-  }
-  await db.execute(sql`DELETE FROM academic_periods WHERE unit = ${unit} AND year = ${year} AND position > ${total}`);
-}
-
-export async function periods(db: Database, unit: number, year: number | null = null): Promise<AcademicPeriod[]> {
-  await requireUnit(db, unit);
-  const filter = year == null ? sql`` : sql` AND p.year = ${year}`;
-  const rows = await query<Record<string, unknown>>(db, sql`
-    SELECT p.id, p.unit, p.year, p.name, p.position, p.kind, p.starts_on "startsOn", p.ends_on "endsOn"
-    FROM academic_periods p WHERE p.unit = ${unit} ${filter}
-    ORDER BY p.year DESC, p.position
-  `);
-  return rows.map((entry) => ({
-    id: Number(entry.id),
-    unit: Number(entry.unit),
-    year: Number(entry.year),
-    name: String(entry.name ?? ''),
-    position: Number(entry.position),
-    kind: String(entry.kind ?? ''),
-    startsOn: dateOnly(entry.startsOn),
-    endsOn: dateOnly(entry.endsOn),
-  }));
-}
-
-export async function updatePeriod(
-  db: Database,
-  unit: number,
-  id: number,
-  input: { name?: string; startsOn?: string | null; endsOn?: string | null },
-): Promise<AcademicPeriod> {
-  const found = (await periods(db, unit)).find((entry) => entry.id === id);
-  if (!found) throw new NotFoundError('Período letivo não encontrado.');
-  await db.execute(sql`
-    UPDATE academic_periods SET name = ${input.name?.trim() || found.name},
-      starts_on = ${input.startsOn ?? found.startsOn}, ends_on = ${input.endsOn ?? found.endsOn}
-    WHERE id = ${id} AND unit = ${unit}
-  `);
-  return (await periods(db, unit)).find((entry) => entry.id === id)!;
 }
 
 export async function calendars(db: Database, unit: number, year: number | null = null): Promise<AcademicCalendar[]> {

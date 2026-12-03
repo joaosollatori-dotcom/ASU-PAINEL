@@ -201,10 +201,12 @@ export async function stars(db: Database, unit: number, studentId: number): Prom
   await requireStudent(db, unit, studentId);
   const found = await row<Record<string, unknown>>(db, sql`
     SELECT
-      (SELECT avg(m.grade) FROM marks m JOIN enrollments e ON e.id = m.enrollment
-       WHERE e.unit = ${unit} AND e.student = ${studentId}) average_grade,
-      (SELECT 100.0 * sum(m.lessons - m.absences) / nullif(sum(m.lessons), 0)
-       FROM marks m JOIN enrollments e ON e.id = m.enrollment
+      (SELECT avg(de.grade) FROM diary_entries de
+       JOIN diary_days dd ON dd.id = de.day AND dd.unit = ${unit}
+       JOIN enrollments e ON e.id = de.enrollment
+       WHERE e.unit = ${unit} AND e.student = ${studentId} AND dd.had_class) average_grade,
+      (SELECT 100.0 * count(*) FILTER (WHERE de.attendance = 'P') / nullif(count(*), 0)
+       FROM diary_entries de JOIN enrollments e ON e.id = de.enrollment
        WHERE e.unit = ${unit} AND e.student = ${studentId}) attendance,
       (SELECT 100.0 * count(*) FILTER (WHERE a.status = 'Presente') / nullif(count(*), 0)
        FROM meeting_attendance a JOIN enrollments e ON e.id = a.enrollment

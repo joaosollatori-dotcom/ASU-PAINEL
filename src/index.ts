@@ -61,7 +61,8 @@ app.get('/health/schema', async (c) => {
   const result = await c.get('db').execute(sql`
     SELECT
       to_regclass('asu.permission_scopes') IS NOT NULL AS permission_scopes,
-      to_regclass('asu.academic_periods') IS NOT NULL AS academic_periods,
+      to_regclass('asu.diary_days') IS NOT NULL AS diary_days,
+      to_regclass('asu.diary_entries') IS NOT NULL AS diary_entries,
       to_regclass('asu.academic_calendars') IS NOT NULL AS academic_calendars,
       to_regclass('asu.class_schedules') IS NOT NULL AS class_schedules,
       to_regclass('asu.scheduled_lessons') IS NOT NULL AS scheduled_lessons,

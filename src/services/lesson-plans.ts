@@ -36,8 +36,6 @@ export interface LessonPlan {
   level: LessonLevel;
   parentId: number | null;
   parentTitle: string;
-  periodId: number | null;
-  periodName: string;
   referenceStart: string | null;
   referenceEnd: string | null;
   schoolClass: number | null;
@@ -85,7 +83,6 @@ export interface LessonPlanInput {
   status?: string;
   level?: string | null;
   parentId?: number | null;
-  periodId?: number | null;
   referenceStart?: string | null;
   referenceEnd?: string | null;
   objective?: string;
@@ -224,7 +221,7 @@ export async function list(db: Database, unit: number, filter: number | null | L
   const search = clean(options.query);
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT lp.id, lp.unit, lp.class "classId", lp.subject "subjectId", lp.teacher "teacherId", lp.title,
-           lp.scheduled_on "scheduledOn", lp.status, lp.level, lp.parent "parentId", lp.period "periodId",
+           lp.scheduled_on "scheduledOn", lp.status, lp.level, lp.parent "parentId",
            lp.reference_start "referenceStart", lp.reference_end "referenceEnd",
            lp.school_class "schoolClass", lp.period_type "periodType", lp.starts_on "startsOn", lp.ends_on "endsOn",
            lp.section,
@@ -236,14 +233,12 @@ export async function list(db: Database, unit: number, filter: number | null | L
            COALESCE((SELECT json_agg(lpm.material ORDER BY lpm.material)
                      FROM lesson_plan_materials lpm
                      WHERE lpm.unit = lp.unit AND lpm.lesson_plan = lp.id), '[]'::json) "materialIds",
-           c.name "className", s.name "subjectName", p.name "teacherName", parent.title "parentTitle",
-           period.name "periodName"
+           c.name "className", s.name "subjectName", p.name "teacherName", parent.title "parentTitle"
     FROM lesson_plans lp
     LEFT JOIN classes c ON c.id = lp.class AND c.unit = lp.unit
     LEFT JOIN subjects s ON s.id = lp.subject AND s.unit = lp.unit
     LEFT JOIN people p ON p.id = lp.teacher AND p.unit = lp.unit
     LEFT JOIN lesson_plans parent ON parent.id = lp.parent AND parent.unit = lp.unit
-    LEFT JOIN academic_periods period ON period.id = lp.period AND period.unit = lp.unit
     WHERE lp.unit = ${unit}
       AND (${classId}::int IS NULL OR lp.class = ${classId}::int)
       AND (${subjectId}::int IS NULL OR lp.subject = ${subjectId}::int)
@@ -275,8 +270,6 @@ function toPlan(entry: Record<string, unknown>): LessonPlan {
     level: normalizeLevel(entry.level) ?? 'LESSON',
     parentId: entry.parentId == null ? null : Number(entry.parentId),
     parentTitle: String(entry.parentTitle ?? ''),
-    periodId: entry.periodId == null ? null : Number(entry.periodId),
-    periodName: String(entry.periodName ?? ''),
     referenceStart: dateOnly(entry.referenceStart),
     referenceEnd: dateOnly(entry.referenceEnd),
     schoolClass: entry.schoolClass == null ? null : Number(entry.schoolClass),
@@ -347,14 +340,14 @@ async function createImpl(db: Database, unit: number, input: LessonPlanInput): P
   const title = clean(input.title) || 'Planejamento sem título';
   const id = await scalar<number>(db, sql`
     INSERT INTO lesson_plans(unit, class, school_class, section, subject, teacher, title, scheduled_on, starts_on, ends_on,
-      period_type, status, level, parent, period, reference_start, reference_end, objective, provocation,
+      period_type, status, level, parent, reference_start, reference_end, objective, provocation,
       references_text, warmup, creation, sharing, resources, methodology, activities, evaluation, notes,
       bncc_skills, current_version)
     VALUES (${unit}, ${input.classId ?? null}, ${input.classId ?? null}, ${section}, ${input.subjectId ?? null}, ${input.teacherId ?? null},
       ${title}, ${parseDate(input.scheduledOn)},
       coalesce(${parseDate(input.referenceStart)}::date, ${parseDate(input.scheduledOn)}::date, current_date),
       coalesce(${parseDate(input.referenceEnd)}::date, ${parseDate(input.scheduledOn)}::date, ${parseDate(input.referenceStart)}::date, current_date),
-      ${level}, 'RASCUNHO', ${level}, ${input.parentId ?? null}, ${input.periodId ?? null},
+      ${level}, 'RASCUNHO', ${level}, ${input.parentId ?? null},
       ${parseDate(input.referenceStart)}, ${parseDate(input.referenceEnd)}, ${clean(input.objective)}, ${clean(input.provocation)},
       ${clean(input.referencesText)}, ${clean(input.warmup)}, ${clean(input.creation)}, ${clean(input.sharing)},
       ${clean(input.resources)}, ${clean(input.methodology)}, ${clean(input.activities)}, ${clean(input.evaluation)},
@@ -383,7 +376,7 @@ async function updateImpl(db: Database, unit: number, id: number, input: LessonP
       starts_on = coalesce(${parseDate(input.referenceStart)}::date, ${parseDate(input.scheduledOn)}::date, current_date),
       ends_on = coalesce(${parseDate(input.referenceEnd)}::date, ${parseDate(input.scheduledOn)}::date, ${parseDate(input.referenceStart)}::date, current_date),
       period_type = ${level},
-      level = ${level}, parent = ${input.parentId ?? null}, period = ${input.periodId ?? null},
+      level = ${level}, parent = ${input.parentId ?? null},
       reference_start = ${parseDate(input.referenceStart)}, reference_end = ${parseDate(input.referenceEnd)},
       objective = ${clean(input.objective)}, provocation = ${clean(input.provocation)},
       references_text = ${clean(input.referencesText)}, warmup = ${clean(input.warmup)}, creation = ${clean(input.creation)},
@@ -430,7 +423,6 @@ async function validate(db: Database, unit: number, level: LessonLevel, input: L
   if (input.classId == null) throw new BusinessError('Selecione a turma.');
   if (input.subjectId == null) throw new BusinessError('Selecione a matéria.');
   if (input.teacherId == null) throw new BusinessError('Selecione o educador.');
-  if (input.periodId == null) throw new BusinessError('Selecione o período.');
   if (!parseDate(input.scheduledOn)) throw new BusinessError('Informe a data da aula.');
   for (const [label, read] of REQUIRED_TEXTS) {
     if (!read(input)) throw new BusinessError(`Informe ${label}.`);
@@ -457,11 +449,6 @@ async function validate(db: Database, unit: number, level: LessonLevel, input: L
   }
   if (input.teacherId != null && !(await exists(db, sql`SELECT EXISTS(SELECT 1 FROM people WHERE id = ${input.teacherId} AND unit = ${unit})`))) {
     throw new BusinessError('Educador inválido para esta unidade.');
-  }
-  if (input.periodId != null && !(await exists(db, sql`
-    SELECT EXISTS(SELECT 1 FROM academic_periods WHERE id = ${input.periodId} AND unit = ${unit})
-  `))) {
-    throw new BusinessError('Período letivo inválido para esta unidade.');
   }
   if (level === 'ANNUAL' && input.parentId != null) throw new BusinessError('Planejamento anual não possui planejamento superior.');
   const expected = PARENT_LEVEL[level];
@@ -587,7 +574,6 @@ async function copyImpl(
     title: input.title?.trim() || `Cópia de ${source.title}`,
     level: source.level,
     parentId: source.parentId,
-    periodId: source.periodId,
     classId: input.classId === undefined ? source.classId : input.classId,
     subjectId: input.subjectId === undefined ? source.subjectId : input.subjectId,
     teacherId: source.teacherId,

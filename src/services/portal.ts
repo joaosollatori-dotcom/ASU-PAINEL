@@ -3,7 +3,7 @@ import type { AuthContext } from '../auth/context';
 import { ownPersonId } from '../auth/authorization';
 import { BusinessError } from '../lib/errors';
 import { clean, dateOnly } from '../lib/values';
-import { classes, periods, scheduledLessons, subjects } from './academic';
+import { classes, scheduledLessons, subjects } from './academic';
 import { list as lessonPlans, queue as reviewQueue } from './lesson-plans';
 
 export type PortalKind = 'STUDENT' | 'TEACHER' | 'SECRETARY' | 'UNIT_DIRECTOR' | 'NETWORK_ADMIN';
@@ -19,7 +19,6 @@ export interface PortalView {
   classes?: unknown[];
   pendingPlans?: unknown[];
   counts?: Record<string, number>;
-  periods?: unknown[];
   units?: unknown[];
   users?: unknown[];
 }
@@ -62,9 +61,11 @@ async function studentPortal(db: Database, context: AuthContext, unit: number): 
   `);
   const subjectList = current ? await subjects(db, unit, Number(current.classId)) : [];
   const marks = current ? await query<Record<string, unknown>>(db, sql`
-    SELECT s.id "subjectId", s.name "subjectName", m.period, m.grade, m.lessons, m.absences
-    FROM marks m JOIN subjects s ON s.id = m.subject AND s.unit = ${unit}
-    WHERE m.enrollment = ${Number(current.id)} ORDER BY s.name, m.period
+    SELECT s.id "subjectId", s.name "subjectName", d.lesson_date "date", e.grade, e.attendance
+    FROM diary_entries e
+    JOIN diary_days d ON d.id = e.day AND d.unit = ${unit}
+    JOIN subjects s ON s.id = d.subject AND s.unit = ${unit}
+    WHERE e.enrollment = ${Number(current.id)} ORDER BY d.lesson_date DESC, s.name
   `) : [];
   const plans = current ? (await lessonPlans(db, unit, { classId: Number(current.classId), status: 'APROVADO' })).map((plan) => ({
     id: plan.id,
@@ -180,7 +181,6 @@ async function directorPortal(db: Database, unit: number): Promise<Partial<Porta
       scheduledOn: plan.scheduledOn,
       currentVersion: plan.currentVersion,
     })),
-    periods: (await periods(db, unit)).slice(0, 12),
   };
 }
 

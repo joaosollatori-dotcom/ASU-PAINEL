@@ -5,10 +5,10 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { sql, type Database } from '../src/db/client';
-import { createYear, createClass, createSubject, updateClass, classes, subjects, periods } from '../src/services/academic';
+import { createYear, createClass, createSubject, updateClass, classes, subjects } from '../src/services/academic';
 import { createStudent, requireStudent, search as searchStudents, stars } from '../src/services/students';
 import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportPdf, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
-import { closePeriod, diary, results, saveDiary } from '../src/services/grades';
+import { diary, results, saveDiary } from '../src/services/grades';
 import { attendance, create as createMeeting, saveAttendance } from '../src/services/meetings';
 import { createItem, items, move } from '../src/services/stock';
 import { createBook, createCopy, giveBack, loan } from '../src/services/library';
@@ -44,12 +44,10 @@ function wrap(base: any): Database {
 
 async function planInput(unit: number, extra: Partial<LessonPlanInput> = {}): Promise<LessonPlanInput> {
   const teacher = await createPerson(db, unit, { category: 'Professor', name: `Educador ${crypto.randomUUID()}` });
-  const period = (await periods(db, unit))[0];
   return {
     title: 'Planejamento de teste',
     level: 'LESSON',
     teacherId: teacher.id,
-    periodId: period.id,
     scheduledOn: '2026-03-02',
     objective: 'Objetivo',
     bnccSkills: ['EF05MA03'],
@@ -78,7 +76,7 @@ before(async () => {
 });
 
 test('ano, turma, disciplina e aluno', async () => {
-  const year = await createYear(db, 1, { name: '2031', periods: 4, minGrade: 6, minAttendance: 75 });
+  const year = await createYear(db, 1, { name: '2031', minGrade: 6, minAttendance: 75 });
   const schoolClass = await createClass(db, 1, { year: year.id, name: 'Grupo A', course: 'Matemática', shift: 'Tarde', capacity: 10, evaluationMode: 'Notas' });
   const subject = await createSubject(db, 1, { schoolClass: schoolClass.id, name: 'Matemática' });
   assert.equal(subject.evaluationMode, 'Notas');
@@ -103,25 +101,30 @@ test('ano, turma, disciplina e aluno', async () => {
   assert.equal(rating.stars, 0);
 });
 
-test('matrícula, diário, fechamento e resultado', async () => {
-  const year = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
-  const schoolClass = year;
+test('matrícula, diário diário e resultado', async () => {
+  const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
   const subject = (await subjects(db, 1, schoolClass.id))[0];
   const student = (await searchStudents(db, 1, 'Ana'))[0];
   const enrollment = await createEnrollment(db, 1, student.id, schoolClass.id, 'Presencial');
   assert.equal(enrollment.status, 'Ativa');
   assert.equal((await listEnrollments(db, 1, '')).length, 1);
-  await saveDiary(db, 1, schoolClass.id, subject.id, 1, [{ enrollment: enrollment.id, grade: 9, lessons: 10, absences: 0 }]);
-  assert.equal((await diary(db, 1, schoolClass.id, subject.id, 1))[0].grade, 9);
-  await closePeriod(db, 1, schoolClass.id, 1);
-  const partial = await results(db, 1, schoolClass.id);
-  assert.equal(partial[0].status, 'Parcial');
-  for (const period of [2, 3, 4]) {
-    await saveDiary(db, 1, schoolClass.id, subject.id, period, [{ enrollment: enrollment.id, grade: 9, lessons: 10, absences: 0 }]);
-    await closePeriod(db, 1, schoolClass.id, period);
-  }
+  await saveDiary(db, 1, schoolClass.id, subject.id, '2031-03-01', true, [
+    { enrollment: enrollment.id, grade: 9, attendance: 'P' },
+  ]);
+  const saved = await diary(db, 1, schoolClass.id, subject.id, '2031-03-01');
+  assert.equal(saved.hadClass, true);
+  assert.equal(saved.students[0].grade, 9);
+  assert.equal(saved.students[0].attendance, 'P');
+  await saveDiary(db, 1, schoolClass.id, subject.id, '2031-03-02', false, []);
+  const empty = await diary(db, 1, schoolClass.id, subject.id, '2031-03-02');
+  assert.equal(empty.hadClass, false);
+  assert.equal(empty.students[0].grade, null);
   const approved = await results(db, 1, schoolClass.id);
   assert.equal(approved[0].status, 'Aprovado');
+  await assert.rejects(
+    () => saveDiary(db, 1, schoolClass.id, subject.id, '2031-03-03', true, []),
+    /Preencha todos os alunos/,
+  );
 });
 
 test('encontros e presença', async () => {
@@ -218,7 +221,7 @@ test('inscrição convertida em matrícula e rematrícula por link', async () =>
   await updateApplicationStatus(db, 1, application.id, 'Deferida', 'ok');
   const enrollment = await convertApplication(db, 1, application.id, schoolClass.id, 'Portal');
   assert.equal(enrollment.studentName, 'Bruno Teste');
-  const next = await createYear(db, 1, { name: '2032', periods: 4, minGrade: 6, minAttendance: 75 });
+  const next = await createYear(db, 1, { name: '2032', minGrade: 6, minAttendance: 75 });
   const target = await createClass(db, 1, { year: next.id, name: 'Grupo B', shift: 'Manhã', capacity: 10, evaluationMode: 'Notas' });
   await saveSettings(db, 1, next.id, { portalEnabled: true, reenrollmentEnabled: true });
   const invitation = await createInvitation(db, 1, enrollment.id, { channel: 'Link', destinationClass: target.id, validDays: 10 });
@@ -256,7 +259,7 @@ test('inscrição rápida aceita dados mínimos e reutiliza aluno existente', as
 });
 
 test('transferência, rematrícula, encerramento e histórico', async () => {
-  const year = await createYear(db, 1, { name: '2033', periods: 4, minGrade: 6, minAttendance: 75 });
+  const year = await createYear(db, 1, { name: '2033', minGrade: 6, minAttendance: 75 });
   const first = await createClass(db, 1, { year: year.id, name: 'Grupo C', shift: 'Tarde', capacity: 10, evaluationMode: 'Notas' });
   const second = await createClass(db, 1, { year: year.id, name: 'Grupo D', shift: 'Tarde', capacity: 10, evaluationMode: 'Notas' });
   const student = await createStudent(db, 1, { name: 'Davi Teste', birth: '2013-04-04', mother: { name: 'Elisa Teste', phone: '11666665555' } });
@@ -266,7 +269,7 @@ test('transferência, rematrícula, encerramento e histórico', async () => {
   const report = await reportPdf(db, 1, '', year.id);
   assert.equal(new TextDecoder().decode(report.slice(0, 4)), '%PDF');
   assert.ok(report.length > 500);
-  const next = await createYear(db, 1, { name: '2034', periods: 4, minGrade: 6, minAttendance: 75 });
+  const next = await createYear(db, 1, { name: '2034', minGrade: 6, minAttendance: 75 });
   const target = await createClass(db, 1, { year: next.id, name: 'Grupo E', shift: 'Manhã', capacity: 10, evaluationMode: 'Notas' });
   const reenrolled = await reenroll(db, 1, enrollment.id, target.id);
   assert.equal(reenrolled.year, next.id);
@@ -279,7 +282,7 @@ test('transferência, rematrícula, encerramento e histórico', async () => {
   assert.ok(closed.closed >= 1);
 
   const unit2 = await createUnit(db, 'ASU Teste', '', '');
-  const year2 = await createYear(db, unit2.id, { name: '2033', periods: 4, minGrade: 6, minAttendance: 75 });
+  const year2 = await createYear(db, unit2.id, { name: '2033', minGrade: 6, minAttendance: 75 });
   const class2 = await createClass(db, unit2.id, { year: year2.id, name: 'Grupo F', shift: 'Manhã', capacity: 10, evaluationMode: 'Notas' });
   const transferable = await createEnrollment(db, 1, newcomer.student.id, second.id, 'Presencial');
   const transferred = await transferUnit(db, 1, transferable.id, unit2.id, class2.id);
@@ -288,7 +291,7 @@ test('transferência, rematrícula, encerramento e histórico', async () => {
 });
 
 test('fases de matrícula: cria e bloqueia nome ou ordem duplicados', async () => {
-  const year = await createYear(db, 1, { name: '2030', periods: 4, minGrade: 6, minAttendance: 75 });
+  const year = await createYear(db, 1, { name: '2030', minGrade: 6, minAttendance: 75 });
   const created = await createPhase(db, 1, year.id, { name: 'Inscrição', phaseType: 'Cadastro', position: 1, required: true, active: true });
   assert.equal(created.position, 1);
   assert.equal((await phases(db, 1, year.id)).length, 1);
@@ -488,7 +491,7 @@ test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
   const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
   assert.equal(rls.rows[0].relrowsecurity, false);
   const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
-  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'evaluation-modes-20261203', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'pedagogical-20261203']);
+  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'daily-diary-20261203', 'evaluation-modes-20261203', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'pedagogical-20261203']);
 });
 
 test('planejamento preenche as colunas legadas e aceita referências opcionais', async () => {
@@ -546,7 +549,7 @@ test('planejamento limita habilidades, metodologia, atividades e anexos', async 
 });
 
 test('edição de turma adiciona e remove variações vazias', async () => {
-  const year = await createYear(db, 1, { name: '2040', periods: 4, minGrade: 6, minAttendance: 75 });
+  const year = await createYear(db, 1, { name: '2040', minGrade: 6, minAttendance: 75 });
   await createClass(db, 1, { year: year.id, name: 'Turmalina', variations: ['A', 'B'], shift: 'Tarde', capacity: 20 });
   const first = (await classes(db, 1)).find((item) => item.groupName === 'Turmalina' && item.section === 'A')!;
   await updateClass(db, 1, first.id, {
@@ -592,8 +595,8 @@ test('edição de turma adiciona e remove variações vazias', async () => {
 test('isolamento entre unidades, turmas e classes', async () => {
   const unitA = await createUnit(db, `Isolamento A ${crypto.randomUUID()}`, '', '');
   const unitB = await createUnit(db, `Isolamento B ${crypto.randomUUID()}`, '', '');
-  const yearA = await createYear(db, unitA.id, { name: '2041', periods: 4, minGrade: 6, minAttendance: 75 });
-  const yearB = await createYear(db, unitB.id, { name: '2041', periods: 4, minGrade: 6, minAttendance: 75 });
+  const yearA = await createYear(db, unitA.id, { name: '2041', minGrade: 6, minAttendance: 75 });
+  const yearB = await createYear(db, unitB.id, { name: '2041', minGrade: 6, minAttendance: 75 });
   const classA1 = await createClass(db, unitA.id, { year: yearA.id, name: 'Alfa', variations: ['A', 'B'], shift: 'Tarde', capacity: 20 });
   const classA2 = (await classes(db, unitA.id)).find((item) => item.groupName === 'Alfa' && item.section === 'B')!;
   const classB = await createClass(db, unitB.id, { year: yearB.id, name: 'Beta', shift: 'Manhã', capacity: 10 });
@@ -616,7 +619,7 @@ test('isolamento entre unidades, turmas e classes', async () => {
 });
 
 test('acompanhamento exige ao menos duas modalidades e combina variáveis', async () => {
-  const year = await createYear(db, 1, { name: '2042', periods: 4, minGrade: 6, minAttendance: 75 });
+  const year = await createYear(db, 1, { name: '2042', minGrade: 6, minAttendance: 75 });
   const schoolClass = await createClass(db, 1, {
     year: year.id,
     name: 'Multimodal',
@@ -636,11 +639,11 @@ test('acompanhamento exige ao menos duas modalidades e combina variáveis', asyn
     () => createSubject(db, 1, { schoolClass: schoolClass.id, name: 'Arte', evaluationModes: ['Descritivo'] }),
     /pelo menos duas/,
   );
-  assert.deepEqual(await diary(db, 1, schoolClass.id, subject.id, 1), []);
+  assert.deepEqual((await diary(db, 1, schoolClass.id, subject.id, '2042-03-01')).students, []);
 });
 
 test('planejamento deriva a classe da turma e exige classe quando há variações', async () => {
-  const year = await createYear(db, 1, { name: '2035', periods: 4, minGrade: 6, minAttendance: 75 });
+  const year = await createYear(db, 1, { name: '2035', minGrade: 6, minAttendance: 75 });
   await createClass(db, 1, { year: year.id, name: 'Rubi', variations: ['A', 'B'], shift: 'Tarde', capacity: 20 });
   const sections = (await classes(db, 1)).filter((item) => item.groupName === 'Rubi' && item.year === year.id);
   assert.equal(sections.length, 2);

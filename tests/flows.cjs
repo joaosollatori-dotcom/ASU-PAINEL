@@ -7,7 +7,7 @@ const path = require('node:path');
 let server,browser,page,base,writes,errors,requireLogin=false,passwordOnly=false,authPermissions=null,accessRequestsFixture=[],accessApprovalFixture=null,preEnrollmentsFixture=[];
 const authFixture={userId:'00000000-0000-0000-0000-000000000001',name:'Teste',email:'teste@asu.local',units:[{id:1,name:'Unidade A'},{id:2,name:'Unidade B'}],selectedUnit:1,permissions:['*'],profiles:[{id:0,code:'NETWORK_ADMIN',name:'Administrador do sistema',scope:'REDE',rank:100,description:''}]};
 const people=[{id:1,unit:1,name:'Nome igual',birth:'2010-01-02',category:'Aluno',phone:'',email:''},{id:2,unit:1,name:'Nome igual',birth:'2011-03-04',category:'Aluno',phone:'',email:''}];
-const years=[{id:10,unit:1,name:'2026',periods:4,minGrade:6,minAttendance:75},{id:11,unit:1,name:'2027',periods:4,minGrade:6,minAttendance:75}];
+const years=[{id:10,unit:1,name:'2026',minGrade:6,minAttendance:75},{id:11,unit:1,name:'2027',minGrade:6,minAttendance:75}];
 const classes=[{id:20,unit:1,year:10,yearName:'2026',name:'Grupo A',groupName:'Grupo',section:'A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9}];
 const applicationStudent={id:3,unit:1,name:'Aluno Existente',cpf:'52998224725',birth:'2012-06-07',rgNumber:'12.345.678-9',phone:'11988887777',email:'aluno@example.com',currentSchool:'Escola Atual',motherName:'Mãe do Aluno',fatherName:'Pai do Aluno',hasPhoto:false};
 const applicationStudentDetail={student:{...applicationStudent,rgIssuer:'SSP',rgState:'SP',rgIssuedOn:'2018-02-03',nationality:'Brasileira',birthPlace:'São Paulo',gender:'Masculino',previousSchool:'',postalCode:'',street:'',houseNumber:'',complement:'',district:'',city:'',state:'',emergencyContactName:'',emergencyContactPhone:'',bloodType:'',allergies:'',medications:'',disabilities:'',specialNeeds:'',transportRequired:false,notes:''},guardians:[{id:70,relationship:'Mãe',name:'Mãe do Aluno',email:'mae@example.com',phone:'11977776666',cpf:'',rgNumber:'',occupation:'',workplace:'',legalResponsible:true,financialResponsible:true,authorizedPickup:true,livesWithStudent:true,priority:1,notes:'',hasPhoto:false}]};
@@ -61,7 +61,8 @@ beforeEach(async()=>{
     else if(endpoint==='/api/v1/units/1/students/2/documents')result=[doc];
     else if(endpoint.endsWith('/academic/years'))result=years;
     else if(endpoint.endsWith('/academic/classes'))result=classes;
-    else if(endpoint.endsWith('/academic/subjects'))result=[{id:50,schoolClass:20,name:'Matemática',teacherName:'Educador'}];
+    else if(endpoint.endsWith('/academic/subjects'))result=[{id:50,schoolClass:20,name:'Matemática',teacherName:'Educador',evaluationMode:'Notas',evaluationModes:['Notas','Frequência']}];
+    else if(/\/classes\/\d+\/diary$/.test(endpoint))result={date:url.searchParams.get('date')||'2026-03-01',subject:50,subjectName:'Matemática',hadClass:false,students:[]};
     else if(endpoint.endsWith('/enrollments'))result=[enrollment];
     else if(endpoint.endsWith('/stock/items'))result=[{id:60,name:'Camiseta',measure:'un',code:'CAM',balance:10.5,variations:['P','M','G']}];
     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)});
@@ -457,8 +458,40 @@ test('matrículas filtram cadastros sem matrícula ativa',async()=>{
   assert.deepEqual(errors,[]);
 });
 test('cancelar edição de documento não grava',async()=>{await open('documentos-aluno?student=2');page.once('dialog',dialog=>dialog.dismiss());await page.locator('[data-edit-document]').click();assert.equal(writes.length,0);});
-test('diário limita etapas; biblioteca vazia bloqueia empréstimo',async()=>{
-  await open('diario?class=20');assert.equal(await page.locator('[name="period"] option').count(),4);assert.match(await page.locator('#app').innerText(),/não possui inscrições ativas/);
+test('diário diário exige teve aula, marca P/F e imprime o planejamento',async()=>{
+  const baseDay={date:'2026-03-01',subject:50,subjectName:'Matemática',hadClass:false,students:[{enrollment:1,studentName:'Ana Beatriz',grade:null,attendance:null,notes:''},{enrollment:2,studentName:'Carlos Eduardo',grade:null,attendance:null,notes:''}]};
+  await page.route('**/classes/20/diary*',route=>{
+    const request=route.request();
+    if(request.method()==='PUT'){
+      const payload=JSON.parse(request.postData());
+      writes.push({path:new URL(request.url()).pathname,body:request.postData()});
+      return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({...baseDay,hadClass:payload.hadClass,students:baseDay.students.map(student=>({...student,...(payload.entries||[]).find(entry=>entry.enrollment===student.enrollment)}))})});
+    }
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(baseDay)});
+  });
+  await open('diario?class=20&subject=50&date=2026-03-01');
+  assert.deepEqual(await page.locator('#app table thead th').allTextContents(),['Aluno','Nota','Presença','Aula (planejamento)']);
+  assert.equal(await page.locator('.diary-print-col').first().isVisible(),false);
+  assert.equal(await page.locator('#app table thead th').nth(3).isVisible(),false);
+  assert.ok((await page.locator('#app table tbody tr').first().locator('td').first().boundingBox()).width>(await page.locator('.diary-note').first().boundingBox()).width);
+  assert.equal(await page.locator('#diary-had-class').isChecked(),false);
+  assert.equal(await page.locator('[name="grade_1"]').isDisabled(),true);
+  assert.equal(await page.locator('[data-diary-dash]').first().isVisible(),true);
+  await page.locator('#diary-had-class').check();
+  assert.equal(await page.locator('[name="grade_1"]').isEnabled(),true);
+  assert.equal(await page.locator('[data-diary-dash]').first().isVisible(),false);
+  await page.locator('[name="grade_1"]').fill('8.5');await page.locator('[name="present_1"]').check();
+  await page.locator('[name="absent_1"]').check();assert.equal(await page.locator('[name="present_1"]').isChecked(),false);
+  await page.locator('[name="present_1"]').check();
+  await page.locator('[name="grade_2"]').fill('7');await page.locator('[name="absent_2"]').check();
+  await page.locator('#marks-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Diário salvo.');
+  const write=writes.find(item=>item.path==='/api/v1/units/1/classes/20/diary');assert.ok(write);
+  assert.deepEqual(JSON.parse(write.body),{subject:50,date:'2026-03-01',hadClass:true,entries:[{enrollment:1,grade:8.5,attendance:'P'},{enrollment:2,grade:7,attendance:'F'}]});
+  await page.unroute('**/classes/20/diary*');
+});
+test('diário registra aula diária; biblioteca vazia bloqueia empréstimo',async()=>{
+  await open('diario?class=20');assert.equal(await page.locator('#diary-filter [name="date"]').count(),1);assert.match(await page.locator('#app').innerText(),/não possui inscrições ativas/);
   await go('emprestimos');assert.equal(await page.locator('#loan-form button').isDisabled(),true);assert.equal(await page.locator('[name="dueOn"]').inputValue(),'');
 });
 test('estoque aceita frações e identifica destinatário deliberadamente',async()=>{
@@ -586,8 +619,11 @@ test('presença começa não registrada e salva por encontro com observação',a
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Chamada salva.');assert.deepEqual(JSON.parse(writes[0].body).entries,[{enrollment:30,status:'Presente',notes:'Acompanhamento'}]);
 });
 test('atividade sem notas conduz a encontros e não apresenta boletim',async()=>{
-  await page.route('**/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(classes.map(item=>({...item,evaluationMode:'Frequência'})))}));
+  await page.route('**/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(classes.map(item=>({...item,evaluationMode:'Frequência',evaluationModes:['Frequência']})))}));
+  await page.route('**/academic/subjects*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:50,schoolClass:20,name:'Matemática',teacherName:'Educador',evaluationMode:'Frequência',evaluationModes:['Frequência']}])}));
   await open('resultados?class=20');assert.match(await page.locator('#app').innerText(),/Não há resultado classificatório/);assert.equal(await page.locator('#app a[href="#encontros?class=20"]').count(),1);
+  await page.unroute('**/academic/classes');
+  await page.unroute('**/academic/subjects*');
 });
 test('pendência de documento não exige arquivo fictício',async()=>{
   await open('documentos-aluno?student=2');
@@ -648,7 +684,6 @@ test('anos letivos e turmas usam cadastro em modal e ações de ícone',async()=
   const yearDialog=page.locator('#year-dialog');
   assert.equal(await yearDialog.evaluate(element=>element.open),true);
   await page.locator('#year-form [name="name"]').fill('2028');
-  await page.locator('#year-form [name="periods"]').fill('4');
   await page.locator('#year-form [name="minGrade"]').fill('6');
   await page.locator('#year-form [name="minAttendance"]').fill('75');
   await page.locator('#year-form button[type="submit"]').click();
@@ -926,10 +961,7 @@ test('planejamento de aulas anexa arquivos e lista os existentes',async()=>{
   await page.route('**/api/v1/units/1/people',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
     ...people,{id:9,unit:1,name:'Professor Fictício',category:'Professor'}
   ])}));
-  await page.route('**/api/v1/units/1/academic/periods',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
-    {id:60,unit:1,year:10,name:'1º Bimestre',kind:'BIMESTRE',startsOn:'2026-02-01',endsOn:'2026-04-30'}
-  ])}));
-  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',section:'A',subjectId:50,subjectName:'Matemática',teacherId:9,teacherName:'Professor Fictício',level:'LESSON',periodId:60,periodName:'1º Bimestre',title:'Plano com anexo',scheduledOn:'2026-03-01',referenceStart:'2026-03-01',referenceEnd:'2026-03-31',startsOn:'2026-03-01',endsOn:'2026-03-31',status:'RASCUNHO',objective:'Objetivo',provocation:'Provocação',referencesText:'Referências',warmup:'Acolhida',creation:'Criação',sharing:'Compartilhamento',resources:'Recursos',methodology:'Metodologia',activities:'Atividades',evaluation:'Avaliação',notes:'Observações',bnccSkills:['EF05MA03'],createdAt:'2026-03-01T10:00:00Z'};
+  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',section:'A',subjectId:50,subjectName:'Matemática',teacherId:9,teacherName:'Professor Fictício',level:'LESSON',title:'Plano com anexo',scheduledOn:'2026-03-01',referenceStart:'2026-03-01',referenceEnd:'2026-03-31',startsOn:'2026-03-01',endsOn:'2026-03-31',status:'RASCUNHO',objective:'Objetivo',provocation:'Provocação',referencesText:'Referências',warmup:'Acolhida',creation:'Criação',sharing:'Compartilhamento',resources:'Recursos',methodology:'Metodologia',activities:'Atividades',evaluation:'Avaliação',notes:'Observações',bnccSkills:['EF05MA03'],createdAt:'2026-03-01T10:00:00Z'};
   await page.route(/\/api\/v1\/units\/1\/lesson-plans(?:\/.*)?$/,route=>{
     const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method();
     const reply=value=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});

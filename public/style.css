@@ -971,3 +971,18 @@ dialog form > .modal-cancel { grid-column: 1 / -1; width: 100%; margin-top: 4px;
 @media (max-width: 520px) {
   dialog .actions, dialog .settings-inline-actions, dialog .form-actions { grid-template-columns: minmax(0, 1fr); }
 }
+
+.diary-had-class { display: inline-flex; align-items: center; gap: 8px; margin: 12px 0; color: var(--text); font-size: 14px; font-weight: 700; }
+.diary-had-class input { width: 18px; height: 18px; accent-color: var(--accent); }
+.diary-table table th:first-child,
+.diary-table table td:first-child { width: 55%; }
+.diary-table table th:nth-child(2),
+.diary-table table td:nth-child(2),
+.diary-table table th:nth-child(3),
+.diary-table table td:nth-child(3) { width: 15%; }
+.diary-note input { width: 100%; max-width: 110px; }
+.diary-attendance { display: flex; align-items: center; gap: 6px; }
+.diary-print-col { display: none; }
+@media print {
+  .diary-print-col { display: table-cell !important; }
+}
