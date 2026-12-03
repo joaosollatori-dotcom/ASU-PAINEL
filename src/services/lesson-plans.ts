@@ -46,6 +46,7 @@ export interface LessonPlan {
   evaluation: string;
   notes: string;
   bnccSkills: string[];
+  details: Record<string, unknown>;
   currentVersion: number;
   approvedVersion: number | null;
   submittedAt: string | null;
@@ -88,6 +89,7 @@ export interface LessonPlanInput {
   evaluation?: string;
   notes?: string;
   bnccSkills?: string[];
+  details?: Record<string, unknown>;
 }
 
 export interface LessonPlanFilter {
@@ -100,6 +102,7 @@ export interface LessonPlanFilter {
   from?: string | null;
   to?: string | null;
   query?: string | null;
+  year?: number | null;
 }
 
 export interface LessonPlanVersion {
@@ -203,12 +206,13 @@ export async function list(db: Database, unit: number, filter: number | null | L
   const from = options.from ?? null;
   const to = options.to ?? null;
   const search = clean(options.query);
+  const year = options.year ?? null;
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT lp.id, lp.unit, lp.class "classId", lp.subject "subjectId", lp.teacher "teacherId", lp.title,
            lp.scheduled_on "scheduledOn", lp.status, lp.level, lp.parent "parentId", lp.period "periodId",
            lp.reference_start "referenceStart", lp.reference_end "referenceEnd", lp.objective, lp.provocation,
            lp.references_text "referencesText", lp.warmup, lp.creation, lp.sharing, lp.resources, lp.methodology,
-           lp.activities, lp.evaluation, lp.notes, lp.bncc_skills "bnccSkills", lp.current_version "currentVersion",
+           lp.activities, lp.evaluation, lp.notes, lp.bncc_skills "bnccSkills", lp.details, lp.current_version "currentVersion",
            lp.approved_version "approvedVersion", lp.submitted_at "submittedAt", lp.approved_at "approvedAt",
            lp.returned_at "returnedAt", lp.created_at "createdAt",
            c.name "className", s.name "subjectName", p.name "teacherName", parent.title "parentTitle",
@@ -228,6 +232,7 @@ export async function list(db: Database, unit: number, filter: number | null | L
       AND (${parentId}::bigint IS NULL OR lp.parent = ${parentId}::bigint)
       AND (${from}::date IS NULL OR lp.scheduled_on >= ${from}::date)
       AND (${to}::date IS NULL OR lp.scheduled_on <= ${to}::date)
+      AND (${year}::int IS NULL OR c.year = ${year}::int)
       AND (${search}::text = '' OR lp.title ILIKE ${`%${search}%`} OR lp.objective ILIKE ${`%${search}%`})
     ORDER BY lp.scheduled_on DESC NULLS LAST, lp.created_at DESC
   `);
@@ -266,6 +271,7 @@ function toPlan(entry: Record<string, unknown>): LessonPlan {
     evaluation: String(entry.evaluation ?? ''),
     notes: String(entry.notes ?? ''),
     bnccSkills: toStringArray(entry.bnccSkills),
+    details: entry.details && typeof entry.details === 'object' ? (entry.details as Record<string, unknown>) : {},
     currentVersion: Number(entry.currentVersion ?? 1),
     approvedVersion: entry.approvedVersion == null ? null : Number(entry.approvedVersion),
     submittedAt: entry.submittedAt == null ? null : String(entry.submittedAt),
@@ -301,13 +307,14 @@ async function createImpl(db: Database, unit: number, input: LessonPlanInput): P
   const id = await scalar<number>(db, sql`
     INSERT INTO lesson_plans(unit, class, subject, teacher, title, scheduled_on, status, level, parent, period,
       reference_start, reference_end, objective, provocation, references_text, warmup, creation, sharing, resources,
-      methodology, activities, evaluation, notes, bncc_skills, current_version)
+      methodology, activities, evaluation, notes, bncc_skills, details, current_version)
     VALUES (${unit}, ${input.classId ?? null}, ${input.subjectId ?? null}, ${input.teacherId ?? null}, ${input.title.trim()},
       ${parseDate(input.scheduledOn)}, 'RASCUNHO', ${level}, ${input.parentId ?? null}, ${input.periodId ?? null},
       ${parseDate(input.referenceStart)}, ${parseDate(input.referenceEnd)}, ${clean(input.objective)}, ${clean(input.provocation)},
       ${clean(input.referencesText)}, ${clean(input.warmup)}, ${clean(input.creation)}, ${clean(input.sharing)},
       ${clean(input.resources)}, ${clean(input.methodology)}, ${clean(input.activities)}, ${clean(input.evaluation)},
-      ${clean(input.notes)}, ${JSON.stringify(normalizeSkills(input.bnccSkills))}::jsonb, 1) RETURNING id
+      ${clean(input.notes)}, ${JSON.stringify(normalizeSkills(input.bnccSkills))}::jsonb,
+      ${JSON.stringify(input.details ?? {})}::jsonb, 1) RETURNING id
   `);
   await syncSkills(db, unit, Number(id), input.bnccSkills);
   await snapshotVersion(db, unit, Number(id));
@@ -331,12 +338,37 @@ async function updateImpl(db: Database, unit: number, id: number, input: LessonP
       references_text = ${clean(input.referencesText)}, warmup = ${clean(input.warmup)}, creation = ${clean(input.creation)},
       sharing = ${clean(input.sharing)}, resources = ${clean(input.resources)}, methodology = ${clean(input.methodology)},
       activities = ${clean(input.activities)}, evaluation = ${clean(input.evaluation)}, notes = ${clean(input.notes)},
-      bncc_skills = ${JSON.stringify(normalizeSkills(input.bnccSkills))}::jsonb, current_version = ${nextVersion},
+      bncc_skills = ${JSON.stringify(normalizeSkills(input.bnccSkills))}::jsonb,
+      details = ${JSON.stringify(input.details ?? current.details ?? {})}::jsonb, current_version = ${nextVersion},
       status = 'RASCUNHO', submitted_at = NULL, returned_at = NULL, reviewed_by = NULL, updated_at = now()
     WHERE unit = ${unit} AND id = ${id}
   `);
   await syncSkills(db, unit, id, input.bnccSkills);
   await snapshotVersion(db, unit, id, nextVersion);
+  return get(db, unit, id);
+}
+
+async function autosaveImpl(db: Database, unit: number, id: number, input: LessonPlanInput): Promise<LessonPlan> {
+  const current = await get(db, unit, id);
+  if (current.status === 'ENVIADO' || current.status === 'EM_ANALISE') {
+    throw new BusinessError('O planejamento está em análise e não pode ser editado.');
+  }
+  const level = normalizeLevel(input.level) ?? current.level;
+  await validate(db, unit, level, input);
+  await db.execute(sql`
+    UPDATE lesson_plans SET class = ${input.classId ?? null}, subject = ${input.subjectId ?? null},
+      teacher = ${input.teacherId ?? null}, title = ${input.title.trim()}, scheduled_on = ${parseDate(input.scheduledOn)},
+      level = ${level}, parent = ${input.parentId ?? null}, period = ${input.periodId ?? null},
+      reference_start = ${parseDate(input.referenceStart)}, reference_end = ${parseDate(input.referenceEnd)},
+      objective = ${clean(input.objective)}, provocation = ${clean(input.provocation)},
+      references_text = ${clean(input.referencesText)}, warmup = ${clean(input.warmup)}, creation = ${clean(input.creation)},
+      sharing = ${clean(input.sharing)}, resources = ${clean(input.resources)}, methodology = ${clean(input.methodology)},
+      activities = ${clean(input.activities)}, evaluation = ${clean(input.evaluation)}, notes = ${clean(input.notes)},
+      bncc_skills = ${JSON.stringify(normalizeSkills(input.bnccSkills))}::jsonb,
+      details = ${JSON.stringify(input.details ?? current.details ?? {})}::jsonb, updated_at = now()
+    WHERE unit = ${unit} AND id = ${id}
+  `);
+  await syncSkills(db, unit, id, input.bnccSkills);
   return get(db, unit, id);
 }
 
@@ -358,7 +390,7 @@ async function validate(db: Database, unit: number, level: LessonLevel, input: L
       throw new BusinessError('Atividade inválida para a turma selecionada.');
     }
   }
-  if (input.teacherId != null && !(await exists(db, sql`SELECT EXISTS(SELECT 1 FROM people WHERE id = ${input.teacherId} AND unit = ${unit})`))) {
+  if (input.teacherId != null && !(await exists(db, sql`SELECT EXISTS(SELECT 1 FROM people WHERE id = ${input.teacherId} AND unit = ${unit} AND category <> 'Aluno')`))) {
     throw new BusinessError('Educador inválido para esta unidade.');
   }
   if (input.periodId != null && !(await exists(db, sql`
@@ -511,6 +543,7 @@ async function copyImpl(
     evaluation: source.evaluation,
     notes: source.notes,
     bnccSkills: source.bnccSkills,
+    details: source.details,
   });
 }
 
@@ -553,6 +586,51 @@ export async function queue(db: Database, unit: number, filter: LessonPlanFilter
   return all.filter((entry) => ['ENVIADO', 'EM_ANALISE', 'DEVOLVIDO'].includes(entry.status));
 }
 
+export async function archive(db: Database, unit: number, id: number, reviewer: string | null = null): Promise<LessonPlan> {
+  const current = await get(db, unit, id);
+  if (current.status === 'ARQUIVADO') return current;
+  await db.execute(sql`
+    UPDATE lesson_plans SET status = 'ARQUIVADO', reviewed_by = ${reviewer}::uuid, updated_at = now()
+    WHERE unit = ${unit} AND id = ${id}
+  `);
+  const updated = await get(db, unit, id);
+  await snapshotVersion(db, unit, id, updated.currentVersion, reviewer);
+  await review(db, unit, updated, 'COMMENT', 'Planejamento arquivado.', reviewer);
+  return updated;
+}
+
+export interface LessonPlanNotification {
+  id: number;
+  planId: number;
+  planTitle: string;
+  version: number;
+  action: string;
+  comment: string;
+  createdAt: string | null;
+}
+
+export async function notifications(db: Database, unit: number, teacherId: number | null): Promise<LessonPlanNotification[]> {
+  if (teacherId == null) return [];
+  const rows = await query<Record<string, unknown>>(db, sql`
+    SELECT r.id, r.plan "planId", lp.title "planTitle", r.version, r.action, r.comment, r.created_at "createdAt"
+    FROM lesson_plan_reviews r
+    JOIN lesson_plans lp ON lp.id = r.plan AND lp.unit = r.unit
+    WHERE r.unit = ${unit} AND lp.teacher = ${teacherId}
+      AND r.action IN ('APPROVE','RETURN','COMMENT')
+    ORDER BY r.created_at DESC, r.id DESC
+    LIMIT 20
+  `);
+  return rows.map((entry) => ({
+    id: Number(entry.id),
+    planId: Number(entry.planId),
+    planTitle: String(entry.planTitle ?? ''),
+    version: Number(entry.version ?? 0),
+    action: String(entry.action ?? ''),
+    comment: String(entry.comment ?? ''),
+    createdAt: entry.createdAt == null ? null : String(entry.createdAt),
+  }));
+}
+
 function normalizeLevel(value: unknown): LessonLevel | null {
   const code = clean(value).toUpperCase();
   if (code === '') return null;
@@ -582,6 +660,7 @@ function parseDate(value: string | null | undefined): string | null {
 
 export const create = withTransaction(createImpl);
 export const update = withTransaction(updateImpl);
+export const autosave = withTransaction(autosaveImpl);
 export const remove = withTransaction(removeImpl);
 export const addAttachment = withTransaction(addAttachmentImpl);
 export const removeAttachment = withTransaction(removeAttachmentImpl);

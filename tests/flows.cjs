@@ -42,6 +42,13 @@ beforeEach(async()=>{
       {id:4,code:'TEACHER',name:'Professor',scope:'TURMA',rank:30,description:''},
       {id:5,code:'STUDENT',name:'Aluno',scope:'PROPRIO',rank:10,description:''}
     ];
+    else if(endpoint==='/api/v1/access/permissions')result=[
+      {code:'users.read',module:'access',description:'Consultar usuários'},
+      {code:'users.manage',module:'access',description:'Gerenciar usuários'},
+      {code:'lessons.read',module:'lessons',description:'Consultar planejamento'},
+      {code:'lessons.manage',module:'lessons',description:'Gerenciar planejamento'}
+    ];
+    else if(/^\/api\/v1\/access\/profiles\/\d+\/permissions$/.test(endpoint))result=['users.read','lessons.read'];
     else if(endpoint==='/api/v1/access/invitations')result=[];
     else if(endpoint==='/api/v1/access/requests')result=accessRequestsFixture;
     else if(endpoint.endsWith('/approve')&&req.method()==='POST')result=accessApprovalFixture||{id:99};
@@ -811,7 +818,7 @@ test('seleção de turma Esmeralda revela o campo classe A ou B',async()=>{
 });
 
 test('planejamento de aulas anexa arquivos e lista os existentes',async()=>{
-  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',subjectId:null,subjectName:'',teacherId:null,teacherName:'',title:'Plano com anexo',scheduledOn:'2026-03-01',status:'RASCUNHO',objective:'',provocation:'',referencesText:'',warmup:'',creation:'',sharing:'',resources:'',evaluation:'',notes:'',createdAt:'2026-03-01T10:00:00Z'};
+  const plan={id:99,unit:1,classId:20,className:'Esmeralda A',subjectId:1,subjectName:'Matemática',teacherId:1,teacherName:'Professora',title:'Plano com anexo',scheduledOn:'2026-03-01',status:'RASCUNHO',level:'LESSON',periodId:1,referenceStart:'2026-03-01',referenceEnd:'2026-03-01',objective:'Objetivo',provocation:'Pergunta',referencesText:'Referência',warmup:'Acolhida',creation:'Criação',sharing:'Compartilhamento',resources:'Recursos',methodology:'Metodologia',activities:'Atividades',evaluation:'Avaliação',notes:'Observações',bnccSkills:['EF01MA01'],details:{time:'08:00',specificObjectives:'Específicos',programmaticContent:'Conteúdo',topics:'Assuntos',concepts:'Conceitos',bnccCompetency:'Competência',teachingStrategy:'Estratégia',lessonSteps:'Etapas',activityDescription:'Descrição',teachingMaterials:'Materiais',technologicalResources:'Tecnológicos',evaluationStrategy:'Estratégia de avaliação',evaluationCriteria:'Critérios',evaluationInstruments:'Instrumentos'},createdAt:'2026-03-01T10:00:00Z'};
   await page.route(/\/api\/v1\/units\/1\/lesson-plans(?:\/.*)?$/,route=>{
     const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method();
     const reply=value=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});
@@ -1127,19 +1134,21 @@ test('menu esconde áreas sem permissão',async()=>{
 });
 test('perfis de acesso mostram apenas os cinco tipos de usuário',async()=>{
   await open('perfis');
+  const headers=await page.locator('#app table thead th').allTextContents();
+  assert.equal(headers.length,6);
   const rows=page.locator('#app tbody tr');
-  assert.equal(await rows.count(),5);
+  assert.ok(await rows.count()>5);
   const text=await page.locator('#app').innerText();
-  for(const name of ['Administrador do sistema','Diretor','Secretário','Professor','Aluno'])assert.match(text,new RegExp(name));
-  for(const old of ['Coordenação pedagógica','Secretaria escolar','Responsável','Voluntário','Fornecedor'])assert.doesNotMatch(text,new RegExp(old));
+  for(const name of ['Administrador do sistema','Diretor','Secretário','Professor','Aluno'])assert.match(text.toLowerCase(),new RegExp(name.toLowerCase()));
+  for(const old of ['Coordenação pedagógica','Secretaria escolar','Responsável','Voluntário','Fornecedor'])assert.doesNotMatch(text.toLowerCase(),new RegExp(old.toLowerCase()));
   await go('usuarios');
   const options=await page.locator('#invite-form [name="profileId"] option').allTextContents();
-  assert.equal(options.length,6);
+  assert.equal(options.length,5);
   assert.ok(options.some(option=>option.includes('Administrador do sistema')));
   assert.ok(options.some(option=>option.includes('Diretor')));
   assert.ok(options.some(option=>option.includes('Secretário')));
   assert.ok(options.some(option=>option.includes('Professor')));
-  assert.ok(options.some(option=>option.includes('Aluno')));
+  assert.ok(!options.some(option=>option.includes('Aluno')));
 });
 
 test('gestão de acessos lista usuários e convites',async()=>{

@@ -275,6 +275,7 @@ export async function permissionsFor(db: Database, appUserId: number | null, uni
     if (await hasNetworkAdmin(db, appUserId)) return new Set(await allPermissions(db));
     const codes = await query<Row>(db, sql`
       SELECT p.code FROM user_access ua
+      JOIN access_profiles ap ON ap.id = ua.profile AND ap.active
       JOIN profile_permissions pp ON pp.profile = ua.profile
       JOIN permissions p ON p.id = pp.permission
       WHERE ua.app_user = ${appUserId} AND ua.unit = ${unit} AND ua.active AND ua.status = 'ACTIVE'
@@ -286,6 +287,7 @@ export async function permissionsFor(db: Database, appUserId: number | null, uni
       SELECT p.code FROM user_permission_overrides o
       JOIN permissions p ON p.id = o.permission
       JOIN user_access ua ON ua.id = o.user_access
+      JOIN access_profiles ap ON ap.id = ua.profile AND ap.active
       WHERE ua.app_user = ${appUserId} AND ua.unit = ${unit} AND ua.active AND ua.status = 'ACTIVE'
         AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)
         AND (ua.valid_until IS NULL OR ua.valid_until >= current_date)
@@ -318,7 +320,7 @@ export async function profileCodesFor(db: Database, appUserId: number | null, un
   return cached(`profile-codes:${appUserId}:${unit ?? 'all'}`, 60_000, async () => {
     const filter = unit == null ? sql`` : sql` AND ua.unit = ${unit}`;
     const rows = await query<Row>(db, sql`
-      SELECT DISTINCT ap.code FROM user_access ua JOIN access_profiles ap ON ap.id = ua.profile
+      SELECT DISTINCT ap.code FROM user_access ua JOIN access_profiles ap ON ap.id = ua.profile AND ap.active
       WHERE ua.app_user = ${appUserId} AND ua.active AND ua.status = 'ACTIVE'
         AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)
         AND (ua.valid_until IS NULL OR ua.valid_until >= current_date)
@@ -333,7 +335,7 @@ export async function profilesFor(db: Database, appUserId: number | null, unit: 
   return cached(`profile-views:${appUserId}:${unit}`, 60_000, async () =>
     query<Row>(db, sql`
       SELECT DISTINCT ap.id, ap.code, ap.name, ap.scope, ap.rank, ap.description
-      FROM user_access ua JOIN access_profiles ap ON ap.id = ua.profile
+      FROM user_access ua JOIN access_profiles ap ON ap.id = ua.profile AND ap.active
       WHERE ua.app_user = ${appUserId} AND ua.unit = ${unit} AND ua.active AND ua.status = 'ACTIVE'
         AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)
         AND (ua.valid_until IS NULL OR ua.valid_until >= current_date)
@@ -346,7 +348,7 @@ export async function hasNetworkAdmin(db: Database, appUserId: number | null): P
   if (appUserId == null) return false;
   return cached(`network-admin:${appUserId}`, 60_000, async () =>
     exists(db, sql`
-      SELECT EXISTS(SELECT 1 FROM user_access ua JOIN access_profiles ap ON ap.id = ua.profile
+      SELECT EXISTS(SELECT 1 FROM user_access ua JOIN access_profiles ap ON ap.id = ua.profile AND ap.active
       WHERE ua.app_user = ${appUserId} AND ua.active AND ua.status = 'ACTIVE' AND ap.code = 'NETWORK_ADMIN'
         AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)
         AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))
@@ -908,6 +910,45 @@ export async function profilePermissions(db: Database, profileId: number): Promi
   });
 }
 
+export async function updateProfilePermissions(
+  c: Context<AppEnv>,
+  db: Database,
+  context: AuthContext,
+  profileId: number,
+  codes: string[],
+): Promise<string[]> {
+  await requirePermission(context, 'users.permissions');
+  const profile = await row<Row>(db, sql`SELECT id, code FROM access_profiles WHERE id = ${profileId} AND active`);
+  if (!profile) throw new NotFoundError('Perfil não encontrado.');
+  if (string(profile.code) === 'NETWORK_ADMIN') throw new BusinessError('O perfil Administrador do sistema não pode ser alterado.');
+  if (!isNetworkAdmin(context)) {
+    const unit = context.unitId ?? context.allowedUnits[0];
+    if (unit == null || !(await canManageProfileInUnit(db, context, unit, profileId))) throw new AccessDeniedError('Você não pode alterar este perfil.');
+  }
+  const normalized = [...new Set(codes.map((code) => string(code).trim()).filter(Boolean))];
+  const found = normalized.length ? await query<Row>(db, sql`
+    SELECT code FROM permissions WHERE code IN (${sql.join(normalized.map((code) => sql`${code}`), sql`, `)})
+  `) : [];
+  if (found.length !== normalized.length) throw new BusinessError('Permissão inválida.');
+  const before = await profilePermissions(db, profileId);
+  await transaction(db, async (tx) => {
+    await tx.execute(sql`DELETE FROM profile_permissions WHERE profile = ${profileId}`);
+    for (const code of normalized) {
+      await tx.execute(sql`
+        INSERT INTO profile_permissions(profile, permission)
+        SELECT ${profileId}, id FROM permissions WHERE code = ${code}
+        ON CONFLICT DO NOTHING
+      `);
+    }
+  });
+  invalidateAccessCache();
+  await auditFromContext(db, context, 'PROFILE_PERMISSIONS_UPDATED', 'access_profiles', String(profileId), { permissions: before }, { permissions: normalized }, {
+    ip: c.get('ip'),
+    userAgent: c.get('userAgent'),
+  });
+  return profilePermissions(db, profileId);
+}
+
 export async function permissionCatalog(db: Database): Promise<Row[]> {
   return cached('permission-catalog', 300_000, async () => {
     const rows = await query<Row>(db, sql`SELECT code, module_key module, description FROM permissions ORDER BY module_key, code`);
@@ -945,6 +986,7 @@ export async function createInvitation(
   if (!person) throw new NotFoundError('Pessoa não encontrada nesta unidade.');
   const profile = await row<Row>(db, sql`SELECT id, code, name, rank FROM access_profiles WHERE id = ${Number(input.profileId)} AND active`);
   if (!profile) throw new BusinessError('Perfil inválido.');
+  if (string(profile.code) === 'STUDENT') throw new BusinessError('Alunos e responsáveis são cadastrados em Participantes.');
   if (!(await canManageProfileInUnit(db, context, Number(input.unit), Number(input.profileId)))) {
     throw new AccessDeniedError('Você não pode conceder este perfil.');
   }

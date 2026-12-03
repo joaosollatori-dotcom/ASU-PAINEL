@@ -722,6 +722,7 @@ export const lessonPlans = pgTable('lesson_plans', {
   referenceStart: date('reference_start'),
   referenceEnd: date('reference_end'),
   bnccSkills: jsonb('bncc_skills').notNull().default([]),
+  details: jsonb('details').notNull().default({}),
   methodology: text('methodology').notNull().default(''),
   activities: text('activities').notNull().default(''),
   currentVersion: integer('current_version').notNull().default(1),

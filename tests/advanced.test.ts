@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { sql, type Database } from '../src/db/client';
-import { createYear, createClass, createSubject, periods, calendars, saveCalendar, schedules, saveSchedule, generateScheduledLessons, scheduledLessons } from '../src/services/academic';
+import { createYear, createClass, createSubject, periods, createPeriod, updatePeriod, removePeriod, calendars, saveCalendar, schedules, saveSchedule, generateScheduledLessons, scheduledLessons } from '../src/services/academic';
 import { createStudent } from '../src/services/students';
 import { create as createEnrollment } from '../src/services/enrollments';
 import { createPerson } from '../src/services/people';
@@ -104,6 +104,11 @@ test('estrutura acadêmica: períodos, calendário, horários e aulas programada
   const list = await periods(db, unitA, yearA);
   assert.equal(list.length, 4);
   assert.equal(list[0].name, '1º Bimestre');
+  const extra = await createPeriod(db, unitA, { year: yearA, name: 'Recuperação', startsOn: '2026-12-01', endsOn: '2026-12-15' });
+  assert.equal(extra.name, 'Recuperação');
+  assert.equal((await updatePeriod(db, unitA, extra.id, { name: 'Recuperação final', startsOn: '2026-12-01', endsOn: '2026-12-18' })).name, 'Recuperação final');
+  await removePeriod(db, unitA, extra.id);
+  assert.equal((await periods(db, unitA, yearA)).length, 4);
 
   await saveCalendar(db, unitA, {
     year: yearA,

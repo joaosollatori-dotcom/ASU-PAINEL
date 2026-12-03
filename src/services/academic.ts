@@ -340,6 +340,16 @@ export const updateSubject = withTransaction(updateSubjectImpl);
 export const deleteClass = withTransaction(deleteClassImpl);
 export const deleteYear = withTransaction(deleteYearImpl);
 
+export interface CalendarEvent {
+  date: string;
+  endDate: string;
+  time: string;
+  title: string;
+  type: string;
+  classIds: number[];
+  description: string;
+}
+
 export interface AcademicPeriod {
   id: number;
   unit: number;
@@ -358,7 +368,7 @@ export interface AcademicCalendar {
   name: string;
   startsOn: string | null;
   endsOn: string | null;
-  events: { date: string; title: string; type?: string }[];
+  events: CalendarEvent[];
   active: boolean;
 }
 
@@ -435,6 +445,21 @@ export async function periods(db: Database, unit: number, year: number | null = 
   }));
 }
 
+export async function createPeriod(
+  db: Database,
+  unit: number,
+  input: { year: number; name: string; startsOn: string; endsOn: string },
+): Promise<AcademicPeriod> {
+  const year = await scalar<number>(db, sql`SELECT id FROM years WHERE id = ${input.year} AND unit = ${unit}`);
+  if (year == null) throw new BusinessError('Ano letivo inválido para esta unidade.');
+  const position = await scalar<number>(db, sql`SELECT COALESCE(MAX(position), 0) + 1 FROM academic_periods WHERE unit = ${unit} AND year = ${input.year}`);
+  await db.execute(sql`
+    INSERT INTO academic_periods(unit, year, name, position, kind, starts_on, ends_on)
+    VALUES (${unit}, ${input.year}, ${input.name.trim()}, ${Number(position ?? 1)}, 'ETAPA', ${input.startsOn}, ${input.endsOn})
+  `);
+  return (await periods(db, unit, input.year)).find((entry) => entry.name === input.name.trim() && entry.startsOn === input.startsOn)!;
+}
+
 export async function updatePeriod(
   db: Database,
   unit: number,
@@ -449,6 +474,11 @@ export async function updatePeriod(
     WHERE id = ${id} AND unit = ${unit}
   `);
   return (await periods(db, unit)).find((entry) => entry.id === id)!;
+}
+
+export async function removePeriod(db: Database, unit: number, id: number): Promise<void> {
+  const changed = await scalar<number>(db, sql`DELETE FROM academic_periods WHERE id = ${id} AND unit = ${unit} RETURNING id`);
+  if (changed == null) throw new NotFoundError('Período letivo não encontrado.');
 }
 
 export async function calendars(db: Database, unit: number, year: number | null = null): Promise<AcademicCalendar[]> {
@@ -471,6 +501,33 @@ export async function calendars(db: Database, unit: number, year: number | null 
   }));
 }
 
+async function normalizeCalendarEvents(db: Database, unit: number, events: Partial<CalendarEvent>[] | undefined): Promise<CalendarEvent[]> {
+  const allowed = new Set(['AULA', 'FERIADO', 'RECESSO', 'REUNIAO', 'AVALIACAO', 'EVENTO_INSTITUCIONAL', 'ATIVIDADE_ESPECIAL']);
+  const normalized: CalendarEvent[] = [];
+  for (const event of events ?? []) {
+    const date = String(event.date ?? '').slice(0, 10);
+    const title = String(event.title ?? '').trim();
+    if (!date || !title) continue;
+    const classIds = Array.isArray(event.classIds) ? event.classIds.map(Number).filter((id) => Number.isFinite(id) && id > 0) : [];
+    if (classIds.length) {
+      const found = await query<Record<string, unknown>>(db, sql`
+        SELECT id FROM classes WHERE unit = ${unit} AND id IN (${sql.join(classIds.map((id) => sql`${id}`), sql`, `)})
+      `);
+      if (found.length !== classIds.length) throw new BusinessError('Uma das turmas do evento não pertence à unidade.');
+    }
+    normalized.push({
+      date,
+      endDate: String(event.endDate ?? date).slice(0, 10),
+      time: String(event.time ?? '00:00').slice(0, 5),
+      title,
+      type: allowed.has(String(event.type ?? '').toUpperCase()) ? String(event.type).toUpperCase() : 'EVENTO_INSTITUCIONAL',
+      classIds,
+      description: String(event.description ?? ''),
+    });
+  }
+  return normalized;
+}
+
 export async function saveCalendar(
   db: Database,
   unit: number,
@@ -479,17 +536,13 @@ export async function saveCalendar(
     name: string;
     startsOn?: string | null;
     endsOn?: string | null;
-    events?: { date: string; title: string; type?: string }[];
+    events?: Partial<CalendarEvent>[];
     active?: boolean;
   },
 ): Promise<AcademicCalendar> {
   await requireYear(db, unit, input.year);
   if (!input.name || input.name.trim() === '') throw new BusinessError('Informe o nome do calendário.');
-  const events = (input.events ?? []).map((event) => ({
-    date: String(event.date ?? ''),
-    title: String(event.title ?? '').trim(),
-    type: String(event.type ?? 'EVENTO').trim().toUpperCase(),
-  })).filter((event) => event.date && event.title);
+  const events = await normalizeCalendarEvents(db, unit, input.events);
   await db.execute(sql`
     INSERT INTO academic_calendars(unit, year, name, starts_on, ends_on, events, active)
     VALUES (${unit}, ${input.year}, ${input.name.trim()}, ${input.startsOn ?? null}, ${input.endsOn ?? null},
@@ -498,6 +551,37 @@ export async function saveCalendar(
       events = excluded.events, active = excluded.active, updated_at = now()
   `);
   return (await calendars(db, unit, input.year)).find((entry) => entry.name === input.name.trim())!;
+}
+
+export async function updateCalendar(
+  db: Database,
+  unit: number,
+  id: number,
+  input: {
+    year: number;
+    name: string;
+    startsOn: string;
+    endsOn: string;
+    events: Partial<CalendarEvent>[];
+    active?: boolean;
+  },
+): Promise<AcademicCalendar> {
+  const current = (await calendars(db, unit)).find((entry) => entry.id === id);
+  if (!current) throw new NotFoundError('Calendário não encontrado.');
+  await requireYear(db, unit, input.year);
+  if (!input.name || input.name.trim() === '') throw new BusinessError('Informe o nome do calendário.');
+  const events = await normalizeCalendarEvents(db, unit, input.events);
+  await db.execute(sql`
+    UPDATE academic_calendars SET year = ${input.year}, name = ${input.name.trim()}, starts_on = ${input.startsOn},
+      ends_on = ${input.endsOn}, events = ${JSON.stringify(events)}::jsonb, active = ${input.active !== false}, updated_at = now()
+    WHERE unit = ${unit} AND id = ${id}
+  `);
+  return (await calendars(db, unit)).find((entry) => entry.id === id)!;
+}
+
+export async function removeCalendar(db: Database, unit: number, id: number): Promise<void> {
+  const changed = await scalar<number>(db, sql`DELETE FROM academic_calendars WHERE id = ${id} AND unit = ${unit} RETURNING id`);
+  if (changed == null) throw new NotFoundError('Calendário não encontrado.');
 }
 
 export async function schedules(db: Database, unit: number, classId: number | null = null): Promise<ClassSchedule[]> {
@@ -529,34 +613,110 @@ export async function schedules(db: Database, unit: number, classId: number | nu
   }));
 }
 
+async function assertScheduleConflicts(
+  db: Database,
+  unit: number,
+  input: { classId: number; subjectId: number; weekday: number; startsAt: string; endsAt: string },
+  ignoreId: number | null = null,
+): Promise<void> {
+  const classConflict = await exists(db, sql`
+    SELECT EXISTS(SELECT 1 FROM class_schedules cs
+      WHERE cs.unit = ${unit} AND cs.class = ${input.classId} AND cs.weekday = ${input.weekday}
+        AND (${ignoreId}::bigint IS NULL OR cs.id <> ${ignoreId}::bigint)
+        AND cs.starts_at < ${input.endsAt}::time AND cs.ends_at > ${input.startsAt}::time)
+  `);
+  if (classConflict) throw new BusinessError('A turma já possui uma aula nesse horário.');
+
+  const teacher = await scalar<number>(db, sql`SELECT teacher FROM subjects WHERE id = ${input.subjectId} AND unit = ${unit}`);
+  if (teacher != null) {
+    const teacherConflict = await exists(db, sql`
+      SELECT EXISTS(SELECT 1 FROM class_schedules cs JOIN subjects s ON s.id = cs.subject
+        WHERE cs.unit = ${unit} AND s.teacher = ${teacher} AND cs.weekday = ${input.weekday}
+          AND (${ignoreId}::bigint IS NULL OR cs.id <> ${ignoreId}::bigint)
+          AND cs.starts_at < ${input.endsAt}::time AND cs.ends_at > ${input.startsAt}::time)
+    `);
+    if (teacherConflict) throw new BusinessError('O educador já possui uma aula nesse horário.');
+  }
+}
+
+async function validateScheduleInput(
+  db: Database,
+  unit: number,
+  input: { classId: number; subjectId: number; weekday: number; startsAt: string; endsAt: string },
+): Promise<void> {
+  await requireClass(db, unit, input.classId);
+  const subject = (await subjects(db, unit, input.classId)).find((entry) => entry.id === input.subjectId);
+  if (!subject) throw new BusinessError('Matéria não pertence à turma selecionada.');
+  if (!Number.isInteger(input.weekday) || input.weekday < 1 || input.weekday > 7) throw new BusinessError('Dia da semana inválido.');
+  if (!/^\d{2}:\d{2}$/.test(input.startsAt) || !/^\d{2}:\d{2}$/.test(input.endsAt)) throw new BusinessError('Horário inválido.');
+  if (input.endsAt <= input.startsAt) throw new BusinessError('O fim do horário deve ser posterior ao início.');
+}
+
 export async function saveSchedule(
   db: Database,
   unit: number,
   input: { classId: number; subjectId: number; weekday: number; startsAt: string; endsAt: string; room?: string; active?: boolean },
 ): Promise<ClassSchedule> {
-  const schoolClass = await requireClass(db, unit, input.classId);
-  const subject = (await subjects(db, unit, input.classId)).find((entry) => entry.id === input.subjectId);
-  if (!subject) throw new BusinessError('Matéria não pertence à turma selecionada.');
-  if (!Number.isInteger(input.weekday) || input.weekday < 1 || input.weekday > 7) throw new BusinessError('Dia da semana inválido.');
   const startsAt = clean(input.startsAt);
   const endsAt = clean(input.endsAt);
-  if (!/^\d{2}:\d{2}$/.test(startsAt) || !/^\d{2}:\d{2}$/.test(endsAt)) throw new BusinessError('Horário inválido.');
-  if (endsAt <= startsAt) throw new BusinessError('O fim do horário deve ser posterior ao início.');
+  await validateScheduleInput(db, unit, { ...input, startsAt, endsAt });
+  const existing = await scalar<number>(db, sql`
+    SELECT id FROM class_schedules WHERE class = ${input.classId} AND subject = ${input.subjectId}
+      AND weekday = ${input.weekday} AND starts_at = ${startsAt}::time LIMIT 1
+  `);
+  await assertScheduleConflicts(db, unit, { ...input, startsAt, endsAt }, existing == null ? null : Number(existing));
   await db.execute(sql`
     INSERT INTO class_schedules(unit, class, subject, weekday, starts_at, ends_at, room, active)
-    VALUES (${unit}, ${schoolClass.id}, ${subject.id}, ${input.weekday}, ${startsAt}::time, ${endsAt}::time,
+    VALUES (${unit}, ${input.classId}, ${input.subjectId}, ${input.weekday}, ${startsAt}::time, ${endsAt}::time,
       ${clean(input.room)}, ${input.active !== false})
     ON CONFLICT (class, subject, weekday, starts_at) DO UPDATE SET ends_at = excluded.ends_at,
       room = excluded.room, active = excluded.active
   `);
-  return (await schedules(db, unit, schoolClass.id)).find((entry) =>
-    entry.subjectId === subject.id && entry.weekday === input.weekday && entry.startsAt === startsAt,
+  return (await schedules(db, unit, input.classId)).find((entry) =>
+    entry.subjectId === input.subjectId && entry.weekday === input.weekday && entry.startsAt === startsAt,
   )!;
+}
+
+export async function updateSchedule(
+  db: Database,
+  unit: number,
+  id: number,
+  input: { classId: number; subjectId: number; weekday: number; startsAt: string; endsAt: string; room?: string; active?: boolean },
+): Promise<ClassSchedule> {
+  const current = (await schedules(db, unit)).find((entry) => entry.id === id);
+  if (!current) throw new NotFoundError('Horário não encontrado.');
+  const startsAt = clean(input.startsAt);
+  const endsAt = clean(input.endsAt);
+  await validateScheduleInput(db, unit, { ...input, startsAt, endsAt });
+  await assertScheduleConflicts(db, unit, { ...input, startsAt, endsAt }, id);
+  await db.execute(sql`
+    UPDATE class_schedules SET class = ${input.classId}, subject = ${input.subjectId}, weekday = ${input.weekday},
+      starts_at = ${startsAt}::time, ends_at = ${endsAt}::time, room = ${clean(input.room)}, active = ${input.active !== false}
+    WHERE unit = ${unit} AND id = ${id}
+  `);
+  return (await schedules(db, unit, input.classId)).find((entry) => entry.id === id)!;
 }
 
 export async function removeSchedule(db: Database, unit: number, id: number): Promise<void> {
   const changed = await scalar<number>(db, sql`DELETE FROM class_schedules WHERE id = ${id} AND unit = ${unit} RETURNING id`);
   if (changed == null) throw new NotFoundError('Horário não encontrado.');
+}
+
+export async function updateScheduledLesson(
+  db: Database,
+  unit: number,
+  id: number,
+  input: { status?: string; planId?: number | null },
+): Promise<ScheduledLesson> {
+  const current = (await scheduledLessons(db, unit)).find((entry) => entry.id === id);
+  if (!current) throw new NotFoundError('Aula programada não encontrada.');
+  const status = input.status == null ? current.status : String(input.status).toUpperCase();
+  if (!['PLANEJADA', 'REALIZADA', 'CANCELADA'].includes(status)) throw new BusinessError('Situação da aula inválida.');
+  await db.execute(sql`
+    UPDATE scheduled_lessons SET status = ${status}, plan = ${input.planId === undefined ? current.planId : input.planId}
+    WHERE unit = ${unit} AND id = ${id}
+  `);
+  return (await scheduledLessons(db, unit)).find((entry) => entry.id === id)!;
 }
 
 export async function scheduledLessons(
@@ -625,12 +785,35 @@ export async function generateScheduledLessons(
   const start = new Date(`${from}T00:00:00Z`);
   const end = new Date(`${to}T00:00:00Z`);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) throw new BusinessError('Intervalo de datas inválido.');
+  const calendarRows = await query<Record<string, unknown>>(db, sql`
+    SELECT starts_on "startsOn", ends_on "endsOn", events
+    FROM academic_calendars
+    WHERE unit = ${unit} AND active
+      AND starts_on <= ${to}::date AND ends_on >= ${from}::date
+  `);
+  const calendarsForRange = calendarRows.map((entry) => ({
+    startsOn: dateOnly(entry.startsOn) ?? '',
+    endsOn: dateOnly(entry.endsOn) ?? '',
+    events: Array.isArray(entry.events) ? entry.events as Record<string, unknown>[] : [],
+  }));
+  const nonSchoolDay = (lessonDate: string): boolean => {
+    const inCalendar = calendarsForRange.some((calendar) => calendar.startsOn <= lessonDate && calendar.endsOn >= lessonDate);
+    if (calendarsForRange.length && !inCalendar) return true;
+    return calendarsForRange.some((calendar) => calendar.events.some((event) => {
+      const type = String(event.type ?? '').toUpperCase();
+      if (!['FERIADO', 'RECESSO'].includes(type)) return false;
+      const startDate = String(event.date ?? '').slice(0, 10);
+      const endDate = String(event.endDate ?? startDate).slice(0, 10);
+      return startDate <= lessonDate && endDate >= lessonDate;
+    }));
+  };
   for (const schedule of rows) {
     const weekday = Number(schedule.weekday);
     for (const day = new Date(start); day <= end; day.setUTCDate(day.getUTCDate() + 1)) {
       const isoWeekday = day.getUTCDay() === 0 ? 7 : day.getUTCDay();
       if (isoWeekday !== weekday) continue;
       const lessonDate = day.toISOString().slice(0, 10);
+      if (nonSchoolDay(lessonDate)) continue;
       await db.execute(sql`
         INSERT INTO scheduled_lessons(unit, class, subject, teacher, schedule, lesson_date, starts_at, ends_at)
         VALUES (${unit}, ${classId}, ${Number(schedule.subject)}, ${schedule.teacher ?? null}, ${Number(schedule.id)},

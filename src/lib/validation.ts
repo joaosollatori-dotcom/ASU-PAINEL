@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { Context } from 'hono';
 import { ValidationError } from './errors';
 
-const optionalText = z.union([z.string(), z.null(), z.undefined()]).transform((value) => (value == null ? '' : value));
-const optionalInt = z.union([z.number(), z.string(), z.null(), z.undefined()]).transform((value, ctx) => {
+const optionalText = z.string().nullish().transform((value) => (value == null ? '' : value));
+const optionalInt = z.union([z.number(), z.string()]).nullish().transform((value, ctx) => {
   if (value == null || value === '') return null;
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) {
@@ -12,7 +12,7 @@ const optionalInt = z.union([z.number(), z.string(), z.null(), z.undefined()]).t
   }
   return Math.trunc(parsed);
 });
-const optionalDate = z.union([z.string(), z.null(), z.undefined()]).transform((value, ctx) => {
+const optionalDate = z.string().nullish().transform((value, ctx) => {
   if (value == null || value === '') return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     ctx.addIssue({ code: 'custom', message: 'Data inválida.' });
@@ -227,30 +227,52 @@ export const eventInputSchema = z.object({
   checklist: optionalText,
 });
 
+const requiredText = (message: string) => z.string().trim().min(1, message);
+const requiredDate = (message: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, message);
+const requiredTime = (message: string) => z.string().regex(/^\d{2}:\d{2}$/, message);
+
+const lessonPlanDetailsSchema = z.object({
+  time: requiredTime('Informe o horário da aula.'),
+  specificObjectives: requiredText('Informe os objetivos específicos.'),
+  programmaticContent: requiredText('Informe o conteúdo programático.'),
+  topics: requiredText('Informe os assuntos.'),
+  concepts: requiredText('Informe os conceitos.'),
+  bnccCompetency: requiredText('Informe a competência relacionada.'),
+  teachingStrategy: requiredText('Informe a estratégia de ensino.'),
+  lessonSteps: requiredText('Informe as etapas da aula.'),
+  activityDescription: requiredText('Descreva as atividades.'),
+  teachingMaterials: requiredText('Informe os materiais didáticos.'),
+  technologicalResources: requiredText('Informe os recursos tecnológicos.'),
+  evaluationStrategy: requiredText('Informe a estratégia de avaliação.'),
+  evaluationCriteria: requiredText('Informe os critérios de avaliação.'),
+  evaluationInstruments: requiredText('Informe os instrumentos de avaliação.'),
+});
+
 export const lessonPlanInputSchema = z.object({
-  classId: optionalInt,
-  subjectId: optionalInt,
-  teacherId: optionalInt,
-  title: z.string().min(1, 'Informe o título do planejamento.'),
-  scheduledOn: optionalDate,
+  classId: z.coerce.number().int().positive('Selecione a turma.'),
+  subjectId: z.coerce.number().int().positive('Selecione a disciplina.'),
+  teacherId: z.coerce.number().int().positive('Selecione o educador.'),
+  title: requiredText('Informe o título do planejamento.'),
+  scheduledOn: requiredDate('Informe a data da aula.'),
   status: optionalText,
-  level: optionalText,
+  level: z.enum(['ANNUAL', 'PERIOD', 'MONTHLY', 'WEEKLY', 'LESSON']),
   parentId: optionalInt,
-  periodId: optionalInt,
-  referenceStart: optionalDate,
-  referenceEnd: optionalDate,
-  objective: optionalText,
-  provocation: optionalText,
-  referencesText: optionalText,
-  warmup: optionalText,
-  creation: optionalText,
-  sharing: optionalText,
-  resources: optionalText,
-  methodology: optionalText,
-  activities: optionalText,
-  evaluation: optionalText,
-  notes: optionalText,
-  bnccSkills: z.array(z.string()).optional().default([]),
+  periodId: z.coerce.number().int().positive('Selecione o período.'),
+  referenceStart: requiredDate('Informe o início da referência.'),
+  referenceEnd: requiredDate('Informe o fim da referência.'),
+  objective: requiredText('Informe o objetivo geral.'),
+  provocation: requiredText('Informe a pergunta provocadora.'),
+  referencesText: requiredText('Informe as referências.'),
+  warmup: requiredText('Informe a acolhida.'),
+  creation: requiredText('Informe a criação.'),
+  sharing: requiredText('Informe o compartilhamento.'),
+  resources: requiredText('Informe os recursos.'),
+  methodology: requiredText('Informe a metodologia.'),
+  activities: requiredText('Informe as atividades.'),
+  evaluation: requiredText('Informe a avaliação.'),
+  notes: requiredText('Informe as observações.'),
+  bnccSkills: z.array(z.string().trim().min(1)).min(1, 'Informe ao menos uma habilidade BNCC.'),
+  details: lessonPlanDetailsSchema,
 });
 
 export const lessonPlanCommentInputSchema = z.object({
@@ -264,59 +286,73 @@ export const lessonPlanCopyInputSchema = z.object({
   scheduledOn: optionalDate,
 });
 
+export const calendarEventSchema = z.object({
+  date: requiredDate('Informe a data inicial do evento.'),
+  endDate: requiredDate('Informe a data final do evento.'),
+  time: requiredTime('Informe o horário do evento.'),
+  title: requiredText('Informe o título do evento.'),
+  type: z.enum(['AULA', 'FERIADO', 'RECESSO', 'REUNIAO', 'AVALIACAO', 'EVENTO_INSTITUCIONAL', 'ATIVIDADE_ESPECIAL']),
+  classIds: z.array(z.coerce.number().int().positive()).min(1, 'Selecione ao menos uma turma.'),
+  description: requiredText('Informe a descrição do evento.'),
+});
+
 export const academicCalendarInputSchema = z.object({
-  year: z.coerce.number().int(),
-  name: z.string().min(1, 'Informe o nome do calendário.'),
-  startsOn: optionalDate,
-  endsOn: optionalDate,
-  events: z.array(z.object({
-    date: z.string().min(1),
-    title: z.string().min(1),
-    type: optionalText,
-  })).optional().default([]),
+  year: z.coerce.number().int().positive('Selecione o ano letivo.'),
+  name: requiredText('Informe o nome do calendário.'),
+  startsOn: requiredDate('Informe o início do calendário.'),
+  endsOn: requiredDate('Informe o fim do calendário.'),
+  events: z.array(calendarEventSchema).min(1, 'Informe ao menos um evento.'),
   active: z.boolean().optional().default(true),
 });
 
 export const academicPeriodInputSchema = z.object({
-  name: optionalText,
-  startsOn: optionalDate,
-  endsOn: optionalDate,
+  name: requiredText('Informe o nome do período.'),
+  startsOn: requiredDate('Informe o início do período.'),
+  endsOn: requiredDate('Informe o fim do período.'),
+});
+
+export const academicPeriodCreateSchema = academicPeriodInputSchema.extend({
+  year: z.coerce.number().int().positive('Selecione o ano letivo.'),
 });
 
 export const classScheduleInputSchema = z.object({
-  classId: z.coerce.number().int(),
-  subjectId: z.coerce.number().int(),
+  classId: z.coerce.number().int().positive('Selecione a turma.'),
+  subjectId: z.coerce.number().int().positive('Selecione a disciplina.'),
   weekday: z.coerce.number().int().min(1).max(7),
-  startsAt: z.string().min(4),
-  endsAt: z.string().min(4),
+  startsAt: requiredTime('Informe o horário inicial.'),
+  endsAt: requiredTime('Informe o horário final.'),
   room: optionalText,
   active: z.boolean().optional().default(true),
 });
 
 export const lessonRecordInputSchema = z.object({
-  planId: optionalInt,
-  classId: z.coerce.number().int(),
-  subjectId: optionalInt,
-  teacherId: optionalInt,
-  date: z.string().min(10),
-  content: optionalText,
-  activities: optionalText,
-  homework: optionalText,
-  occurrences: optionalText,
-  notes: optionalText,
+  planId: z.coerce.number().int().positive('Selecione o planejamento.'),
+  classId: z.coerce.number().int().positive('Selecione a turma.'),
+  subjectId: z.coerce.number().int().positive('Selecione a disciplina.'),
+  teacherId: z.coerce.number().int().positive('Selecione o educador.'),
+  date: requiredDate('Informe a data da aula.'),
+  content: requiredText('Informe o conteúdo realizado.'),
+  activities: requiredText('Informe as atividades.'),
+  homework: requiredText('Informe a tarefa de casa.'),
+  occurrences: requiredText('Informe as ocorrências.'),
+  notes: requiredText('Informe as observações.'),
   meeting: optionalInt,
 });
 
 export const homeworkInputSchema = z.object({
-  title: z.string().min(1, 'Informe o título da atividade.'),
-  description: optionalText,
-  dueOn: optionalDate,
+  title: requiredText('Informe o título da atividade.'),
+  description: requiredText('Informe a descrição da atividade.'),
+  dueOn: requiredDate('Informe a data de entrega.'),
 });
 
 export const occurrenceInputSchema = z.object({
-  studentId: optionalInt,
-  description: z.string().min(1, 'Descreva a ocorrência.'),
-  severity: optionalText,
+  studentId: z.coerce.number().int().positive('Selecione o participante.'),
+  description: requiredText('Descreva a ocorrência.'),
+  severity: z.enum(['BAIXA', 'MEDIA', 'ALTA']),
+});
+
+export const scheduledLessonStatusSchema = z.object({
+  status: z.enum(['PLANEJADA', 'REALIZADA', 'CANCELADA']),
 });
 
 export const phaseInputSchema = z.object({
@@ -449,6 +485,10 @@ export const permissionOverrideInputSchema = z.object({
   effect: z.string().min(1),
   scope: z.union([z.string(), z.null(), z.undefined()]).optional(),
   resourceId: optionalInt,
+});
+
+export const profilePermissionInputSchema = z.object({
+  permissions: z.array(z.string().trim().min(1)),
 });
 
 export const userPermissionInputSchema = z.object({

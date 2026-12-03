@@ -5,6 +5,7 @@ import { requirePermission } from '../auth/middleware';
 import { fileResponse, noContent } from '../lib/http';
 import {
   academicCalendarInputSchema,
+  academicPeriodCreateSchema,
   academicPeriodInputSchema,
   attendanceBatchSchema,
   classScheduleInputSchema,
@@ -15,6 +16,7 @@ import {
   lessonRecordInputSchema,
   meetingInputSchema,
   occurrenceInputSchema,
+  scheduledLessonStatusSchema,
 } from '../lib/validation';
 import { parseBody } from '../lib/validation';
 import { closePeriod, diary, results, saveDiary } from '../services/grades';
@@ -22,13 +24,16 @@ import { attendance, create as createMeeting, list as listMeetings, saveAttendan
 import {
   addAttachment,
   approve as approveLessonPlan,
+  archive as archiveLessonPlan,
   attachmentFile,
+  autosave as autosaveLessonPlan,
   attachments,
   comment as commentLessonPlan,
   copy as copyLessonPlan,
   create as createLessonPlan,
   get as getLessonPlan,
   list as listLessonPlans,
+  notifications as lessonPlanNotifications,
   queue as reviewQueue,
   remove as removeLessonPlan,
   removeAttachment,
@@ -51,13 +56,19 @@ import {
 import {
   calendars,
   generateScheduledLessons,
+  createPeriod,
   periods,
+  removeCalendar,
+  removePeriod,
   removeSchedule,
   saveCalendar,
   saveSchedule,
   scheduledLessons,
   schedules,
+  updateCalendar,
   updatePeriod,
+  updateSchedule,
+  updateScheduledLesson,
 } from '../services/academic';
 import { accessibleClassIds, canAccessResource, ownPersonId, requireResource } from '../auth/authorization';
 import { portal } from '../services/portal';
@@ -109,26 +120,6 @@ academics.put('/api/v1/units/:unitId/classes/:schoolClass/meetings/:meeting/atte
   return c.json(await saveAttendance(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('schoolClass')), Number(c.req.param('meeting')), input.entries));
 });
 
-academics.get('/api/v1/units/:unitId/lesson-plans', requirePermission('lessons.read'), async (c) => {
-  const classId = c.req.query('classId');
-  return c.json(await listLessonPlans(c.get('db'), Number(c.req.param('unitId')), classId ? Number(classId) : null));
-});
-
-academics.post('/api/v1/units/:unitId/lesson-plans', requirePermission('lessons.manage'), async (c) => {
-  const input = await parseBody(c, lessonPlanInputSchema);
-  return c.json(await createLessonPlan(c.get('db'), Number(c.req.param('unitId')), input), 201);
-});
-
-academics.put('/api/v1/units/:unitId/lesson-plans/:id', requirePermission('lessons.manage'), async (c) => {
-  const input = await parseBody(c, lessonPlanInputSchema);
-  return c.json(await updateLessonPlan(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
-});
-
-academics.delete('/api/v1/units/:unitId/lesson-plans/:id', requirePermission('lessons.manage'), async (c) => {
-  await removeLessonPlan(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')));
-  return noContent(c);
-});
-
 academics.get('/api/v1/units/:unitId/lesson-plans/:id/attachments', requirePermission('lessons.read'), async (c) =>
   c.json(await attachments(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')))),
 );
@@ -174,9 +165,19 @@ academics.get('/api/v1/units/:unitId/academic/periods', requirePermission('calen
   return c.json(await periods(c.get('db'), Number(c.req.param('unitId')), year ? Number(year) : null));
 });
 
+academics.post('/api/v1/units/:unitId/academic/periods', requirePermission('calendar.manage'), async (c) => {
+  const input = await parseBody(c, academicPeriodCreateSchema);
+  return c.json(await createPeriod(c.get('db'), Number(c.req.param('unitId')), input), 201);
+});
+
 academics.put('/api/v1/units/:unitId/academic/periods/:id', requirePermission('calendar.manage'), async (c) => {
   const input = await parseBody(c, academicPeriodInputSchema);
   return c.json(await updatePeriod(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
+});
+
+academics.delete('/api/v1/units/:unitId/academic/periods/:id', requirePermission('calendar.manage'), async (c) => {
+  await removePeriod(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')));
+  return noContent(c);
 });
 
 academics.get('/api/v1/units/:unitId/academic/calendars', requirePermission('calendar.read'), async (c) => {
@@ -187,6 +188,16 @@ academics.get('/api/v1/units/:unitId/academic/calendars', requirePermission('cal
 academics.post('/api/v1/units/:unitId/academic/calendars', requirePermission('calendar.manage'), async (c) => {
   const input = await parseBody(c, academicCalendarInputSchema);
   return c.json(await saveCalendar(c.get('db'), Number(c.req.param('unitId')), input), 201);
+});
+
+academics.put('/api/v1/units/:unitId/academic/calendars/:id', requirePermission('calendar.manage'), async (c) => {
+  const input = await parseBody(c, academicCalendarInputSchema);
+  return c.json(await updateCalendar(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
+});
+
+academics.delete('/api/v1/units/:unitId/academic/calendars/:id', requirePermission('calendar.manage'), async (c) => {
+  await removeCalendar(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')));
+  return noContent(c);
 });
 
 academics.get('/api/v1/units/:unitId/academic/schedules', requirePermission('schedules.read'), async (c) => {
@@ -209,6 +220,15 @@ academics.post('/api/v1/units/:unitId/academic/schedules', requirePermission('sc
     classId: input.classId,
   });
   return c.json(await saveSchedule(c.get('db'), Number(c.req.param('unitId')), input), 201);
+});
+
+academics.put('/api/v1/units/:unitId/academic/schedules/:id', requirePermission('schedules.manage'), async (c) => {
+  const input = await parseBody(c, classScheduleInputSchema);
+  await requireResource(c.get('db'), c.get('auth'), 'schedules.manage', {
+    unit: Number(c.req.param('unitId')),
+    classId: input.classId,
+  });
+  return c.json(await updateSchedule(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
 });
 
 academics.delete('/api/v1/units/:unitId/academic/schedules/:id', requirePermission('schedules.manage'), async (c) => {
@@ -255,6 +275,11 @@ academics.post('/api/v1/units/:unitId/academic/scheduled-lessons/generate', requ
   return c.json(await generateScheduledLessons(c.get('db'), unit, Number(body.classId), String(body.from), String(body.to)), 201);
 });
 
+academics.put('/api/v1/units/:unitId/academic/scheduled-lessons/:id', requirePermission('schedules.manage'), async (c) => {
+  const input = await parseBody(c, scheduledLessonStatusSchema);
+  return c.json(await updateScheduledLesson(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
+});
+
 academics.get('/api/v1/units/:unitId/lesson-plans', requirePermission('lessons.read'), async (c) => {
   const unit = Number(c.req.param('unitId'));
   const auth = c.get('auth');
@@ -269,7 +294,14 @@ academics.get('/api/v1/units/:unitId/lesson-plans', requirePermission('lessons.r
     from: c.req.query('from') ?? null,
     to: c.req.query('to') ?? null,
     query: c.req.query('query') ?? null,
+    year: c.req.query('year') ? Number(c.req.query('year')) : null,
   }));
+});
+
+academics.get('/api/v1/units/:unitId/lesson-plans/notifications', requirePermission('lessons.read'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const teacherId = await ownPersonId(c.get('db'), c.get('auth').appUserId, unit);
+  return c.json(await lessonPlanNotifications(c.get('db'), unit, teacherId));
 });
 
 academics.get('/api/v1/units/:unitId/lesson-plans/queue', requirePermission('lessons.review'), async (c) =>
@@ -305,6 +337,14 @@ academics.put('/api/v1/units/:unitId/lesson-plans/:id', requirePermission('lesso
   await requireResource(c.get('db'), c.get('auth'), 'lessons.manage', { unit, classId: current.classId, teacherId: current.teacherId });
   const input = await parseBody(c, lessonPlanInputSchema);
   return c.json(await updateLessonPlan(c.get('db'), unit, current.id, input));
+});
+
+academics.patch('/api/v1/units/:unitId/lesson-plans/:id/autosave', requirePermission('lessons.manage'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const current = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.manage', { unit, classId: current.classId, teacherId: current.teacherId });
+  const input = await parseBody(c, lessonPlanInputSchema);
+  return c.json(await autosaveLessonPlan(c.get('db'), unit, current.id, input));
 });
 
 academics.delete('/api/v1/units/:unitId/lesson-plans/:id', requirePermission('lessons.manage'), async (c) => {
@@ -354,6 +394,13 @@ academics.post('/api/v1/units/:unitId/lesson-plans/:id/comment', requirePermissi
   return c.json(await commentLessonPlan(c.get('db'), unit, plan.id, input.comment, c.get('auth').userId));
 });
 
+academics.post('/api/v1/units/:unitId/lesson-plans/:id/archive', requirePermission('lessons.approve'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
+  await requireResource(c.get('db'), c.get('auth'), 'lessons.approve', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  return c.json(await archiveLessonPlan(c.get('db'), unit, plan.id, c.get('auth').userId));
+});
+
 academics.post('/api/v1/units/:unitId/lesson-plans/:id/copy', requirePermission('lessons.manage'), async (c) => {
   const unit = Number(c.req.param('unitId'));
   const source = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
@@ -366,14 +413,14 @@ academics.post('/api/v1/units/:unitId/lesson-plans/:id/copy', requirePermission(
 academics.get('/api/v1/units/:unitId/lesson-plans/:id/versions', requirePermission('lessons.read'), async (c) => {
   const unit = Number(c.req.param('unitId'));
   const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
-  await requireResource(c.get('db'), c.get('auth'), 'lessons.read', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  await requirePlanRead(c, unit, plan);
   return c.json(await lessonPlanVersions(c.get('db'), unit, plan.id));
 });
 
 academics.get('/api/v1/units/:unitId/lesson-plans/:id/reviews', requirePermission('lessons.read'), async (c) => {
   const unit = Number(c.req.param('unitId'));
   const plan = await getLessonPlan(c.get('db'), unit, Number(c.req.param('id')));
-  await requireResource(c.get('db'), c.get('auth'), 'lessons.read', { unit, classId: plan.classId, teacherId: plan.teacherId });
+  await requirePlanRead(c, unit, plan);
   return c.json(await lessonPlanReviews(c.get('db'), unit, plan.id));
 });
 
@@ -429,6 +476,16 @@ academics.post('/api/v1/units/:unitId/lesson-records/:id/occurrences', requirePe
   const input = await parseBody(c, occurrenceInputSchema);
   return c.json(await addOccurrence(c.get('db'), unit, current.id, input), 201);
 });
+
+async function requirePlanRead(c: any, unit: number, plan: any): Promise<void> {
+  const auth = c.get('auth');
+  if (auth.profileCodes.has('STUDENT') && !auth.profileCodes.has('NETWORK_ADMIN')) {
+    await lessonScope(c, unit, plan.classId, 'lessons.read');
+    if (plan.status !== 'APROVADO') throw new AccessDeniedError('Este planejamento ainda não foi aprovado.');
+    return;
+  }
+  await requireResource(c.get('db'), auth, 'lessons.read', { unit, classId: plan.classId, teacherId: plan.teacherId });
+}
 
 async function lessonScope(
   c: any,

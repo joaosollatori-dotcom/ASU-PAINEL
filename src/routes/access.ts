@@ -10,6 +10,7 @@ import {
   invitationAdminInputSchema,
   resetInputSchema,
   reviewInputSchema,
+  profilePermissionInputSchema,
   userPermissionInputSchema,
 } from '../lib/validation';
 import { parseBody } from '../lib/validation';
@@ -24,6 +25,7 @@ import {
   enableUser,
   invitations,
   permissionCatalog,
+  updateProfilePermissions,
   profilePermissions,
   profiles,
   rejectAccessRequest,
@@ -46,6 +48,11 @@ access.get('/api/v1/access/profiles/:id/permissions', requirePermission('users.r
 );
 
 access.get('/api/v1/access/permissions', requirePermission('users.read'), async (c) => c.json(await permissionCatalog(c.get('db'))));
+
+access.put('/api/v1/access/profiles/:id/permissions', requirePermission('users.permissions'), async (c) => {
+  const input = await parseBody(c, profilePermissionInputSchema);
+  return c.json(await updateProfilePermissions(c, c.get('db'), c.get('auth'), Number(c.req.param('id')), input.permissions));
+});
 
 access.get('/api/v1/access/users/:id/permissions', requirePermission('users.read'), async (c) => {
   const unit = Number(c.req.query('unit'));
