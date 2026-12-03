@@ -20,6 +20,15 @@ import { access } from './routes/access';
 
 const app = new Hono<AppEnv>();
 
+const DATABASE_ERROR_MESSAGES: Record<string, string> = {
+  '42501': 'O banco de dados bloqueou a operação por permissão ou política de acesso.',
+  '42703': 'O banco de dados está desatualizado (coluna ausente). Aplique as migrações pendentes.',
+  '42P01': 'O banco de dados está desatualizado (tabela ausente). Aplique as migrações pendentes.',
+  '42P10': 'O banco de dados está desatualizado (restrição única ausente). Aplique as migrações pendentes.',
+  '23502': 'Um campo obrigatório não foi preenchido no banco de dados.',
+  '42804': 'O banco de dados tem um tipo de dado incompatível com a operação.',
+};
+
 app.use(
   '/api/*',
   cors({
@@ -123,7 +132,7 @@ app.onError((error, c) => {
     {
       timestamp: new Date().toISOString(),
       status: 500,
-      message: 'Erro interno ao processar a solicitação.',
+      message: DATABASE_ERROR_MESSAGES[databaseError.code ?? ''] ?? 'Erro interno ao processar a solicitação.',
       details: {},
     },
     500,

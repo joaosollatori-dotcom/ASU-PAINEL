@@ -98,26 +98,69 @@ const STATEMENTS: string[] = [
   "DO $$\nDECLARE table_name TEXT;\nBEGIN\n    FOR table_name IN SELECT unnest(ARRAY[\n        'lesson_plan_versions','lesson_plan_reviews','lesson_plan_comments','lesson_plan_skills',\n        'lesson_plan_resources','lesson_records','homework_assignments','classroom_occurrences'\n    ])\n    LOOP\n        EXECUTE format('DROP POLICY IF EXISTS %I ON asu.%I', table_name || '_authenticated_unit', table_name);\n        EXECUTE format(\n            'CREATE POLICY %I ON asu.%I FOR ALL TO authenticated USING (\n                EXISTS (SELECT 1 FROM asu.user_access ua\n                    WHERE ua.user_id = nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid\n                      AND ua.unit = asu.%I.unit AND ua.active AND ua.status = ''ACTIVE''\n                      AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)\n                      AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))\n            ) WITH CHECK (\n                EXISTS (SELECT 1 FROM asu.user_access ua\n                    WHERE ua.user_id = nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid\n                      AND ua.unit = asu.%I.unit AND ua.active AND ua.status = ''ACTIVE''\n                      AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)\n                      AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))\n            )',\n            table_name || '_authenticated_unit', table_name, table_name, table_name\n        );\n    END LOOP;\nEND $$"
 ];
 
+const PEDAGOGICAL_KEY = 'pedagogical-20261203';
+const RLS_KEY = 'asu-rls-20261203';
+
+// O schema `asu` não é exposto pelo PostgREST (apenas public/graphql_public) e o
+// Worker usa um único usuário, aplicando autorização no código. RLS aqui não
+// protege nada externamente e bloqueia a própria aplicação quando a política
+// depende de `request.jwt.claim.sub`.
+const DISABLE_RLS = `DO $$
+DECLARE table_name TEXT;
+BEGIN
+    FOR table_name IN
+        SELECT c.relname FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'asu' AND c.relkind = 'r' AND c.relrowsecurity
+    LOOP
+        EXECUTE format('ALTER TABLE asu.%I DISABLE ROW LEVEL SECURITY', table_name);
+    END LOOP;
+END $$`;
+
 let ready: Promise<void> | null = null;
 
 export function ensurePedagogicalSchema(db: Database): Promise<void> {
-  ready ??= apply(db).catch((error) => {
-    console.error('Falha ao aplicar o esquema pedagógico:', error);
-  });
+  ready ??= (async () => {
+    await apply(db).catch((error) => {
+      console.error('Falha ao aplicar o esquema pedagógico:', error);
+    });
+    await disableAsuRls(db).catch((error) => {
+      console.error('Falha ao desabilitar RLS no esquema asu:', error);
+    });
+  })();
   return ready;
 }
 
-async function apply(db: Database): Promise<void> {
+async function markerTable(db: Database): Promise<void> {
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS schema_bootstrap (
       key TEXT PRIMARY KEY,
       applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `);
-  const done = await db.execute(sql`SELECT 1 FROM schema_bootstrap WHERE key = 'pedagogical-20261202' LIMIT 1`);
-  if (Array.from(done as unknown as unknown[]).length) return;
+}
+
+async function applied(db: Database, key: string): Promise<boolean> {
+  const done = await db.execute(sql`SELECT 1 FROM schema_bootstrap WHERE key = ${key} LIMIT 1`);
+  return Array.from(done as unknown as unknown[]).length > 0;
+}
+
+async function markApplied(db: Database, key: string): Promise<void> {
+  await db.execute(sql`INSERT INTO schema_bootstrap(key) VALUES (${key}) ON CONFLICT DO NOTHING`);
+}
+
+async function apply(db: Database): Promise<void> {
+  await markerTable(db);
+  if (await applied(db, PEDAGOGICAL_KEY)) return;
   for (const statement of STATEMENTS) {
     await db.execute(sql.raw(statement));
   }
-  await db.execute(sql`INSERT INTO schema_bootstrap(key) VALUES ('pedagogical-20261202') ON CONFLICT DO NOTHING`);
+  await markApplied(db, PEDAGOGICAL_KEY);
+}
+
+async function disableAsuRls(db: Database): Promise<void> {
+  await markerTable(db);
+  if (await applied(db, RLS_KEY)) return;
+  await db.execute(sql.raw(DISABLE_RLS));
+  await markApplied(db, RLS_KEY);
 }

@@ -25,6 +25,11 @@ test('migrações preservam registros; quantidades mantêm precisão; acessos e 
     }
     await db.exec('SET search_path TO asu;');
 
+    const rlsTables = await db.query(
+      "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'asu' AND c.relkind = 'r' AND c.relrowsecurity",
+    );
+    assert.deepEqual(rlsTables.rows.map((row) => row.relname), [], 'RLS desabilitado no schema asu');
+
     assert.equal((await db.query('SELECT notes FROM enrollments WHERE id=1')).rows[0].notes, 'Preservar observação');
     assert.equal((await db.query('SELECT evaluation_mode FROM classes WHERE id=1')).rows[0].evaluation_mode, 'Notas');
     const classColumns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema='asu' AND table_name='classes'");
