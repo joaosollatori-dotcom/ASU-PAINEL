@@ -15,9 +15,10 @@ import {
   lessonRecordInputSchema,
   meetingInputSchema,
   occurrenceInputSchema,
+  diaryEntryInputSchema,
 } from '../lib/validation';
 import { parseBody, parseValue } from '../lib/validation';
-import { diary, results, saveDiary } from '../services/grades';
+import { diary, removeDiaryEntry, results, saveDiary, saveDiaryEntry } from '../services/grades';
 import { attendance, create as createMeeting, list as listMeetings, saveAttendance, update as updateMeeting } from '../services/meetings';
 import {
   addAttachment,
@@ -94,6 +95,30 @@ academics.put('/api/v1/units/:unitId/classes/:classId/diary', requirePermission(
     body.entries ?? [],
   ));
 });
+
+academics.put('/api/v1/units/:unitId/classes/:classId/diary/:subject/:date/entries/:enrollment', requirePermission('grades.write'), async (c) => {
+  const input = await parseBody(c, diaryEntryInputSchema);
+  return c.json(await saveDiaryEntry(
+    c.get('db'),
+    Number(c.req.param('unitId')),
+    Number(c.req.param('classId')),
+    Number(c.req.param('subject')),
+    String(c.req.param('date')),
+    Number(c.req.param('enrollment')),
+    { enrollment: Number(c.req.param('enrollment')), ...input, grade: input.grade ?? null },
+  ));
+});
+
+academics.delete('/api/v1/units/:unitId/classes/:classId/diary/:subject/:date/entries/:enrollment', requirePermission('grades.write'), async (c) =>
+  c.json(await removeDiaryEntry(
+    c.get('db'),
+    Number(c.req.param('unitId')),
+    Number(c.req.param('classId')),
+    Number(c.req.param('subject')),
+    String(c.req.param('date')),
+    Number(c.req.param('enrollment')),
+  )),
+);
 
 academics.get('/api/v1/units/:unitId/classes/:classId/results', requirePermission('grades.read'), async (c) =>
   c.json(await results(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('classId')))),

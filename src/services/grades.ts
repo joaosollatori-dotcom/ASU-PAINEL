@@ -95,8 +95,11 @@ async function saveDiaryImpl(
       const entry = byEnrollment.get(student.enrollment);
       if (!entry) throw new BusinessError('Preencha todos os alunos quando houver aula.');
       if (entry.attendance !== 'P' && entry.attendance !== 'F') throw new BusinessError('Marque P ou F para todos os alunos.');
-      if (entry.grade == null || !Number.isFinite(Number(entry.grade)) || Number(entry.grade) < 0 || Number(entry.grade) > 10) {
-        throw new BusinessError('Informe uma nota entre 0 e 10 para todos os alunos.');
+      if (entry.attendance === 'P' && (entry.grade == null || !Number.isFinite(Number(entry.grade)) || Number(entry.grade) < 0 || Number(entry.grade) > 10)) {
+        throw new BusinessError('Informe uma nota entre 0 e 10 para os alunos presentes.');
+      }
+      if (entry.attendance === 'F' && entry.grade != null && (!Number.isFinite(Number(entry.grade)) || Number(entry.grade) < 0 || Number(entry.grade) > 10)) {
+        throw new BusinessError('A nota deve estar entre 0 e 10.');
       }
     }
   }
@@ -112,12 +115,70 @@ async function saveDiaryImpl(
       const entry = byEnrollment.get(student.enrollment)!;
       await db.execute(sql`
         INSERT INTO diary_entries(unit, day, enrollment, grade, attendance, notes)
-        VALUES (${unit}, ${dayId}, ${student.enrollment}, ${Number(entry.grade)}, ${entry.attendance}, ${String(entry.notes ?? '').trim()})
+        VALUES (${unit}, ${dayId}, ${student.enrollment}, ${entry.grade == null ? null : Number(entry.grade)}, ${entry.attendance}, ${String(entry.notes ?? '').trim()})
       `);
     }
   }
   return diary(db, unit, classId, subjectId, current.date);
 }
+
+async function saveDiaryEntryImpl(
+  db: Database,
+  unit: number,
+  classId: number,
+  subjectId: number,
+  date: string,
+  enrollment: number,
+  input: DiaryEntryInput,
+): Promise<DiaryDay> {
+  const current = await diary(db, unit, classId, subjectId, date);
+  if (!current.students.some((student) => student.enrollment === enrollment)) {
+    throw new BusinessError('Matrícula não pertence à turma.');
+  }
+  if (input.attendance !== 'P' && input.attendance !== 'F') throw new BusinessError('Marque P ou F para o aluno.');
+  if (input.attendance === 'P' && (input.grade == null || !Number.isFinite(Number(input.grade)) || Number(input.grade) < 0 || Number(input.grade) > 10)) {
+    throw new BusinessError('Informe uma nota entre 0 e 10 para o aluno presente.');
+  }
+  if (input.attendance === 'F' && input.grade != null && (!Number.isFinite(Number(input.grade)) || Number(input.grade) < 0 || Number(input.grade) > 10)) {
+    throw new BusinessError('A nota deve estar entre 0 e 10.');
+  }
+  const dayId = Number(await scalar<number>(db, sql`
+    INSERT INTO diary_days(unit, class, subject, lesson_date, had_class)
+    VALUES (${unit}, ${classId}, ${subjectId}, ${date}::date, true)
+    ON CONFLICT (class, subject, lesson_date) DO UPDATE SET had_class = true, updated_at = now()
+    RETURNING id
+  `));
+  await db.execute(sql`
+    INSERT INTO diary_entries(unit, day, enrollment, grade, attendance, notes)
+    VALUES (${unit}, ${dayId}, ${enrollment}, ${input.grade == null ? null : Number(input.grade)}, ${input.attendance}, ${String(input.notes ?? '').trim()})
+    ON CONFLICT (day, enrollment) DO UPDATE SET grade = excluded.grade, attendance = excluded.attendance, notes = excluded.notes
+  `);
+  return diary(db, unit, classId, subjectId, date);
+}
+
+async function removeDiaryEntryImpl(
+  db: Database,
+  unit: number,
+  classId: number,
+  subjectId: number,
+  date: string,
+  enrollment: number,
+): Promise<DiaryDay> {
+  const current = await diary(db, unit, classId, subjectId, date);
+  if (!current.students.some((student) => student.enrollment === enrollment)) {
+    throw new BusinessError('Matrícula não pertence à turma.');
+  }
+  await db.execute(sql`
+    DELETE FROM diary_entries
+    WHERE day IN (
+      SELECT id FROM diary_days WHERE unit = ${unit} AND class = ${classId} AND subject = ${subjectId} AND lesson_date = ${date}::date
+    ) AND enrollment = ${enrollment}
+  `);
+  return diary(db, unit, classId, subjectId, date);
+}
+
+export const saveDiaryEntry = withTransaction(saveDiaryEntryImpl);
+export const removeDiaryEntry = withTransaction(removeDiaryEntryImpl);
 
 export const saveDiary = withTransaction(saveDiaryImpl);
 

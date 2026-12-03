@@ -91,6 +91,12 @@ const STATEMENTS: string[] = [
   "DO $$\nDECLARE table_name TEXT;\nBEGIN\n    FOR table_name IN SELECT unnest(ARRAY[\n        'lesson_plan_versions','lesson_plan_reviews','lesson_plan_comments','lesson_plan_skills',\n        'lesson_plan_resources','lesson_records','homework_assignments','classroom_occurrences'\n    ])\n    LOOP\n        EXECUTE format('DROP POLICY IF EXISTS %I ON asu.%I', table_name || '_authenticated_unit', table_name);\n        EXECUTE format(\n            'CREATE POLICY %I ON asu.%I FOR ALL TO authenticated USING (\n                EXISTS (SELECT 1 FROM asu.user_access ua\n                    WHERE ua.user_id = nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid\n                      AND ua.unit = asu.%I.unit AND ua.active AND ua.status = ''ACTIVE''\n                      AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)\n                      AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))\n            ) WITH CHECK (\n                EXISTS (SELECT 1 FROM asu.user_access ua\n                    WHERE ua.user_id = nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid\n                      AND ua.unit = asu.%I.unit AND ua.active AND ua.status = ''ACTIVE''\n                      AND (ua.valid_from IS NULL OR ua.valid_from <= current_date)\n                      AND (ua.valid_until IS NULL OR ua.valid_until >= current_date))\n            )',\n            table_name || '_authenticated_unit', table_name, table_name, table_name\n        );\n    END LOOP;\nEND $$"
 ];
 
+const OCCURRENCE_KEY = 'occurrence-kind-stock-audience-20261203180000';
+const OCCURRENCE_STATEMENTS = [
+  "ALTER TABLE classroom_occurrences ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'OCORRENCIA'",
+  "ALTER TABLE stock_items ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'Para alunos'",
+];
+
 const MATERIALS_KEY = 'lesson-materials-20261203';
 const MATERIALS_STATEMENTS: string[] = [
   "SET search_path TO asu, public",
@@ -184,6 +190,9 @@ export function ensurePedagogicalSchema(db: Database): Promise<void> {
     });
     await runOnce(db, EVALUATION_KEY, EVALUATION_MODES).catch((error) => {
       console.error('Falha ao permitir múltiplas modalidades de acompanhamento:', error);
+    });
+    await runOnce(db, OCCURRENCE_KEY, OCCURRENCE_STATEMENTS).catch((error) => {
+      console.error('Falha ao preparar ocorrências e destinação do estoque:', error);
     });
     await runOnce(db, EVALUATION_TEXT_KEY, EVALUATION_MODES).catch((error) => {
       console.error('Falha ao liberar texto no acompanhamento:', error);

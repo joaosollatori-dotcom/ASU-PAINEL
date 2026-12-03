@@ -367,7 +367,8 @@ async function requestUniformImpl(
   const linked = input.stockItem != null
     ? stock.find((entry) => entry.id === input.stockItem)
     : stock.find((entry) => entry.name.trim().toLocaleLowerCase('pt-BR') === input.item.trim().toLocaleLowerCase('pt-BR'));
-  if (input.stockItem != null && !linked) throw new BusinessError('Material não encontrado nesta unidade.');
+  if (!linked) throw new BusinessError('Material não encontrado no estoque desta unidade.');
+  if (linked.audience !== 'Para alunos') throw new BusinessError('Somente materiais para alunos podem ser solicitados como uniforme.');
   const id = await scalar<number>(db, sql`
     INSERT INTO uniform_requests(unit, student, enrollment, item, size, quantity, notes, stock_item)
     VALUES (${unit}, ${student}, ${input.enrollment ?? null}, ${input.item.trim()}, ${input.size.trim()},
@@ -471,7 +472,8 @@ async function swapUniformImpl(
   const linked = input.stockItem != null
     ? stock.find((entry) => entry.id === input.stockItem)
     : stock.find((entry) => entry.name.trim().toLocaleLowerCase('pt-BR') === input.item.trim().toLocaleLowerCase('pt-BR'));
-  if (input.stockItem != null && !linked) throw new BusinessError('Material não encontrado nesta unidade.');
+  if (!linked) throw new BusinessError('Material não encontrado no estoque desta unidade.');
+  if (linked.audience !== 'Para alunos') throw new BusinessError('Somente materiais para alunos podem ser solicitados como uniforme.');
   if (current.stockItem != null && current.deliveredMovement != null) {
     await stockMove(db, unit, {
       item: current.stockItem,

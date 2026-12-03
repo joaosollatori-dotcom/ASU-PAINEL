@@ -9,6 +9,7 @@ export interface Item {
   name: string;
   code: string;
   measure: string;
+  audience: string;
   balance: number;
   variations: string[];
 }
@@ -66,10 +67,43 @@ async function ensureVariationsColumn(db: Database): Promise<boolean> {
   }
 }
 
+async function hasAudienceColumn(db: Database): Promise<boolean> {
+  return Boolean(await scalar<boolean>(db, sql`
+    SELECT EXISTS(
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'stock_items' AND column_name = 'audience'
+    )
+  `));
+}
+
+async function ensureAudienceColumn(db: Database): Promise<boolean> {
+  if (await hasAudienceColumn(db)) return true;
+  try {
+    await db.execute(sql`ALTER TABLE stock_items ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'Para alunos'`);
+    return await hasAudienceColumn(db);
+  } catch {
+    return false;
+  }
+}
+
+function itemAudience(value: unknown): string {
+  const audience = clean(value);
+  return ['Para alunos', 'Uso interno', 'Geral'].includes(audience) ? audience : 'Para alunos';
+}
+
+function validateAudience(value: unknown): string {
+  const audience = clean(value || 'Para alunos');
+  if (!['Para alunos', 'Uso interno', 'Geral'].includes(audience)) {
+    throw new BusinessError('Destinação do material inválida.');
+  }
+  return audience;
+}
+
 export async function items(db: Database, unit: number): Promise<Item[]> {
   await requireUnit(db, unit);
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT i.id, i.unit, i.name, i.code, i.measure,
+           coalesce(max(to_jsonb(i)->>'audience'), 'Para alunos') audience,
            coalesce(max(to_jsonb(i)->>'variations'), '[]') variations,
            coalesce(sum(m.delta), 0) balance
     FROM stock_items i LEFT JOIN stock_movements m ON m.item = i.id AND m.unit = i.unit
@@ -81,21 +115,34 @@ export async function items(db: Database, unit: number): Promise<Item[]> {
     name: String(entry.name ?? ''),
     code: String(entry.code ?? ''),
     measure: String(entry.measure ?? ''),
+    audience: itemAudience(entry.audience),
     balance: Number(entry.balance ?? 0),
     variations: normalizeVariations(entry.variations),
   }));
 }
 
-async function createItemImpl(db: Database, unit: number, name: string, code: string, measure: string, variations: unknown = []): Promise<Item> {
+async function createItemImpl(db: Database, unit: number, name: string, code: string, measure: string, variations: unknown = [], audienceValue: unknown = 'Para alunos'): Promise<Item> {
   await requireUnit(db, unit);
   const list = normalizeVariations(variations);
+  const audience = validateAudience(audienceValue);
   const withVariations = list.length ? await ensureVariationsColumn(db) : await hasVariationsColumn(db);
   if (!withVariations && list.length) throw new BusinessError('A coluna de variações ainda não foi aplicada no banco. Aplique a migration 20261130210000_stock_variations.sql.');
-  const id = withVariations
+  const withAudience = await ensureAudienceColumn(db);
+  const id = withVariations && withAudience
+    ? (await scalar<number>(db, sql`
+        INSERT INTO stock_items(unit, name, code, measure, variations, audience)
+        VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}, ${JSON.stringify(list)}::jsonb, ${audience})
+        RETURNING id
+      `))!
+    : withVariations
     ? (await scalar<number>(db, sql`
         INSERT INTO stock_items(unit, name, code, measure, variations)
-        VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}, ${JSON.stringify(list)}::jsonb)
-        RETURNING id
+        VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}, ${JSON.stringify(list)}::jsonb) RETURNING id
+      `))!
+    : withAudience
+    ? (await scalar<number>(db, sql`
+        INSERT INTO stock_items(unit, name, code, measure, audience)
+        VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}, ${audience}) RETURNING id
       `))!
     : (await scalar<number>(db, sql`
         INSERT INTO stock_items(unit, name, code, measure)
@@ -104,22 +151,40 @@ async function createItemImpl(db: Database, unit: number, name: string, code: st
   return (await items(db, unit)).find((entry) => entry.id === Number(id))!;
 }
 
-async function updateItemImpl(db: Database, unit: number, id: number, name: string, code: string, measure: string, variations: unknown = []): Promise<Item> {
+async function updateItemImpl(db: Database, unit: number, id: number, name: string, code: string, measure: string, variations: unknown = [], audienceValue: unknown = 'Para alunos'): Promise<Item> {
   await requireUnit(db, unit);
   const list = normalizeVariations(variations);
+  const audience = validateAudience(audienceValue);
   const withVariations = list.length ? await ensureVariationsColumn(db) : await hasVariationsColumn(db);
   if (!withVariations && list.length) throw new BusinessError('A coluna de variações ainda não foi aplicada no banco. Aplique a migration 20261130210000_stock_variations.sql.');
-  const changed = withVariations
-    ? await scalar<number>(db, sql`
-        UPDATE stock_items
-        SET name = ${name.trim()}, code = ${code.trim()}, measure = ${measure.trim()},
-            variations = ${JSON.stringify(list)}::jsonb
-        WHERE unit = ${unit} AND id = ${id} RETURNING id
-      `)
-    : await scalar<number>(db, sql`
-        UPDATE stock_items SET name = ${name.trim()}, code = ${code.trim()}, measure = ${measure.trim()}
-        WHERE unit = ${unit} AND id = ${id} RETURNING id
-      `);
+  const withAudience = await ensureAudienceColumn(db);
+  let changed: number | null = null;
+  if (withVariations && withAudience) {
+    changed = await scalar<number>(db, sql`
+      UPDATE stock_items
+      SET name = ${name.trim()}, code = ${code.trim()}, measure = ${measure.trim()},
+          variations = ${JSON.stringify(list)}::jsonb, audience = ${audience}
+      WHERE unit = ${unit} AND id = ${id} RETURNING id
+    `);
+  } else if (withVariations) {
+    changed = await scalar<number>(db, sql`
+      UPDATE stock_items
+      SET name = ${name.trim()}, code = ${code.trim()}, measure = ${measure.trim()},
+          variations = ${JSON.stringify(list)}::jsonb
+      WHERE unit = ${unit} AND id = ${id} RETURNING id
+    `);
+  } else if (withAudience) {
+    changed = await scalar<number>(db, sql`
+      UPDATE stock_items
+      SET name = ${name.trim()}, code = ${code.trim()}, measure = ${measure.trim()}, audience = ${audience}
+      WHERE unit = ${unit} AND id = ${id} RETURNING id
+    `);
+  } else {
+    changed = await scalar<number>(db, sql`
+      UPDATE stock_items SET name = ${name.trim()}, code = ${code.trim()}, measure = ${measure.trim()}
+      WHERE unit = ${unit} AND id = ${id} RETURNING id
+    `);
+  }
   if (changed == null) throw new NotFoundError('Material não encontrado nesta unidade.');
   return (await items(db, unit)).find((entry) => entry.id === id)!;
 }
@@ -185,5 +250,5 @@ export async function move(db: Database, unit: number, input: MovementInput): Pr
   });
 }
 
-export const createItem = withTransaction(createItemImpl);
-export const updateItem = withTransaction(updateItemImpl);
+export const createItem = withTransaction((db: Database, unit: number, name: string, code: string, measure: string, variations: unknown = [], audience: string = 'Para alunos') => createItemImpl(db, unit, name, code, measure, variations, audience));
+export const updateItem = withTransaction((db: Database, unit: number, id: number, name: string, code: string, measure: string, variations: unknown = [], audience: string = 'Para alunos') => updateItemImpl(db, unit, id, name, code, measure, variations, audience));

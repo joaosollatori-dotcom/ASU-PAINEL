@@ -126,6 +126,12 @@ test('matrícula, diário diário e resultado', async () => {
     () => saveDiary(db, 1, schoolClass.id, subject.id, '2031-03-03', true, []),
     /Preencha todos os alunos/,
   );
+  await saveDiary(db, 1, schoolClass.id, subject.id, '2031-03-04', true, [
+    { enrollment: enrollment.id, grade: null, attendance: 'F' },
+  ]);
+  const absent = await diary(db, 1, schoolClass.id, subject.id, '2031-03-04');
+  assert.equal(absent.students[0].attendance, 'F');
+  assert.equal(absent.students[0].grade, null);
 });
 
 test('encontros e presença', async () => {
@@ -140,6 +146,13 @@ test('encontros e presença', async () => {
 test('estoque com saldo e distribuição', async () => {
   const item = await createItem(db, 1, 'Arroz', 'AR', 'kg', ['P', 'M', 'G']);
   assert.deepEqual(item.variations, ['P', 'M', 'G']);
+  assert.equal(item.audience, 'Para alunos');
+  const internal = await createItem(db, 1, 'Papel', 'PAP', 'un', [], 'Uso interno');
+  assert.equal(internal.audience, 'Uso interno');
+  await assert.rejects(
+    () => createItem(db, 1, 'Inválido', 'INV', 'un', [], 'Outro'),
+    /Destinação do material inválida/,
+  );
   await move(db, 1, { item: item.id, direction: 'Entrada', quantity: 10 });
   await move(db, 1, { item: item.id, direction: 'Saída', quantity: 2.5 });
   assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 7.5);
@@ -150,6 +163,16 @@ test('uniforme baixa o estoque ao solicitar e não duplica na entrega', async ()
   const item = await createItem(db, 1, 'Camiseta', 'CAM', 'un', ['P', 'M', 'G']);
   await move(db, 1, { item: item.id, direction: 'Entrada', quantity: 5 });
   const student = (await searchStudents(db, 1, 'Ana'))[0];
+  await assert.rejects(
+    () => requestUniform(db, 1, student.id, { item: 'Inexistente', size: 'M', quantity: 1 }),
+    /Material não encontrado no estoque/,
+  );
+  const internal = await createItem(db, 1, 'Papel Uniforme', 'PU', 'un', [], 'Uso interno');
+  await move(db, 1, { item: internal.id, direction: 'Entrada', quantity: 2 });
+  await assert.rejects(
+    () => requestUniform(db, 1, student.id, { item: 'Papel Uniforme', size: 'M', quantity: 1 }),
+    /Somente materiais para alunos/,
+  );
   const request = await requestUniform(db, 1, student.id, { item: 'camiseta', size: 'M', quantity: 2 });
   assert.equal(request.stockItem, item.id);
   assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 3);
@@ -492,7 +515,7 @@ test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
   const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
   assert.equal(rls.rows[0].relrowsecurity, false);
   const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
-  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'daily-diary-20261203', 'evaluation-modes-20261203', 'evaluation-text-20261203170000', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'pedagogical-20261203']);
+  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'daily-diary-20261203', 'evaluation-modes-20261203', 'evaluation-text-20261203170000', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'occurrence-kind-stock-audience-20261203180000', 'pedagogical-20261203']);
 });
 
 test('planejamento preenche as colunas legadas e aceita referências opcionais', async () => {
@@ -668,6 +691,22 @@ test('planejamento deriva a classe da turma e exige classe quando há variaçõe
   await assert.rejects(
     async () => createLessonPlan(db, 1, await planInput(1, { classId: legacyId, subjectId: legacySubject.id })),
     /Selecione a classe/,
+  );
+});
+
+test('ocorrências têm tipo e limite de três por aluno a cada 60 dias', async () => {
+  const year = await createYear(db, 1, { name: '2051', minGrade: 6, minAttendance: 75 });
+  const schoolClass = await createClass(db, 1, { year: year.id, name: 'Turma Limite', shift: 'Tarde', capacity: 10, evaluationMode: 'Notas' });
+  const subject = await createSubject(db, 1, { schoolClass: schoolClass.id, name: 'Matemática' });
+  const student = await createStudent(db, 1, { name: 'Aluno Limite', birth: '2014-05-10', cpf: '11144477735' });
+  const record = await createLessonRecord(db, 1, { classId: schoolClass.id, subjectId: subject.id, date: '2026-03-05', content: 'Aula' });
+  const first = await addOccurrence(db, 1, record.id, { studentId: student.student.id, description: 'Primeira', severity: 'BAIXA', kind: 'ADVERTENCIA' });
+  assert.equal(first.kind, 'ADVERTENCIA');
+  await addOccurrence(db, 1, record.id, { studentId: student.student.id, description: 'Segunda', severity: 'MEDIA' });
+  await addOccurrence(db, 1, record.id, { studentId: student.student.id, description: 'Terceira', severity: 'ALTA' });
+  await assert.rejects(
+    () => addOccurrence(db, 1, record.id, { studentId: student.student.id, description: 'Quarta', severity: 'BAIXA' }),
+    /Limite de 3 ocorrências/,
   );
 });
 

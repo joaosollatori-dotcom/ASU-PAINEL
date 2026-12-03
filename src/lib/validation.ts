@@ -207,6 +207,7 @@ export const stockItemInputSchema = z.object({
   name: z.string().min(1, 'Informe o nome.'),
   code: z.string().min(1, 'Informe o código.'),
   measure: z.string().min(1, 'Informe a medida.'),
+  audience: z.string().trim().optional().default('Para alunos'),
   variations: z.array(z.string().trim().min(1)).max(50, 'Informe no máximo 50 variações.').optional().default([]),
 });
 
@@ -324,6 +325,13 @@ export const occurrenceInputSchema = z.object({
   studentId: optionalInt,
   description: z.string().min(1, 'Descreva a ocorrência.'),
   severity: optionalText,
+  kind: optionalText,
+});
+
+export const diaryEntryInputSchema = z.object({
+  grade: z.union([z.coerce.number().min(0).max(10), z.null()]).optional(),
+  attendance: z.enum(['P', 'F']),
+  notes: optionalText,
 });
 
 export const phaseInputSchema = z.object({
