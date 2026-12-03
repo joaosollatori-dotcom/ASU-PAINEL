@@ -22,6 +22,7 @@ npx wrangler deploy --dry-run --outdir=dist
 - Mensagens e comentários voltados ao usuário são em português do Brasil.
 - Nunca use rótulos do tipo “(opcional)” em campos ou textos da interface. Campos obrigatórios levam apenas ` *`; os demais não recebem sufixo.
 - Ao alterar `public/app.js`, `public/style.css` ou `public/preview-api.js`, atualize o `?v=` em `public/index.html`. O `public/_headers` marca HTML e assets de entrada como `max-age=0, must-revalidate` para o navegador não ficar preso na versão antiga.
+- Sempre envie alterações direto para a `main`, exceto features ou modificações complexas.
 - Aliases SQL em camelCase precisam de aspas (`AS "nome"`), pois o Postgres dobra identificadores sem aspas para minúsculas.
 - Colunas `bigint`/`numeric` chegam como string pelo `postgres.js`; converta com `Number()`.
 - `src/db/schema.ts` serve ao `drizzle-kit`; o runtime usa SQL tipado.

@@ -1675,7 +1675,7 @@ async function lessonPlansPage() {
   const statusLabels={RASCUNHO:"Rascunho",ENVIADO:"Enviado",EM_ANALISE:"Em análise",APROVADO:"Aprovado",DEVOLVIDO:"Devolvido",ARQUIVADO:"Arquivado"};
   const levelLabels={ANNUAL:"Anual",PERIOD:"Período",MONTHLY:"Mensal",WEEKLY:"Semanal",LESSON:"Aula"};
   const classOptions = options(classes, selected?.classId, "Selecione a turma");
-  const teacherOptions = options(people.map(item => ({id:item.id, name:`${item.name} — ${item.category}`})), selected?.teacherId, "Selecione o educador");
+  const teacherOptions = options(people.filter(item => item.category !== "Aluno").map(item => ({id:item.id, name:`${item.name} — ${item.category}`})), selected?.teacherId, "Selecione o educador");
   const subjectOptions = `<option value="">Selecione a matéria</option>`+subjectList.map(item=>`<option value="${item.id}" data-class="${item.schoolClass}" ${Number(selected?.subjectId)===item.id?"selected":""}>${esc(`${item.className} — ${item.name}`)}</option>`).join("");
   const periodOptions = options(periodList.map(item=>({id:item.id,name:`${item.name}${item.year?` · ${item.year}`:""}`})), selected?.periodId, "Selecione o período");
   const parentOptions = options(plans.filter(item=>item.id!==selected?.id).map(item=>({id:item.id,name:`${levelLabels[item.level]||item.level} — ${item.title}`})), selected?.parentId, "Sem planejamento superior");
