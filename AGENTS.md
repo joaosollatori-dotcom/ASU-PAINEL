@@ -124,3 +124,4 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - A nova inscrição de pré-matrícula usa `Turma pretendida` (agrupamento) e `Classe`; o valor enviado em `desiredClass` é resolvido no frontend. Nome e CPF consultam o cadastro a cada digitação e exibem apenas os nomes em uma lista; ao selecionar, os dados são reaproveitados e a inscrição é enviada.
 - Em Documentos, a tabela de arquivos do aluno não é renderizada quando vazia; o título continua “Documentos - Nome”.
 - O modal de nova matrícula tem largura de conteúdo, altura ajustável e o botão de registrar antes de cancelar, ocupando mais espaço que o cancelamento.
+- Regra universal dos modais: todo `dialog` usa `width`/`height` de conteúdo (`fit-content`), `min-width` legível, `max-width`/`max-height` limitados pela viewport com `--modal-gap` e padding `--modal-padding`. Novas classes de modal não devem fixar largura/altura; use os tokens e deixe o conteúdo definir o tamanho.

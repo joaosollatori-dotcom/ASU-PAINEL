@@ -302,6 +302,41 @@ test('modal de anexar documento se adapta a telas pequenas',async()=>{
   assert.ok(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1));
   assert.ok((await page.locator('#document-form .file-control').boundingBox()).width<=box.width);
 });
+test('todos os modais usam tamanho de conteúdo dentro da viewport',async()=>{
+  const viewport={width:1280,height:720};
+  const cases=[
+    ['unidades','#unit-dialog','[data-open-unit]'],
+    ['pessoas','#person-dialog','[data-toggle-person-form]'],
+    ['prematriculas','#application-dialog','[data-new-application]'],
+    ['documentos-aluno?student=2','#document-dialog','[data-open-document]'],
+    ['almoxarifado','#stock-movement-dialog','[data-open-stock-movement]'],
+    ['uniformes','#uniform-dialog','[data-open-uniform]'],
+    ['turmas','#class-dialog','[data-open-class]'],
+  ];
+  for(const [route,selector,opener] of cases){
+    await open(route);
+    await page.locator(opener).first().click();
+    const dialog=page.locator(selector);
+    await dialog.waitFor({state:'visible'});
+    const box=await dialog.boundingBox();
+    assert.ok(box,`${selector} deve ter dimensões`);
+    assert.ok(box.width>0&&box.height>0,`${selector} deve ter conteúdo`);
+    assert.ok(box.x>=0&&box.y>=0,`${selector} deve respeitar a margem`);
+    assert.ok(box.x+box.width<=viewport.width+1,`${selector} não deve estourar a largura`);
+    assert.ok(box.y+box.height<=viewport.height+1,`${selector} não deve estourar a altura`);
+    assert.ok(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1),`${selector} não deve rolar horizontalmente`);
+    await dialog.evaluate(element=>element.close());
+  }
+  await page.setViewportSize({width:360,height:740});
+  await open('unidades');
+  await page.locator('[data-open-unit]').click();
+  const mobile=page.locator('#unit-dialog');
+  const mobileBox=await mobile.boundingBox();
+  assert.ok(mobileBox&&mobileBox.x>=8&&mobileBox.width<=344,`${JSON.stringify(mobileBox)}`);
+  assert.ok(mobileBox.y>=8&&mobileBox.y+mobileBox.height<=732,`${JSON.stringify(mobileBox)}`);
+  assert.ok(await mobile.evaluate(element=>element.scrollWidth<=element.clientWidth+1));
+  await page.setViewportSize(viewport);
+});
 test('documentos exclui e alterna documento do participante',async()=>{
   await open('documentos-aluno?student=2');
   assert.equal(await page.locator('[data-document-delete="40"]').count(),1);
