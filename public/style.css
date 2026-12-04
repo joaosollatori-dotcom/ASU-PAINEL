@@ -218,7 +218,6 @@ hr { height: 1px; margin: 16px 0; border: 0; background: var(--separator); }
 .notification-bell > svg:first-child { width: 20px; height: 20px; flex: 0 0 20px; }
 .notification-shell { position: relative; display: flex; align-items: center; flex: 0 0 clamp(260px, 26vw, 350px); width: clamp(260px, 26vw, 350px); min-width: 0; max-width: 100%; }
 .notification-summary { position: relative; display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: 13px; font-weight: 550; text-overflow: clip; white-space: nowrap; }
-.notification-summary::after { position: absolute; top: 0; right: 0; bottom: 0; width: 28px; background: linear-gradient(90deg, transparent, var(--surface) 96%); content: ""; pointer-events: none; }
 .notification-trailing-icon { width: 18px; height: 18px; flex: 0 0 18px; color: var(--text-tertiary); }
 .notification-bell .notification-badge { position: absolute; top: 3px; left: 16px; right: auto; display: grid; place-items: center; min-width: 14px; height: 14px; padding: 0 3px; border: 1px solid var(--surface); border-radius: 999px; background: #ff453a; color: #fff; font-size: 9px; line-height: 1; }
 .notification-shell > .notification-bell { display: flex; width: 100%; flex: 1 1 auto; }
