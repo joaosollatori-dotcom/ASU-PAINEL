@@ -1212,7 +1212,7 @@ export async function userPermissions(db: Database, context: AuthContext, appUse
   const canEdit = hasPermission(context, 'users.permissions');
   const editable = canEdit && !self && !networkAdmin && manageable;
   const reason = networkAdmin
-    ? 'O administrador do sistema já possui todas as permissões. Não é necessário ajustar permissões.'
+    ? ''
     : self
       ? 'Você não pode alterar o próprio acesso. Peça a outro administrador para fazer a alteração.'
       : !canEdit
@@ -1253,7 +1253,7 @@ async function updateUserPermissionsImpl(
   `);
   if (!access) throw new NotFoundError('Vínculo de acesso não encontrado nesta unidade.');
   if (!(await canManageUser(db, context, appUserId, Number(input.unit)))) throw new AccessDeniedError('Você não pode gerenciar este usuário. Solicite a um administrador com permissão na unidade.');
-  if (string(access.profile_code) === 'NETWORK_ADMIN') throw new BusinessError('O administrador do sistema já possui todas as permissões. Não é necessário ajustar permissões.');
+  if (string(access.profile_code) === 'NETWORK_ADMIN') throw new BusinessError('As permissões do administrador da rede não podem ser alteradas individualmente.');
   const accessId = Number(access.id);
   const known = new Set(await allPermissions(db));
   const normalized = new Map<string, { effect: string; scope: string | null; resourceId: number | null }>();
