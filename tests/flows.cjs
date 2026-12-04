@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-let server,browser,page,base,writes,errors,requireLogin=false,passwordOnly=false,authPermissions=null,accessRequestsFixture=[],accessApprovalFixture=null,preEnrollmentsFixture=[];
+let server,browser,page,base,writes,errors,requireLogin=false,passwordOnly=false,authPermissions=null,authProfiles=null,accessRequestsFixture=[],accessApprovalFixture=null,preEnrollmentsFixture=[];
 const authFixture={userId:'00000000-0000-0000-0000-000000000001',name:'Teste',email:'teste@asu.local',units:[{id:1,name:'Unidade A'},{id:2,name:'Unidade B'}],selectedUnit:1,permissions:['*'],profiles:[{id:0,code:'NETWORK_ADMIN',name:'Administrador do sistema',scope:'REDE',rank:100,description:''}]};
 const people=[{id:1,unit:1,name:'Nome igual',birth:'2010-01-02',category:'Aluno',phone:'',email:''},{id:2,unit:1,name:'Nome igual',birth:'2011-03-04',category:'Aluno',phone:'',email:''}];
 const years=[{id:10,unit:1,name:'2026',minGrade:6,minAttendance:75},{id:11,unit:1,name:'2027',minGrade:6,minAttendance:75}];
@@ -20,11 +20,11 @@ before(async()=>{
 });
 after(async()=>{await browser?.close();server?.close();});
 beforeEach(async()=>{
-  if(page)await page.close();page=await browser.newPage();writes=[];errors=[];requireLogin=false;passwordOnly=false;authPermissions=null;accessRequestsFixture=[];accessApprovalFixture=null;preEnrollmentsFixture=[];page.on('pageerror',error=>errors.push(error.message));
+  if(page)await page.close();page=await browser.newPage();writes=[];errors=[];requireLogin=false;passwordOnly=false;authPermissions=null;authProfiles=null;accessRequestsFixture=[];accessApprovalFixture=null;preEnrollmentsFixture=[];page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),url=new URL(req.url()),endpoint=url.pathname,unit=Number(endpoint.split('/')[4]);
     let body={};try{body=req.postData()?JSON.parse(req.postData()):{};}catch{}
-    const demoAuth={...authFixture,permissions:authPermissions||authFixture.permissions};
+    const demoAuth={...authFixture,permissions:authPermissions||authFixture.permissions,profiles:authProfiles||authFixture.profiles};
     let result=[];
     if(endpoint==='/api/v1/auth/me')result=requireLogin?null:demoAuth;
     else if(endpoint==='/api/v1/auth/login')result=passwordOnly?{...demoAuth,selectedUnit:1}:{challengeId:'test-challenge',email:body.email||'teste@asu.local',message:'Código enviado.'};
@@ -107,6 +107,8 @@ test('topbar universal mantém busca, filtros e unidade em todas as páginas',as
   await open('matriculas');
   assert.equal(await page.locator('#module-title').isHidden(),true);
   assert.equal(await page.locator('#advanced-search').isVisible(),true);
+  assert.equal(await page.locator('#theme-toggle').evaluate(element=>element.parentElement.id),'sidebar-footer');
+  assert.equal(await page.locator('#account-button').evaluate(element=>element.closest('.account-menu').parentElement.id),'sidebar-footer');
   assert.equal(await page.locator('.quick-action').count(),0);
   assert.equal(await page.locator('#unit-picker').isVisible(),true);
   assert.equal(await page.locator('.page-heading .page-heading-actions a').count(),1);
@@ -144,9 +146,16 @@ test('topbar universal mantém busca, filtros e unidade em todas as páginas',as
   assert.equal(await page.locator('.mode-badge').count(),0);
   await page.setViewportSize({width:390,height:844});
   await go('inicio');
-  const searchBox=await page.locator('#advanced-search').boundingBox();
+  assert.equal(await page.locator('#advanced-search').isVisible(),false);
+  assert.equal(await page.locator('#notification-summary').isVisible(),false);
+  assert.equal(Math.round((await page.locator('.notification-shell').boundingBox())?.width||0),40);
+  assert.equal(await page.locator('#account-button').isVisible(),true);
+  assert.equal(await page.locator('#account-button').evaluate(element=>element.closest('.account-menu').parentElement.id),'topbar-actions');
+  assert.equal(await page.locator('#theme-toggle').isVisible(),true);
+  assert.equal(await page.locator('#theme-toggle').evaluate(element=>element.parentElement.id),'topbar-actions');
+  const bellBox=await page.locator('#notification-bell').boundingBox();
   const unitBox=await page.locator('#unit-picker').boundingBox();
-  assert.ok(unitBox.x>=searchBox.x+searchBox.width,'a unidade deve permanecer visível ao lado da busca');
+  assert.ok(unitBox.x>=bellBox.x+bellBox.width-1,'seletor e sino devem permanecer alinhados sem sobreposição');
   assert.equal(await page.locator('#unit-picker').isVisible(),true);
   await page.setViewportSize({width:1280,height:720});
 });
@@ -692,14 +701,39 @@ test('uniformes sem estoque não inventa itens nem tamanhos',async()=>{
 });
 test('estoque avisa uniformes aguardando autorização e materiais têm destinação',async()=>{
   await page.route('**/api/v1/units/1/uniforms',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:81,studentName:'Ana Aluna',item:'Camiseta',size:'M',quantity:1,status:'Solicitado',requestedOn:'2026-11-01'}])}));
+  await page.route('**/api/v1/units/1/stock/items',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([1,2,3,4].map(id=>({id,name:`Material ${id}`,measure:'Unidade',code:`MAT-${id}`,balance:id,variations:[]})))}));
+  await page.setViewportSize({width:1440,height:900});
   await open('almoxarifado');
+  const stockFilter=page.locator('#stock-heading-filter');
+  const since=await stockFilter.locator('[name="from"]').boundingBox();
+  const until=await stockFilter.locator('[name="to"]').boundingBox();
+  const filterBox=await stockFilter.boundingBox();
+  const tabs=await page.locator('.module-tabs').boundingBox();
+  const title=await page.locator('.page-heading h1').boundingBox();
+  const titleActions=await page.locator('.page-heading-actions').boundingBox();
+  const tableBox=await page.locator('.table-wrap').boundingBox();
+  const addItem=await page.locator('[data-open-item]').boundingBox();
+  const printStock=await page.locator('.page-heading-actions [data-print-report]').boundingBox();
+  assert.equal(await stockFilter.locator('select').count(),0);
+  assert.ok(until.x>since.x+since.width&&tabs.y+tabs.height<since.y&&Math.abs(filterBox.x-tableBox.x)<1&&Math.abs(titleActions.y-title.y)<12&&printStock.x>addItem.x+addItem.width,'datas ficam abaixo das abas e alinhadas à tabela; título mantém somente cadastro e impressão');
+  assert.equal(await page.locator('.stock-summary').evaluate(element=>getComputedStyle(element).gridTemplateColumns.split(' ').length),4);
   await page.waitForFunction(()=>document.querySelector('#notification-badge')?.textContent==='1');
+  assert.match(await page.locator('#notification-summary').innerText(),/1 solicitação\(ões\) de uniforme aguardando autorização/);
+  const bellIcon=await page.locator('#notification-bell > svg:first-child').boundingBox();
+  const badge=await page.locator('#notification-badge').boundingBox();
+  const summary=await page.locator('#notification-summary').boundingBox();
+  assert.ok(bellIcon.x<badge.x&&badge.x<summary.x,`ícone e contador ficam juntos antes do texto: ${JSON.stringify({bellIcon,badge,summary})}`);
   await page.locator('#notification-bell').click();
   const panel=page.locator('#notification-panel');
   assert.match(await panel.innerText(),/1 solicitação\(ões\) de uniforme aguardando autorização/);
   assert.equal(await panel.locator('a').getAttribute('href'),'#almoxarifado?tab=solicitacoes');
   await go('almoxarifado?tab=solicitacoes');
   assert.match(await page.locator('#app table').innerText(),/Aguardando autorização/);
+  await page.setViewportSize({width:390,height:844});
+  await go('almoxarifado?tab=estoque');
+  assert.equal(await page.locator('.stock-summary').evaluate(element=>getComputedStyle(element).gridTemplateColumns.split(' ').length),1);
+  assert.equal(await page.locator('.stock-data-table tbody tr').first().evaluate(element=>getComputedStyle(element).gridTemplateColumns.split(' ').length),1);
+  await page.setViewportSize({width:1440,height:900});
   await go('materiais');
   assert.deepEqual(await page.locator('#item-form [name="audience"] option').allTextContents(),['Para alunos','Uso interno','Geral']);
 });
@@ -1603,22 +1637,23 @@ test('histórico da unidade encerra o ano e lança participantes',async()=>{
   assert.equal(metricTops.length,4);
   assert.equal(new Set(metricTops).size,1);
 });
-test('sidebar no desktop abre somente o menu flutuante, inclusive pelo teclado',async()=>{
+test('sidebar desktop permanece recolhida e abre o menu flutuante pelo teclado',async()=>{
  await open('inicio');
- const project=page.getByRole('button',{name:'Projeto',exact:true});const stock=page.getByRole('button',{name:'Estoque',exact:true});
+ const project=page.getByRole('button',{name:'Projeto',exact:true});const stock=page.getByRole('button',{name:'Almoxarifado',exact:true});
  assert.equal(await project.getAttribute('aria-expanded'),'false');
  assert.equal(await stock.getAttribute('aria-expanded'),'false');
  assert.equal(await page.locator('#nav-panel-0').getAttribute('inert'),'');
  assert.equal(await page.locator('#nav-panel-0').evaluate(panel=>panel.classList.contains('is-open')),false);
  await stock.focus();await page.locator('#nav-flyout').waitFor({state:'visible'});
- assert.deepEqual(await page.locator('#nav-flyout a').allTextContents(),['Estoque']);
+ assert.deepEqual(await page.locator('#nav-flyout a').allTextContents(),['Materiais','Movimentos','Solicitações','Estoque']);
+ assert.equal(await page.locator('#nav-flyout .nav-flyout-head').count(),0);
  await page.keyboard.press('Enter');
  assert.equal(await page.locator('#nav-flyout a').first().evaluate(link=>document.activeElement===link),true);
- await page.keyboard.press('Enter');await page.locator('#app h1').filter({hasText:'Estoque'}).waitFor();
- assert.equal(await page.locator('#main-nav a[aria-current="page"]').getAttribute('href'),'#almoxarifado');
+ await page.keyboard.press('Enter');await page.locator('#app h1').filter({hasText:'Materiais'}).waitFor();
+ assert.equal(await page.locator('#main-nav a[aria-current="page"]').getAttribute('href'),'#almoxarifado?tab=materiais');
  assert.equal(await page.locator('#nav-flyout').isHidden(),true);
- await page.reload();await page.locator('#app h1').filter({hasText:'Estoque'}).waitFor();
- assert.equal(await page.getByRole('button',{name:'Estoque',exact:true}).getAttribute('aria-expanded'),'false');
+ await page.reload();await page.locator('#app h1').filter({hasText:'Materiais'}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Almoxarifado',exact:true}).getAttribute('aria-expanded'),'false');
    assert.equal(writes.length,0);
 });
 test('sidebar fixa sem logo abre menu flutuante ao passar o mouse nos ícones',async()=>{
@@ -1629,7 +1664,7 @@ test('sidebar fixa sem logo abre menu flutuante ao passar o mouse nos ícones',a
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.sidebar),undefined);
   const sidebar=await page.locator('#sidebar').boundingBox();
   const firstToggle=await page.locator('#main-nav .nav-toggle').first().boundingBox();
-  assert.equal(Math.round(sidebar.width),280);
+  assert.equal(Math.round(sidebar.width),76);
   assert.ok(firstToggle.y-sidebar.y<40,'as sanfonas devem ocupar o topo liberado pela logo');
   assert.equal(await page.locator('#sidebar-footer #theme-toggle').count(),1);
   assert.equal(await page.locator('#sidebar-footer #account-button').count(),1);
@@ -1969,4 +2004,37 @@ test('sidebar mantém apenas os módulos que ainda têm página própria',async(
   assert.doesNotMatch(nav,/Turmas/);
   assert.match(nav,/Calendário/);
   assert.match(nav,/Planejamento de aulas/);
+});
+
+test('status da conexão consulta Worker, banco e estrutura em tempo real',async()=>{
+  await page.route('**/health',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({status:'ok'})}));
+  await page.route('**/health/ready',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({status:'ok',database:'connected'})}));
+  await page.route('**/health/schema',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,tables:{diary_days:true,lesson_records:true}})}));
+  await open('conexao');
+  assert.match(await page.locator('.status-overview').innerText(),/Todos os sistemas operacionais/);
+  assert.match(await page.locator('.status-group').innerText(),/API do painel[\s\S]*Banco de dados[\s\S]*Estrutura do banco/);
+  assert.equal(await page.locator('.status-details li').count(),2);
+});
+
+test('RESETE exige perfil de rede, frase exata, aceite e confirmação final',async()=>{
+  await open('manutencao');
+  assert.equal(await page.locator('#app h1').innerText(),'RESETE');
+  const form=page.locator('#reset-form');
+  const submit=form.locator('button');
+  assert.equal(await submit.isDisabled(),true);
+  await form.locator('[name="confirmation"]').fill('resetar');
+  await form.locator('[name="acknowledge"]').check();
+  assert.equal(await submit.isDisabled(),true);
+  await form.locator('[name="confirmation"]').fill('RESETAR');
+  assert.equal(await submit.isDisabled(),false);
+  assert.equal(writes.some(write=>write.path.endsWith('/maintenance/reset')),false);
+});
+
+test('RESETE fica indisponível para perfis que não são administradores da rede',async()=>{
+  authProfiles=[{id:1,code:'UNIT_DIRECTOR',name:'Diretor',scope:'UNIDADE',rank:60,description:''}];
+  await open('manutencao');
+  await page.getByRole('button',{name:'Configuração',exact:true}).hover();
+  await page.locator('#nav-flyout').waitFor({state:'visible'});
+  assert.doesNotMatch(await page.locator('#nav-flyout').innerText(),/RESETE/);
+  assert.match(await page.locator('#app').innerText(),/Acesso não autorizado/);
 });

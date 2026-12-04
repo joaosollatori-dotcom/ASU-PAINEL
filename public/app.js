@@ -369,9 +369,9 @@ const navGroups = {
   "Atendimento": [["alunos","Participantes"],["pessoas","Pessoas e responsáveis"]],
   "Inscrições": [["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
   "Atividades": [["anos","Anos letivos"],["calendario","Calendário"],["aulas","Planejamento de aulas"]],
-  "Estoque": [["almoxarifado","Estoque"]],
-  "Configuração": [["conexao","Conexão com a API"],["manutencao","Manutenção"]],
-  "Acessos": [["usuarios","Usuários"],["convites","Convites"],["solicitacoes","Solicitações"],["perfis","Perfis e permissões"],["auditoria","Auditoria"]]
+  "Almoxarifado": [["almox-materiais","Materiais"],["almox-movimentos","Movimentos"],["almox-solicitacoes","Solicitações"],["almox-estoque","Estoque"]],
+  "Configuração": [["conexao","Conexão com a API"],["manutencao","RESETE"]],
+  "Acessos": [["usuarios","Usuários"],["convites","Convites"],["solicitacoes","Solicitações"],["perfis","Perfis"],["permissoes","Permissões"],["auditoria","Auditoria"]]
 };
 
 const routeTitles = {
@@ -381,9 +381,9 @@ const routeTitles = {
   "documentos-aluno":"Documentos", uniformes:"Uniformes", "config-matriculas":"Configuração de matrículas", rematricula:"Rematrícula online",
   anos:"Anos letivos", turmas:"Turmas", disciplinas:"Matérias", calendario:"Calendário", aulas:"Planejamento de aulas", revisao:"Revisão pedagógica", registros:"Diário realizado",
   eventos:"Eventos", galeria:"Galeria", diario:"Diário de classe", resultados:"Resultados",
-  materiais:"Materiais", almoxarifado:"Estoque",
-  conexao:"Conexão com a API", manutencao:"Manutenção", perfil:"Meu perfil",
-  usuarios:"Usuários e acessos", convites:"Convites de acesso", solicitacoes:"Solicitações de acesso", perfis:"Perfis e permissões", auditoria:"Auditoria de acessos",
+  materiais:"Materiais", almoxarifado:"Almoxarifado",
+  conexao:"Conexão com a API", manutencao:"RESETE", perfil:"Meu perfil",
+  usuarios:"Usuários", convites:"Convites", solicitacoes:"Solicitações", perfis:"Perfis", permissoes:"Permissões", auditoria:"Auditoria",
   verificar:"Verificação de acesso", "solicitar-acesso":"Solicitação de acesso"
 };
 const currentRouteKey = () => (location.hash.slice(1)||"inicio").split("?")[0];
@@ -397,12 +397,13 @@ const routePermission = {
   anos:"academic.read", turmas:"academic.read", disciplinas:"academic.read",
   calendario:"calendar.read", aulas:"lessons.read", revisao:"lessons.review", registros:"records.read", eventos:"events.read", galeria:"gallery.read",
   diario:"grades.read", resultados:"grades.read",
-  materiais:"stock.read", almoxarifado:"stock.read",
-  usuarios:"users.read", convites:"users.read", solicitacoes:"users.read", perfis:"users.read", auditoria:"audit.read",
+  materiais:"stock.read", almoxarifado:"stock.read", "almox-materiais":"stock.read", "almox-movimentos":"stock.read", "almox-solicitacoes":"stock.read", "almox-estoque":"stock.read",
+  usuarios:"users.read", convites:"users.read", solicitacoes:"users.read", perfis:"users.read", permissoes:"users.read", auditoria:"audit.read",
   manutencao:"settings.manage", perfil:null
 };
 
 const hasPermission = permission => !permission || Boolean(auth && (auth.permissions || []).includes("*")) || Boolean(auth && (auth.permissions || []).includes(permission));
+const isNetworkAdmin = () => Boolean(auth?.profiles?.some(profile=>profile.code==="NETWORK_ADMIN"));
 const authInitials = name => (name || "AS").split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase();
 
 async function request(path, options = {}) {
@@ -1065,7 +1066,16 @@ function setupAdvancedSearch(route) {
   document.addEventListener("click",window.__advancedSearchOutside);
 }
 
+function syncCompactControls() {
+  const footer=$("#sidebar-footer"), actions=$("#topbar-actions"), theme=$("#theme-toggle");
+  const account=document.querySelector(".account-menu");
+  if(!footer||!actions||!theme||!account)return;
+  if(mobileMedia.matches)actions.append(account,theme);
+  else footer.append(theme,account);
+}
+
 function syncShell() {
+  syncCompactControls();
   const name = auth?.name || "Administrador";
   const email = auth?.email || "Acesso à rede";
   const profiles = (auth?.profiles || []).map(profile => profile.name).filter(Boolean).join(", ") || "Acesso à rede";
@@ -1096,6 +1106,7 @@ function syncShell() {
 async function syncNotifications() {
   const bell = $("#notification-bell");
   const badge = $("#notification-badge");
+  const summaryText = $("#notification-summary");
   const panel = $("#notification-panel");
   if (!bell || !badge || !panel) return;
   if (!auth?.selectedUnit) { bell.hidden = true; badge.hidden = true; closeNotificationPanel(); panel.innerHTML = ""; return; }
@@ -1116,8 +1127,9 @@ async function syncNotifications() {
   badge.hidden = !count;
   badge.textContent = String(count);
   const summary = count ? `${count} notificação(ões) pendente(s)` : "Nenhuma notificação pendente";
+  if(summaryText)summaryText.textContent=alerts[0]?.label||summary;
   bell.setAttribute("aria-label", summary);
-  bell.title = summary;
+  bell.title = alerts[0]?.label||summary;
   panel.innerHTML = `<div class="notification-panel-head"><strong>Notificações</strong></div>${count ? `<ul class="notification-list">${alerts.map(alert => `<li><a href="#${esc(alert.href)}" title="${esc(alert.title)}">${esc(alert.label)}</a></li>`).join("")}</ul>` : '<p class="notification-empty">Nenhuma notificação no momento.</p>'}`;
   if (!count) closeNotificationPanel();
 }
@@ -1245,7 +1257,7 @@ function initShell() {
       $("#account-button")?.focus();
     }
   });
-  mobileMedia.addEventListener("change", () => { setNavOpen(false); renderNav(currentRouteKey()); });
+  mobileMedia.addEventListener("change", () => { syncCompactControls(); setNavOpen(false); renderNav(currentRouteKey()); });
   document.addEventListener("click", event => {
     const dialog = event.target.closest("dialog");
     if (dialog && event.target === dialog) dialog.close();
@@ -1264,8 +1276,11 @@ const navIcons = [
 let navState = null;
 try { navState=JSON.parse(localStorage.getItem("asu-navigation")||"null"); } catch {}
 function saveNavState() { try { localStorage.setItem("asu-navigation",JSON.stringify(navState)); } catch {} }
-const navIconIndex = {"Projeto":0,"Atendimento":1,"Inscrições":2,"Atividades":3,"Estoque":4,"Configuração":5,"Acessos":6};
-const navHref = key => `#${key}${["alunos","documentos-aluno","uniformes","matriculas"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}`;
+const navIconIndex = {"Projeto":0,"Atendimento":1,"Inscrições":2,"Atividades":3,"Almoxarifado":4,"Configuração":5,"Acessos":6};
+const accessTabs = [{key:"usuarios",label:"Usuários"},{key:"convites",label:"Convites"},{key:"solicitacoes",label:"Solicitações"},{key:"perfis",label:"Perfis"},{key:"permissoes",label:"Permissões"},{key:"auditoria",label:"Auditoria"}];
+const accessRouteKeys = new Set(accessTabs.map(item=>item.key));
+const navHref = key => key.startsWith("almox-")?`#almoxarifado?tab=${key.slice(6)}`:accessRouteKeys.has(key)?`#usuarios?tab=${key}`:`#${key}${["alunos","documentos-aluno","uniformes","matriculas"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}`;
+const navKeyActive = key => key.startsWith("almox-")?currentRouteKey()==="almoxarifado"&&(params().get("tab")||"estoque")===key.slice(6):accessRouteKeys.has(key)?currentRouteKey()==="usuarios"&&(params().get("tab")||"usuarios")===key:currentRouteKey()===key;
 let navFlyoutGroups = [];
 let navFlyoutTimer = null;
 let navFlyoutGroup = null;
@@ -1287,7 +1302,7 @@ function showNavFlyout(button, index) {
   const [group, links]=data;
   clearTimeout(navFlyoutTimer);
   if (navFlyoutGroup !== index) {
-    flyout.innerHTML=`<div class="nav-flyout-head">${esc(group)}</div>${links.map(([key,label])=>`<a href="${navHref(key)}" role="menuitem" ${currentRouteKey()===key?'aria-current="page"':""}><span>${esc(label)}</span>${currentRouteKey()===key?'<span class="nav-current-dot" aria-hidden="true"></span>':""}</a>`).join("")}`;
+    flyout.innerHTML=`${group==="Almoxarifado"?"":`<div class="nav-flyout-head">${esc(group)}</div>`}${links.map(([key,label])=>`<a href="${navHref(key)}" role="menuitem" ${navKeyActive(key)?'aria-current="page"':""}><span>${esc(label)}</span>${navKeyActive(key)?'<span class="nav-current-dot" aria-hidden="true"></span>':""}</a>`).join("")}`;
     navFlyoutGroup=index;
   }
   flyout.hidden=false;
@@ -1303,9 +1318,9 @@ function showNavFlyout(button, index) {
 }
 function renderNav(route) {
   const groups=Object.entries(navGroups)
-    .map(([group,links])=>[group,links.filter(([key])=>hasPermission(routePermission[key]))])
+    .map(([group,links])=>[group,links.filter(([key])=>hasPermission(routePermission[key])&&(key!=="manutencao"||isNetworkAdmin()))])
     .filter(([,links])=>links.length);
-  const activeGroup=groups.findIndex(([,links])=>links.some(([key])=>key===route));
+  const activeGroup=groups.findIndex(([,links])=>links.some(([key])=>key===route||key.startsWith("almox-")&&route==="almoxarifado"));
   if(!navState || navState.route!==route)navState={route,expanded:activeGroup<0?0:activeGroup};
   const accordion=!mobileMedia.matches?false:true;
   const nav=$("#main-nav");
@@ -1320,7 +1335,7 @@ function renderNav(route) {
         <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span>
         <span class="nav-group-name">${esc(group)}</span><svg class="nav-chevron" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button></h2>
-      <div class="nav-panel ${open?"is-open":""}" id="nav-panel-${index}" role="region" aria-labelledby="nav-toggle-${index}" ${open?"":"inert"}><div class="nav-links">${links.map(([key,label])=>`<a href="${navHref(key)}" ${route===key?'aria-current="page"':""}><span>${esc(label)}</span>${route===key?'<span class="nav-current-dot" aria-hidden="true"></span>':""}</a>`).join("")}</div></div>
+      <div class="nav-panel ${open?"is-open":""}" id="nav-panel-${index}" role="region" aria-labelledby="nav-toggle-${index}" ${open?"":"inert"}><div class="nav-links">${links.map(([key,label])=>`<a href="${navHref(key)}" ${navKeyActive(key)?'aria-current="page"':""}><span>${esc(label)}</span>${navKeyActive(key)?'<span class="nav-current-dot" aria-hidden="true"></span>':""}</a>`).join("")}</div></div>
     </section>`;
   }).join("");
   nav.scrollTop=scrollTop;
@@ -2068,7 +2083,7 @@ async function resultsPage() {
 
 const measureUnits=["Unidade","Par","Dúzia","Resma","Caixa","Pacote","Fardo","Peça","Jogo","Kit","Rolo","Folha","Metro","Centímetro","Litro","Mililitro","Quilograma","Grama","Tonelada"];
 
-const stockTabs=[["estoque","Estoque"],["materiais","Materiais"],["movimentos","Movimentos"],["solicitacoes","Solicitações"]];
+const stockTabs=[["materiais","Materiais"],["movimentos","Movimentos"],["solicitacoes","Solicitações"],["estoque","Estoque"]];
 const movementHeaders = withActions => ["Data","Horário","Material","Movimento","Quantidade","Observação","Finalidade","Destinatário",...(withActions?["Ações"]:[])];
 
 function stockItemDialog(items) {
@@ -2085,7 +2100,7 @@ function stockMaterialsPanel(items) {
   const headers=["Código","Material","Unidade","Destinação","Variações","Saldo","Ações"];
   const emptyRow=`<tr>${headers.map(()=>"<td>—</td>").join("")}</tr>`;
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-item aria-label="Cadastrar material" title="Cadastrar material">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir materiais" title="Imprimir materiais">${icons.print}</button></div>`;
-  return {content:table(headers,rows||emptyRow),actions:headingActions,dialogs:stockItemDialog(items)};
+  return {content:`<div class="stock-data-table">${table(headers,rows||emptyRow)}</div>`,actions:headingActions,dialogs:stockItemDialog(items)};
 }
 
 function stockMovementDialog(items,people) {
@@ -2098,7 +2113,7 @@ function stockMovementsPanel(movements,items,people) {
   const rows=stockMovementRows(movements,items,people,true);
   const emptyRow=`<tr>${headers.map(()=>"<td>—</td>").join("")}</tr>`;
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-stock-movement aria-label="Registrar movimentação" title="Registrar movimentação">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir movimentos" title="Imprimir movimentos">${icons.print}</button></div>`;
-  return {content:table(headers,rows||emptyRow),actions:headingActions,dialogs:stockMovementDialog(items,people)};
+  return {content:`<div class="stock-data-table">${table(headers,rows||emptyRow)}</div>`,actions:headingActions,dialogs:stockMovementDialog(items,people)};
 }
 
 function stockOverviewPanel(movements,items,people,uniforms) {
@@ -2109,10 +2124,11 @@ function stockOverviewPanel(movements,items,people,uniforms) {
   const topItems=(pool.length?[...pool.slice(offset),...pool.slice(0,offset)]:[]).slice(0,4);
   const cards=topItems.map(item=>`<article class="metric"><span>${esc(item.name)}</span><strong>${item.balance}</strong><small>${esc(item.measure)}</small></article>`).join("");
   const headers=movementHeaders(false);
-  const rows=stockMovementRows(filterStockMovements(movements,params().get("from")||"",params().get("to")||"",params().get("direction")||""),items,people,false);
+  const rows=stockMovementRows(filterStockMovements(movements,params().get("from")||"",params().get("to")||"",""),items,people,false);
   const emptyRow=`<tr>${headers.map(()=>"<td>—</td>").join("")}</tr>`;
-  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><form class="heading-year-filter filter-panel stock-heading-filter" id="stock-heading-filter" data-secondary-action><label>Desde<input type="date" name="from" aria-label="Desde" value="${esc(params().get("from")||"")}"></label><label>Até<input type="date" name="to" aria-label="Até" value="${esc(params().get("to")||"")}"></label><label>Movimento<select name="direction" aria-label="Movimento"><option value="">Todos</option>${["Entrada","Saída"].map(item=>`<option ${params().get("direction")===item?"selected":""}>${item}</option>`).join("")}</select></label></form><button type="button" class="icon-action" data-open-item aria-label="Cadastrar material" title="Cadastrar material">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir estoque" title="Imprimir estoque">${icons.print}</button></div>`;
-  return {content:`${cards?`<section class="overview stock-summary">${cards}</section>`:""}${table(headers,rows||emptyRow)}`,actions:headingActions,dialogs:stockItemDialog(items)};
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-item aria-label="Cadastrar material" title="Cadastrar material">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir estoque" title="Imprimir estoque">${icons.print}</button></div>`;
+  const filterBar=`<form class="filter-panel stock-live-filter" id="stock-heading-filter"><label><input type="date" name="from" aria-label="Desde" value="${esc(params().get("from")||"")}"><span>Desde</span></label><label><input type="date" name="to" aria-label="Até" value="${esc(params().get("to")||"")}"><span>Até</span></label></form>`;
+  return {content:`${filterBar}${cards?`<section class="overview stock-summary">${cards}</section>`:""}<div class="stock-data-table">${table(headers,rows||emptyRow)}</div>`,actions:headingActions,dialogs:stockItemDialog(items)};
 }
 
 function localIsoDate(date=new Date()) {
@@ -2288,19 +2304,26 @@ async function galleryPage() {
 
 
 function maintenancePage() {
-  return pageTitle("Manutenção")+`<section class="danger-zone"><h2>Limpar dados operacionais</h2><p>Remove alunos, responsáveis, matrículas, notas, estoque, eventos e planejamentos. Mantém unidades, perfis, permissões e o administrador do sistema.</p><p><strong>Esta ação não pode ser desfeita.</strong> Faça uma cópia de segurança antes.</p><form class="panel" id="reset-form"><label>Digite RESETAR para confirmar<input name="confirmation" required autocomplete="off" placeholder="RESETAR"></label><button class="danger">Limpar dados operacionais</button></form></section>`;
+  return pageTitle("RESETE")+`<section class="reset-console"><header><span class="reset-warning-mark" aria-hidden="true">!</span><div><p class="eyebrow">ÁREA RESTRITA · ADMINISTRADOR DA REDE</p><h2>Resetar todos os dados operacionais</h2></div></header><p>Esta ação apaga permanentemente participantes, responsáveis, matrículas, notas, estoque, eventos e planejamentos de todas as unidades.</p><p><strong>Não existe desfazer.</strong> Unidades, perfis, permissões e contas administrativas serão preservados.</p><form class="panel" id="reset-form"><label>Para liberar o reset, digite exatamente <code>RESETAR</code><input name="confirmation" required autocomplete="off" pattern="RESETAR" placeholder="Digite RESETAR" aria-describedby="reset-confirmation-help"></label><small id="reset-confirmation-help">O comando diferencia maiúsculas de minúsculas. A operação será registrada na auditoria.</small><label class="reset-acknowledge"><input type="checkbox" name="acknowledge" required> Confirmo que entendo que todos os dados operacionais da rede serão apagados.</label><button type="submit" class="danger" disabled>Resetar os dados operacionais</button></form></section>`;
 }
 
-function connectionPage() {
-  const notice = previewMode
-    ? '<p class="notice preview-notice">Você está visualizando gratuitamente pelo GitHub Pages. Esta conexão só será necessária quando a API for publicada.</p>'
-    : githubPages
-      ? '<p>Este frontend está conectado à API configurada abaixo.</p>'
-      : '<p class="notice">A API é servida pela mesma origem deste painel. Nenhuma configuração é necessária.</p>';
-  const form = githubPages
-    ? `<p>Informe a URL pública da API para conectar este frontend ao Worker.</p><form class="panel" id="connection-form">${input("url","URL da API","url",true,`value="${esc(apiBase)}" placeholder="https://api.exemplo.com"`)}<button>Salvar e conectar</button></form>`
-    : "";
-  return pageTitle("Conexão com a API")+`<section class="dashboard-block">${notice}${form}</section>`;
+async function connectionPage() {
+  const base=apiBase||location.origin;
+  const probe=async(path)=>{
+    const started=performance.now();
+    try {
+      const response=await fetch(new URL(path,base),{cache:"no-store",headers:{accept:"application/json"}});
+      const data=await response.json().catch(()=>({}));
+      return {ok:response.ok,data,latency:Math.round(performance.now()-started),status:response.status};
+    } catch(error) { return {ok:false,error:error.message,latency:Math.round(performance.now()-started)}; }
+  };
+  const [worker,database,schema]=await Promise.all([probe("/health"),probe("/health/ready"),probe("/health/schema")]);
+  const checks=Object.entries(schema.data?.tables||{});
+  const schemaStatus=schema.ok&&schema.data?.ok;
+  const state=worker.ok&&database.ok&&schemaStatus?"operational":"degraded";
+  const component=(name,result,detail)=>`<article class="status-component"><span class="status-dot ${result.ok?"is-operational":"is-down"}" aria-hidden="true"></span><div><strong>${name}</strong><p>${esc(detail)}</p></div><span class="status-latency">${result.ok?`${result.latency} ms`:"Indisponível"}</span></article>`;
+  const form=githubPages?`<form class="panel" id="connection-form">${input("url","URL da API","url",true,`value="${esc(apiBase)}" placeholder="https://api.exemplo.com"`)}<button>Salvar e conectar</button></form>`:"";
+  return pageTitle("Status da plataforma")+`<section class="status-page"><header class="status-overview ${state}"><span class="status-hero-dot" aria-hidden="true"></span><div><p class="eyebrow">STATUS ATUAL</p><h2>${state==="operational"?"Todos os sistemas operacionais":"Instabilidade detectada"}</h2><p>Verificação ao vivo em ${esc(new Date().toLocaleString("pt-BR"))}</p></div><button type="button" class="button-secondary" data-refresh-status>Atualizar</button></header><section class="status-group"><h2>Serviços</h2>${component("API do painel",worker,worker.ok?`Respondendo normalmente · HTTP ${worker.status}`:"Não foi possível alcançar o Worker")}${component("Banco de dados",database,database.ok?"Conexão real com o banco confirmada":"Sem conexão com o banco de dados")}${component("Estrutura do banco",{ok:schemaStatus,latency:schema.latency},schemaStatus?`${checks.filter(([,exists])=>exists).length} componentes verificados`:"Estrutura incompleta ou sem resposta")}</section>${checks.length?`<details class="status-details"><summary>Detalhes da estrutura (${checks.length})</summary><ul>${checks.map(([name,ok])=>`<li><span class="status-dot ${ok?"is-operational":"is-down"}"></span>${esc(name.replaceAll("_"," "))}<strong>${ok?"Disponível":"Ausente"}</strong></li>`).join("")}</ul></details>`:""}${form}${previewMode?'<p class="muted">Status consultado na API pública configurada para este painel.</p>':""}</section>`;
 }
 
 
@@ -2717,7 +2740,7 @@ async function bind(route) {
   if(galleryFilterForm)galleryFilterForm.onsubmit=event=>{event.preventDefault();applyGalleryFilter();};
   document.querySelectorAll("[data-delete-gallery]").forEach(button=>button.onclick=async()=>{if(!confirm("Remover esta mídia?"))return;try{await request(`/api/v1/units/${currentUnit}/gallery/${button.dataset.deleteGallery}`,{method:"DELETE"});toast("Mídia removida.");await render();}catch(error){reportError(error);}});
   const resetForm=$("#reset-form");
-  if(resetForm)resetForm.onsubmit=async event=>{event.preventDefault();if(!confirm("Isso removerá todos os dados operacionais. Continuar?"))return;try{const raw=Object.fromEntries(new FormData(resetForm));await request("/api/v1/access/maintenance/reset",{method:"POST",body:JSON.stringify({confirmation:raw.confirmation})});auth=null;location.hash="entrar";toast("Dados operacionais removidos.");await render();}catch(error){reportError(error);}};
+  if(resetForm){const submit=resetForm.querySelector('button[type="submit"]');const phrase=resetForm.elements.confirmation;const acknowledgement=resetForm.elements.acknowledge;const sync=()=>{submit.disabled=phrase.value!=="RESETAR"||!acknowledgement.checked;};phrase.addEventListener("input",sync);acknowledgement.addEventListener("change",sync);resetForm.onsubmit=async event=>{event.preventDefault();if(phrase.value!=="RESETAR"||!acknowledgement.checked)return;if(!confirm("ALERTA FINAL: isso apagará permanentemente os dados operacionais de TODAS as unidades. Esta ação não pode ser desfeita. Continuar?"))return;try{await request("/api/v1/access/maintenance/reset",{method:"POST",body:JSON.stringify({confirmation:phrase.value})});auth=null;location.hash="entrar";toast("Reset concluído. A sessão foi encerrada.");await render();}catch(error){reportError(error);}};}
   const profileForm=$("#profile-form");
   if(profileForm)profileForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(profileForm));auth=await request("/api/v1/auth/me",{method:"PUT",body:JSON.stringify({name:raw.name})});saved(profileForm);toast("Perfil atualizado.");await render();}catch(error){reportError(error);}};
   const profilePhotoForm=$("#profile-photo-form");
@@ -3072,6 +3095,7 @@ async function bind(route) {
     };
   }
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}
+  app.querySelector("[data-refresh-status]")?.addEventListener("click",()=>render());
   app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=openPrintDialog);
   document.querySelectorAll("[data-application-status]").forEach(button=>button.onclick=async()=>{try{const notes=prompt("Observação da análise:","");if(notes===null)return;await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.applicationStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,reviewNotes:notes})});const search=new URLSearchParams(location.hash.split("?")[1]||"");if(button.dataset.status==="Deferida"&&search.get("status")==="Indeferida")history.replaceState(null,"","#prematriculas");toast(button.dataset.status==="Deferida"?"Inscrição deferida.":"Inscrição atualizada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-pre-enrollment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Registrar a pré-matrícula de ${button.dataset.year} para este participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.preEnrollment}/pre-enrollment`,{method:"POST",body:"{}"});toast("Pré-matrícula registrada.");await render();}catch(error){reportError(error);}});
@@ -3304,6 +3328,20 @@ async function auditPage() {
   return pageTitle("Auditoria de acessos")+table(["Data","Ator","Unidade","Ação","Entidade","Antes","Depois"],rows);
 }
 
+async function permissionsPage() {
+  const permissions=await request("/api/v1/access/permissions");
+  const rows=permissions.map(item=>`<tr><td>${esc(permissionModuleLabel(item.module))}</td><td><code>${esc(item.code)}</code></td><td>${esc(item.description)}</td></tr>`).join("");
+  return table(["Módulo","Permissão","Descrição"],rows);
+}
+
+async function accessPage(tab) {
+  const renderers={usuarios:usersPage,convites:invitationsPage,solicitacoes:accessRequestsPage,perfis:profilesPage,permissoes:permissionsPage,auditoria:auditPage};
+  const content=await (renderers[tab]||usersPage)();
+  const withoutHeading=content.replace(/^<div class="page-heading"><div><h1>.*?<\/h1><\/div>.*?<\/div>/,"");
+  const tabs=moduleTabs(accessTabs.map(item=>({...item,href:`#usuarios?tab=${item.key}`})),tab,"Seções de usuários e acessos");
+  return pageTitle("Usuários")+tabs+withoutHeading;
+}
+
 function bindAuth(route) {
   const loginForm=$("#login-form");
   if(loginForm)loginForm.onsubmit=async event=>{
@@ -3394,22 +3432,46 @@ function bindAccess(route) {
       const profileSet=new Set(current.profilePermissions||[]);
       const overrides=new Map((current.overrides||[]).map(item=>[item.code,item]));
       const modules=[...new Set(catalog.map(item=>item.module))];
-      const groups=modules.map(module=>`<section class="permission-group"><h3>${esc(permissionModuleLabel(module))}</h3>${catalog.filter(item=>item.module===module).map(item=>{
+      const moduleNames=new Map(modules.map(module=>[module,permissionModuleLabel(module)]));
+      const groups=modules.map((module,index)=>`<section class="permission-module-pane" data-permission-pane="${esc(module)}" ${index?"hidden":""}>
+        <header class="permission-module-heading"><div><span class="permission-module-kicker">Área de acesso</span><h3>${esc(permissionModuleLabel(module))}</h3><p>Defina o que este usuário pode fazer nesta área.</p></div><span class="permission-module-count">${catalog.filter(item=>item.module===module).length} permissões</span></header>
+        <div class="permission-matrix"><div class="permission-matrix-head"><span>Permissão</span><span>Acesso</span><span>Escopo</span></div>${catalog.filter(item=>item.module===module).map(item=>{
         const override=overrides.get(item.code);
         const value=override?.effect||"inherit";
         const scope=override?.scope||"";
-        return `<label class="permission-row" data-permission-text="${esc(`${item.code} ${item.description}`.toLowerCase())}"><span><code>${esc(item.code)}</code><small>${esc(item.description)}</small></span><select data-permission="${esc(item.code)}" ${current.editable?"":"disabled"}><option value="inherit" ${value==="inherit"?"selected":""}>Padrão do perfil (${profileSet.has(item.code)?"permitido":"negado"})</option><option value="GRANT" ${value==="GRANT"?"selected":""}>Permitir</option><option value="DENY" ${value==="DENY"?"selected":""}>Negar</option></select><select data-permission-scope="${esc(item.code)}" ${current.editable?"":"disabled"}><option value="">Herdar escopo</option><option value="OWN" ${scope==="OWN"?"selected":""}>Próprio</option><option value="CLASS" ${scope==="CLASS"?"selected":""}>Turmas vinculadas</option><option value="UNIT" ${scope==="UNIT"?"selected":""}>Unidade</option><option value="NETWORK" ${scope==="NETWORK"?"selected":""}>Rede</option></select></label>`;
-      }).join("")}</section>`).join("");
+        const base=profileSet.has(item.code)?"permitido":"negado";
+        return `<div class="permission-row" data-permission-row data-permission-text="${esc(`${item.code} ${item.description}`.toLowerCase())}"><span class="permission-row-name"><strong>${esc(item.description)}</strong><code>${esc(item.code)}</code></span><label class="permission-control-label"><span class="permission-mobile-label">Acesso</span><select data-permission="${esc(item.code)}" aria-label="Acesso: ${esc(item.description)}" ${current.editable?"":"disabled"}><option value="inherit" ${value==="inherit"?"selected":""}>Herdar do perfil · ${base}</option><option value="GRANT" ${value==="GRANT"?"selected":""}>Permitir</option><option value="DENY" ${value==="DENY"?"selected":""}>Negar</option></select></label><label class="permission-control-label"><span class="permission-mobile-label">Escopo</span><select data-permission-scope="${esc(item.code)}" aria-label="Escopo: ${esc(item.description)}" ${current.editable?"":"disabled"}><option value="">Herdar escopo</option><option value="OWN" ${scope==="OWN"?"selected":""}>Próprio</option><option value="CLASS" ${scope==="CLASS"?"selected":""}>Turmas vinculadas</option><option value="UNIT" ${scope==="UNIT"?"selected":""}>Unidade</option><option value="NETWORK" ${scope==="NETWORK"?"selected":""}>Rede</option></select></label></div>`;
+      }).join("")}</div></section>`).join("");
+      const moduleNav=modules.map((module,index)=>`<button type="button" class="permission-module-link ${index===0?"is-active":""}" data-permission-module="${esc(module)}" aria-current="${index===0?"true":"false"}"><span>${esc(moduleNames.get(module))}</span><small>${catalog.filter(item=>item.module===module).length}</small></button>`).join("");
       const dialog=document.createElement("dialog");
       dialog.className="permissions-dialog";
-      dialog.innerHTML=`<form><h2>Permissões de ${esc(button.dataset.userName)}</h2><p class="notice">O perfil define o padrão. As exceções abaixo valem somente para este usuário nesta unidade.</p>${current.editable?`<label>Filtrar permissões<input type="search" data-permission-filter placeholder="Ex.: matrícula, documentos, estoque"></label>`:""}<div class="permission-list">${groups||"<p>Nenhuma permissão cadastrada.</p>"}</div>${current.reason?`<p class="notice" role="status">${esc(current.reason)}</p>`:""}<div class="actions">${current.editable?`<button>Salvar permissões</button><button type="button" data-restore-permissions>Restaurar padrão do perfil</button>`:""}<button type="button" data-cancel>Fechar</button></div></form>`;
+      dialog.innerHTML=`<form class="permission-editor"><header class="permission-editor-head"><div class="permission-editor-mark" aria-hidden="true">${icons.key}</div><div class="permission-editor-title"><h2>Permissões de ${esc(button.dataset.userName)}</h2><p>Gerencie os acessos individuais por área e escopo.</p></div><button class="permission-close" type="button" data-cancel aria-label="Fechar" title="Fechar">${icons.close}</button></header><div class="permission-editor-context"><span class="permission-context-dot" aria-hidden="true"></span><span>O perfil define as permissões padrão. Alterações aqui valem somente para este usuário nesta unidade.</span></div>${current.reason?`<p class="notice" role="status">${esc(current.reason)}</p>`:""}<div class="permission-editor-tools"><label class="permission-search"><span aria-hidden="true">⌕</span><input type="search" data-permission-filter placeholder="Buscar permissões ou módulos" aria-label="Buscar permissões ou módulos"></label>${current.editable?`<button type="button" class="permission-reset" data-restore-permissions>Restaurar padrão do perfil</button>`:""}</div><div class="permission-editor-body"><nav class="permission-module-nav" aria-label="Módulos de permissão">${moduleNav||"<p>Nenhum módulo disponível.</p>"}</nav><div class="permission-editor-content"><div class="permission-list">${groups||"<p>Nenhuma permissão cadastrada.</p>"}</div><p class="permission-search-empty" hidden>Nenhuma permissão corresponde à busca.</p></div></div><footer class="permission-editor-footer"><span data-permission-summary>${overrides.size} exceção(ões) ao perfil</span><div class="permission-editor-actions">${current.editable?`<button type="button" class="button-secondary" data-cancel>Cancelar</button><button type="submit" class="permission-save">Salvar alterações</button>`:`<button type="button" class="button-secondary" data-cancel>Fechar</button>`}</div></footer></form>`;
       document.body.append(dialog);
-      dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
+      dialog.querySelectorAll("[data-cancel]").forEach(cancel=>cancel.onclick=()=>dialog.close());
       dialog.onclose=()=>dialog.remove();
       const filter=dialog.querySelector("[data-permission-filter]");
-      if(filter)filter.oninput=()=>{const term=filter.value.trim().toLowerCase();dialog.querySelectorAll("[data-permission-text]").forEach(row=>{row.hidden=term&&!row.dataset.permissionText.includes(term);});};
+      const setModule=module=>{
+        dialog.querySelectorAll("[data-permission-module]").forEach(link=>{const active=link.dataset.permissionModule===module;link.classList.toggle("is-active",active);link.setAttribute("aria-current",String(active));});
+        dialog.querySelectorAll("[data-permission-pane]").forEach(pane=>pane.hidden=pane.dataset.permissionPane!==module);
+      };
+      dialog.querySelectorAll("[data-permission-module]").forEach(link=>link.onclick=()=>setModule(link.dataset.permissionModule));
+      if(filter)filter.oninput=()=>{
+        const term=filter.value.trim().toLowerCase();let firstModule="";let visibleTotal=0;
+        dialog.querySelectorAll("[data-permission-pane]").forEach(pane=>{
+          const rows=[...pane.querySelectorAll("[data-permission-row]")];let visible=0;
+          rows.forEach(row=>{const show=!term||row.dataset.permissionText.includes(term);row.hidden=!show;if(show)visible++;});
+          const moduleLink=dialog.querySelector(`[data-permission-module="${CSS.escape(pane.dataset.permissionPane)}"]`);
+          if(moduleLink){moduleLink.hidden=Boolean(term)&&visible===0;const count=moduleLink.querySelector("small");if(count)count.textContent=String(visible);}
+          if(visible){visibleTotal+=visible;if(!firstModule)firstModule=pane.dataset.permissionPane;}
+        });
+        dialog.querySelector(".permission-search-empty").hidden=visibleTotal>0;
+        if(term){setModule(firstModule);}
+        else {dialog.querySelectorAll("[data-permission-module]").forEach(link=>{link.hidden=false;link.querySelector("small").textContent=String(catalog.filter(item=>item.module===link.dataset.permissionModule).length);});setModule(modules[0]);}
+      };
       const restore=dialog.querySelector("[data-restore-permissions]");
-      if(restore)restore.onclick=()=>dialog.querySelectorAll("select[data-permission]").forEach(select=>select.value="inherit");
+      const updateSummary=()=>{const count=[...dialog.querySelectorAll("select[data-permission]")].filter(select=>select.value!=="inherit").length;dialog.querySelector("[data-permission-summary]").textContent=`${count} exceção(ões) ao perfil`;};
+      dialog.querySelectorAll("select[data-permission]").forEach(select=>select.addEventListener("change",updateSummary));
+      if(restore)restore.onclick=()=>{dialog.querySelectorAll("select[data-permission]").forEach(select=>select.value="inherit");updateSummary();};
       dialog.querySelector("form").onsubmit=async event=>{
         event.preventDefault();
         try {
@@ -3494,15 +3556,16 @@ async function render() {
     localStorage.setItem("asu-unit",currentUnit);
     renderNav(route);
     const required=routePermission[route];
-    if(required&&!hasPermission(required)){
+    if((required&&!hasPermission(required))||(route==="manutencao"&&!isNetworkAdmin())){
       app.innerHTML=pageTitle("Acesso não autorizado")+`<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p><p><a class="button-secondary" href="#inicio">Voltar ao início</a></p>`;
       return;
     }
     if(route!=="conexao") await loadUnits();
     if(version!==renderVersion)return;
     if(route!=="conexao"&&!units.length){app.innerHTML=pageTitle("Sem unidades disponíveis")+'<p class="notice" role="alert">Nenhuma unidade está disponível para o seu acesso. Procure o administrador do sistema.</p>';renderFooter();return;}
-    const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"historico-unidade":unitHistoryPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,calendario:academicStructurePage,aulas:lessonPlansPage,revisao:reviewQueuePage,registros:()=>lessonPlansPage("registros"),eventos:eventsPage,galeria:galleryPage,diario:()=>lessonPlansPage("diario"),resultados:resultsPage,materiais:()=>stockPage("materiais"),almoxarifado:stockPage,conexao:connectionPage,manutencao:maintenancePage,perfil:profilePage,usuarios:usersPage,convites:invitationsPage,solicitacoes:accessRequestsPage,perfis:profilesPage,auditoria:auditPage};
-    const html=await (renderers[route]||dashboard)();
+    const accessTab=route==="usuarios"?(accessRouteKeys.has(params().get("tab"))?params().get("tab"):"usuarios"):accessRouteKeys.has(route)?route:null;
+    const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"historico-unidade":unitHistoryPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,calendario:academicStructurePage,aulas:lessonPlansPage,revisao:reviewQueuePage,registros:()=>lessonPlansPage("registros"),eventos:eventsPage,galeria:galleryPage,diario:()=>lessonPlansPage("diario"),resultados:resultsPage,materiais:()=>stockPage("materiais"),almoxarifado:stockPage,conexao:connectionPage,manutencao:maintenancePage,perfil:profilePage};
+    const html=accessTab?await accessPage(accessTab):await (renderers[route]||dashboard)();
     if(version!==renderVersion)return;
     app.innerHTML=html;
     app.insertAdjacentHTML("afterbegin",'<div id="print-meta" class="print-only"></div>');

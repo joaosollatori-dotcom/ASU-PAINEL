@@ -53,9 +53,16 @@ app.use('/api/v1/units/:unitId/classes/:classId', teacherClassMiddleware);
 app.use('/api/v1/units/:unitId/classes/:schoolClass/*', teacherClassMiddleware);
 
 app.use('/health/schema', databaseMiddleware);
+app.use('/health/ready', databaseMiddleware);
 
 app.get('/health', (c) => c.json({ status: 'ok' }));
 app.get('/actuator/health', (c) => c.json({ status: 'UP' }));
+
+app.get('/health/ready', async (c) => {
+  const started = Date.now();
+  await c.get('db').execute(sql`SELECT 1`);
+  return c.json({ status: 'ok', database: 'connected', latencyMs: Date.now() - started });
+});
 
 app.get('/health/schema', async (c) => {
   const result = await c.get('db').execute(sql`

@@ -1306,9 +1306,10 @@ async function resetOperationalDataImpl(
   context: AuthContext,
   confirmation: string,
 ): Promise<{ message: string }> {
+  if (!isNetworkAdmin(context)) throw new AccessDeniedError('Somente o administrador da rede pode resetar os dados operacionais.');
   await requirePermission(context, 'settings.manage');
-  if (clean(confirmation).toUpperCase() !== 'RESETAR') {
-    throw new BusinessError('Digite RESETAR para confirmar a limpeza dos dados operacionais.');
+  if (clean(confirmation) !== 'RESETAR') {
+    throw new BusinessError('Digite exatamente RESETAR para confirmar a limpeza dos dados operacionais.');
   }
   await query(db, sql`SELECT asu.reset_operational_data()`);
   invalidateAccessCache();
