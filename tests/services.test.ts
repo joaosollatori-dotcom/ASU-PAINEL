@@ -9,7 +9,7 @@ import { createYear, createClass, createSubject, deleteSubject, updateClass, cla
 import { createStudent, requireStudent, search as searchStudents, stars } from '../src/services/students';
 import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportPdf, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
 import { diary, results, saveDiary } from '../src/services/grades';
-import { createItem, items, move } from '../src/services/stock';
+import { createItem, items, move, removeMovement, updateMovement } from '../src/services/stock';
 import { deleteDocument, deleteUniform, documents, documentsOverview, replaceFile, requestUniform, swapUniform, uniforms, updateUniformStatus, upload, versions } from '../src/services/student-operations';
 import { addApplicationDocument, acceptInvitation, convertApplication, createApplication, createInvitation, createPhase, phases, preEnroll, saveSettings, updateApplicationStatus } from '../src/services/enrollment-operations';
 import { create as createEvent, list as listEvents } from '../src/services/events';
@@ -146,6 +146,35 @@ test('estoque com saldo e distribuição', async () => {
   await move(db, 1, { item: item.id, direction: 'Saída', quantity: 2.5 });
   assert.equal((await items(db, 1)).find((entry) => entry.id === item.id)!.balance, 7.5);
   await assert.rejects(move(db, 1, { item: item.id, direction: 'Saída', quantity: 100 }));
+});
+
+test('movimentação de estoque pode ser editada e excluída com saldo consistente', async () => {
+  const item = await createItem(db, 1, 'Arroz', 'ARR', 'kg');
+  const entry = await move(db, 1, { item: item.id, direction: 'Entrada', quantity: 10 });
+  const out = await move(db, 1, { item: item.id, direction: 'Saída', quantity: 4, note: 'Original' });
+  const balance = async () => (await items(db, 1)).find((entry) => entry.id === item.id)!.balance;
+  assert.equal(await balance(), 6);
+  const updated = await updateMovement(db, 1, out.id, { item: item.id, direction: 'Saída', quantity: 1, note: 'Corrigido' });
+  assert.equal(updated.note, 'Corrigido');
+  assert.equal(updated.delta, -1);
+  assert.equal(await balance(), 9);
+  await assert.rejects(
+    () => updateMovement(db, 1, out.id, { item: item.id, direction: 'Entrada', quantity: 1, purpose: 'Distribuição', recipientType: 'Pessoa' }),
+    /Distribuição exige saída/,
+  );
+  await removeMovement(db, 1, out.id);
+  assert.equal(await balance(), 10);
+  await move(db, 1, { item: item.id, direction: 'Saída', quantity: 8 });
+  assert.equal(await balance(), 2);
+  await assert.rejects(() => removeMovement(db, 1, entry.id), /saldo do material negativo/);
+  await assert.rejects(
+    () => updateMovement(db, 1, entry.id + 9999, { item: item.id, direction: 'Entrada', quantity: 1 }),
+    /não encontrada/,
+  );
+  const last = await move(db, 1, { item: item.id, direction: 'Saída', quantity: 0.5 });
+  assert.equal(await balance(), 1.5);
+  await removeMovement(db, 1, last.id);
+  assert.equal(await balance(), 2);
 });
 
 test('uniforme baixa o estoque ao solicitar e não duplica na entrega', async () => {

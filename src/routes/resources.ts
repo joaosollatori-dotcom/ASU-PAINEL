@@ -4,7 +4,7 @@ import { requirePermission } from '../auth/middleware';
 import { fileResponse, noContent } from '../lib/http';
 import { eventInputSchema, movementInputSchema, stockItemInputSchema } from '../lib/validation';
 import { parseBody } from '../lib/validation';
-import { createItem, items, move, movements, removeItem, updateItem } from '../services/stock';
+import { createItem, items, move, movements, removeItem, removeMovement, updateItem, updateMovement } from '../services/stock';
 import { create as createEvent, list as listEvents, remove as removeEvent, update as updateEvent } from '../services/events';
 import { create as createGallery, file as galleryFile, list as listGallery, remove as removeGallery } from '../services/gallery';
 
@@ -36,6 +36,16 @@ resources.get('/api/v1/units/:unitId/stock/movements', requirePermission('stock.
 resources.post('/api/v1/units/:unitId/stock/movements', requirePermission('stock.manage'), async (c) => {
   const input = await parseBody(c, movementInputSchema);
   return c.json(await move(c.get('db'), Number(c.req.param('unitId')), input), 201);
+});
+
+resources.put('/api/v1/units/:unitId/stock/movements/:id', requirePermission('stock.manage'), async (c) => {
+  const input = await parseBody(c, movementInputSchema);
+  return c.json(await updateMovement(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
+});
+
+resources.delete('/api/v1/units/:unitId/stock/movements/:id', requirePermission('stock.manage'), async (c) => {
+  await removeMovement(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')));
+  return noContent(c);
 });
 
 resources.get('/api/v1/units/:unitId/events', requirePermission('events.read'), async (c) =>

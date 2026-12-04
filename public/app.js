@@ -369,7 +369,7 @@ const navGroups = {
   "Atendimento": [["alunos","Participantes"],["pessoas","Pessoas e responsáveis"]],
   "Inscrições": [["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
   "Atividades": [["anos","Anos letivos"],["calendario","Calendário"],["aulas","Planejamento de aulas"]],
-  "Estoque e distribuição": [["materiais","Materiais"],["almoxarifado","Movimentos e entregas"]],
+  "Estoque": [["almoxarifado","Estoque"]],
   "Configuração": [["conexao","Conexão com a API"],["manutencao","Manutenção"]],
   "Acessos": [["usuarios","Usuários"],["convites","Convites"],["solicitacoes","Solicitações"],["perfis","Perfis e permissões"],["auditoria","Auditoria"]]
 };
@@ -381,7 +381,7 @@ const routeTitles = {
   "documentos-aluno":"Documentos", uniformes:"Uniformes", "config-matriculas":"Configuração de matrículas", rematricula:"Rematrícula online",
   anos:"Anos letivos", turmas:"Turmas", disciplinas:"Matérias", calendario:"Calendário", aulas:"Planejamento de aulas", revisao:"Revisão pedagógica", registros:"Diário realizado",
   eventos:"Eventos", galeria:"Galeria", diario:"Diário de classe", resultados:"Resultados",
-  materiais:"Materiais", almoxarifado:"Estoque e entregas",
+  materiais:"Materiais", almoxarifado:"Estoque",
   conexao:"Conexão com a API", manutencao:"Manutenção", perfil:"Meu perfil",
   usuarios:"Usuários e acessos", convites:"Convites de acesso", solicitacoes:"Solicitações de acesso", perfis:"Perfis e permissões", auditoria:"Auditoria de acessos",
   verificar:"Verificação de acesso", "solicitar-acesso":"Solicitação de acesso"
@@ -1096,25 +1096,59 @@ function syncShell() {
 async function syncNotifications() {
   const bell = $("#notification-bell");
   const badge = $("#notification-badge");
-  if (!bell || !badge) return;
-  if (!auth?.selectedUnit) { bell.hidden = true; badge.hidden = true; return; }
+  const panel = $("#notification-panel");
+  if (!bell || !badge || !panel) return;
+  if (!auth?.selectedUnit) { bell.hidden = true; badge.hidden = true; closeNotificationPanel(); panel.innerHTML = ""; return; }
+  const alerts = [];
   try {
     const uniforms = await request(`/api/v1/units/${currentUnit}/uniforms`).catch(() => []);
     const pending = uniforms.filter(item => item.status === "Solicitado").length;
-    if (pending) {
-      bell.hidden = false;
-      badge.hidden = false;
-      badge.textContent = String(pending);
-      bell.setAttribute("aria-label", `${pending} solicitação(ões) de uniforme pendente(s)`);
-      bell.title = `${pending} solicitação(ões) de uniforme pendente(s)`;
-    } else {
-      bell.hidden = true;
-      badge.hidden = true;
-    }
-  } catch {
-    bell.hidden = true;
-    badge.hidden = true;
-  }
+    if (pending) alerts.push({ label: `${pending} solicitação(ões) de uniforme aguardando autorização`, href: "almoxarifado?tab=solicitacoes", title: "Abrir solicitações do estoque" });
+  } catch {}
+  try {
+    const dashboardData = await request("/api/v1/dashboard").catch(() => null);
+    const unit = (dashboardData?.units || []).find(item => Number(item.id) === currentUnit) || {};
+    if (unit.subjects_without_teacher) alerts.push({ label: `${unit.subjects_without_teacher} matéria(s) sem professor atribuído`, href: "disciplinas", title: "Abrir matérias" });
+    if (!unit.students) alerts.push({ label: "Nenhum participante cadastrado nesta unidade", href: "alunos", title: "Abrir participantes" });
+  } catch {}
+  const count = alerts.length;
+  bell.hidden = false;
+  badge.hidden = !count;
+  badge.textContent = String(count);
+  const summary = count ? `${count} notificação(ões) pendente(s)` : "Nenhuma notificação pendente";
+  bell.setAttribute("aria-label", summary);
+  bell.title = summary;
+  panel.innerHTML = `<div class="notification-panel-head"><strong>Notificações</strong></div>${count ? `<ul class="notification-list">${alerts.map(alert => `<li><a href="#${esc(alert.href)}" title="${esc(alert.title)}">${esc(alert.label)}</a></li>`).join("")}</ul>` : '<p class="notification-empty">Nenhuma notificação no momento.</p>'}`;
+  if (!count) closeNotificationPanel();
+}
+
+function openNotificationPanel() {
+  const bell = $("#notification-bell"), panel = $("#notification-panel");
+  if (!bell || !panel) return;
+  panel.hidden = false;
+  bell.setAttribute("aria-expanded", "true");
+  const rect = bell.getBoundingClientRect();
+  const width = panel.offsetWidth, height = panel.offsetHeight;
+  let left = rect.left;
+  if (left + width > window.innerWidth - 12) left = Math.max(12, window.innerWidth - width - 12);
+  let top = rect.bottom + 8;
+  if (top + height > window.innerHeight - 12) top = Math.max(12, rect.top - height - 8);
+  panel.style.left = `${left}px`;
+  panel.style.top = `${top}px`;
+}
+
+function closeNotificationPanel() {
+  const bell = $("#notification-bell"), panel = $("#notification-panel");
+  if (!panel) return;
+  panel.hidden = true;
+  bell?.setAttribute("aria-expanded", "false");
+}
+
+function toggleNotificationPanel() {
+  const panel = $("#notification-panel");
+  if (!panel) return;
+  if (panel.hidden) openNotificationPanel();
+  else closeNotificationPanel();
 }
 
 function focusMain() {
@@ -1188,7 +1222,8 @@ function initShell() {
   $("#main-nav")?.addEventListener("click", event => { if (event.target.closest("a")) setNavOpen(false); });
   $("#account-button")?.addEventListener("click", event => { event.stopPropagation(); toggleAccountMenu(); });
   $("#account-logout")?.addEventListener("click", logout);
-  $("#notification-bell")?.addEventListener("click", () => { location.hash = "uniformes"; });
+  $("#notification-bell")?.addEventListener("click", event => { event.stopPropagation(); toggleNotificationPanel(); });
+  $("#notification-panel")?.addEventListener("click", event => { if (event.target.closest("a")) closeNotificationPanel(); });
 
   document.addEventListener("click", event => {
     if (event.target.closest('a[href^="#"]')) {
@@ -1196,8 +1231,10 @@ function initShell() {
       lastFormView = null;
     }
     if (!event.target.closest(".account-menu") && !event.target.closest("#account-menu")) closeAccountMenu();
+    if (!event.target.closest(".notification-shell")) closeNotificationPanel();
   }, true);
   document.addEventListener("keydown", event => {
+    if (event.key === "Escape") closeNotificationPanel();
     if (event.key !== "Escape") return;
     if (document.body.classList.contains("nav-open")) {
       setNavOpen(false);
@@ -1208,7 +1245,7 @@ function initShell() {
       $("#account-button")?.focus();
     }
   });
-  mobileMedia.addEventListener("change", () => setNavOpen(false));
+  mobileMedia.addEventListener("change", () => { setNavOpen(false); renderNav(currentRouteKey()); });
   document.addEventListener("click", event => {
     const dialog = event.target.closest("dialog");
     if (dialog && event.target === dialog) dialog.close();
@@ -1227,7 +1264,7 @@ const navIcons = [
 let navState = null;
 try { navState=JSON.parse(localStorage.getItem("asu-navigation")||"null"); } catch {}
 function saveNavState() { try { localStorage.setItem("asu-navigation",JSON.stringify(navState)); } catch {} }
-const navIconIndex = {"Projeto":0,"Atendimento":1,"Inscrições":2,"Atividades":3,"Estoque e distribuição":4,"Configuração":5,"Acessos":6};
+const navIconIndex = {"Projeto":0,"Atendimento":1,"Inscrições":2,"Atividades":3,"Estoque":4,"Configuração":5,"Acessos":6};
 const navHref = key => `#${key}${["alunos","documentos-aluno","uniformes","matriculas"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}`;
 let navFlyoutGroups = [];
 let navFlyoutTimer = null;
@@ -1270,12 +1307,13 @@ function renderNav(route) {
     .filter(([,links])=>links.length);
   const activeGroup=groups.findIndex(([,links])=>links.some(([key])=>key===route));
   if(!navState || navState.route!==route)navState={route,expanded:activeGroup<0?0:activeGroup};
+  const accordion=!mobileMedia.matches?false:true;
   const nav=$("#main-nav");
   const scrollTop=nav.scrollTop;
   navFlyoutGroups=groups;
   hideNavFlyout();
   nav.innerHTML=groups.map(([group,links],index)=>{
-    const open=navState.expanded===index;
+    const open=accordion&&navState.expanded===index;
     const icon=navIcons[navIconIndex[group]] || navIcons[0];
     return `<section class="nav-group ${index===activeGroup?"is-current-group":""}">
       <h2><button type="button" class="nav-toggle" id="nav-toggle-${index}" aria-expanded="${open}" aria-controls="nav-panel-${index}" aria-label="${esc(group)}" title="${esc(group)}">
@@ -1288,6 +1326,11 @@ function renderNav(route) {
   nav.scrollTop=scrollTop;
   nav.querySelectorAll(".nav-toggle").forEach((button,index)=>{
     button.onclick=()=>{
+      if(!mobileMedia.matches){
+        showNavFlyout(button,index);
+        $("#nav-flyout")?.querySelector("a")?.focus({preventScroll:true});
+        return;
+      }
       navState.expanded=navState.expanded===index?null:index;
       nav.querySelectorAll(".nav-toggle").forEach((toggle,position)=>{
         const open=navState.expanded===position;
@@ -1306,6 +1349,8 @@ function renderNav(route) {
     flyout.dataset.bound="true";
     flyout.addEventListener("pointerenter",()=>clearTimeout(navFlyoutTimer));
     flyout.addEventListener("pointerleave",scheduleNavFlyoutHide);
+    flyout.addEventListener("focusin",()=>clearTimeout(navFlyoutTimer));
+    flyout.addEventListener("focusout",event=>{if(!flyout.contains(event.relatedTarget))scheduleNavFlyoutHide();});
     flyout.addEventListener("click",event=>{if(event.target.closest("a"))hideNavFlyout();});
   }
   saveNavState();
@@ -1755,7 +1800,7 @@ async function studentDocumentsPage() {
     ${documentDialog}${documentSwapDialog}`;
 }
 
-async function uniformsPage() {
+async function uniformsPanel() {
   const [students,requests,allItems]=await Promise.all([request(`/api/v1/units/${currentUnit}/students`),request(`/api/v1/units/${currentUnit}/uniforms`),request(`/api/v1/units/${currentUnit}/stock/items`)]);
   const items=allItems.filter(item=>(item.audience||"Para alunos")==="Para alunos");
   const rows=requests.filter(item=>!params().get("student")||item.student===Number(params().get("student"))).map(item=>`<tr><td>${esc(item.studentName)}</td><td>${esc(item.item)}</td><td>${esc(item.size)}</td><td>${item.quantity}</td><td>${esc(item.requestedOn)}</td><td>${esc(item.deliveredOn||"Pendente")}</td><td>${esc(item.returnedOn||"Não devolvido")}</td><td>${esc(item.status==="Solicitado"?"Aguardando autorização":item.status)}</td><td class="row-actions">${item.status!=="Entregue"&&item.status!=="Devolvido"?`<button type="button" class="icon-action" data-uniform-status="${item.id}" data-status="Entregue" aria-label="Entregar uniforme de ${esc(item.studentName)}" title="Entregar">${icons.check}</button>`:""}${item.status==="Entregue"?`<button type="button" class="icon-action" data-uniform-status="${item.id}" data-status="Devolvido" aria-label="Registrar devolução do uniforme de ${esc(item.studentName)}" title="Devolver">${icons.undo}</button>`:""}<button type="button" class="icon-action danger" data-uniform-delete="${item.id}" data-name="${esc(item.studentName)}" aria-label="Excluir uniforme de ${esc(item.studentName)}" title="Excluir">${icons.trash}</button><button type="button" class="icon-action" data-uniform-swap="${item.id}" data-name="${esc(item.studentName)}" data-item="${esc(item.item)}" data-size="${esc(item.size)}" data-quantity="${item.quantity}" aria-label="Alternar uniforme de ${esc(item.studentName)}" title="Alternar" ${['Devolvido','Cancelado'].includes(item.status)?'disabled':''}>${icons.swap}</button></td></tr>`).join("");
@@ -1768,7 +1813,12 @@ async function uniformsPage() {
   const form=`<form class="panel" id="uniform-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Aluno *<div class="picker-with-list"><input name="student" list="uniform-student-options" required autocomplete="off" placeholder="Digite ou selecione o aluno" value="${esc(selectedStudent?.name||"")}"><select data-uniform-pick="student" aria-label="Selecionar aluno"><option value="">...</option>${students.map(student=>`<option value="${esc(student.name)}">${esc(student.name)}</option>`).join("")}</select></div><datalist id="uniform-student-options">${students.map(student=>`<option value="${esc(student.name)}" data-id="${student.id}"></option>`).join("")}</datalist></label><label>Item *<div class="picker-with-list"><input name="item" list="uniform-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><select data-uniform-pick="item" aria-label="Selecionar item"><option value="">...</option>${itemNames.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join("")}</select></div><datalist id="uniform-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<div class="picker-with-list"><input name="size" list="uniform-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><select data-uniform-pick="size" aria-label="Selecionar tamanho"><option value="">...</option>${initialSizes.map(size=>`<option value="${esc(size)}">${esc(size)}</option>`).join("")}</select></div><datalist id="uniform-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}${input("notes","Observações","text",false)}<button type="submit" class="uniform-submit" aria-label="Solicitar">${icons.check}<span>Solicitar</span></button><button type="button" class="button-secondary modal-cancel">Cancelar</button></form>`;
   const dialog=`<dialog id="uniform-dialog" class="uniform-dialog" aria-labelledby="uniform-dialog-title"><div class="enrollment-action-head"><div><strong id="uniform-dialog-title">Registrar solicitação</strong></div></div>${form}</dialog>`;
   const swapDialog=`<dialog id="uniform-swap-dialog" class="uniform-dialog" aria-labelledby="uniform-swap-title"><div class="enrollment-action-head"><div><strong id="uniform-swap-title">Alternar uniforme</strong></div></div><form class="panel" id="uniform-swap-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Item *<input name="item" list="uniform-swap-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><datalist id="uniform-swap-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<input name="size" list="uniform-swap-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><datalist id="uniform-swap-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}<button type="submit" class="icon-action" aria-label="Alternar uniforme" title="Alternar uniforme">${icons.swap}</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></form></dialog>`;
-  return pageTitle("Uniformes", headingActions, "Uniformes")+`${rows?table(headers,rows):'<div class="success-card">Tudo certo por aqui!</div>'}${dialog}${swapDialog}`;
+  return {content:rows?table(headers,rows):'<div class="success-card">Tudo certo por aqui!</div>',actions:headingActions,dialogs:`${dialog}${swapDialog}`};
+}
+
+async function uniformsPage() {
+  const panel=await uniformsPanel();
+  return pageTitle("Uniformes",panel.actions,"Uniformes")+panel.content+panel.dialogs;
 }
 
 async function enrollmentSettingsPage() {
@@ -2018,50 +2068,96 @@ async function resultsPage() {
 
 const measureUnits=["Unidade","Par","Dúzia","Resma","Caixa","Pacote","Fardo","Peça","Jogo","Kit","Rolo","Folha","Metro","Centímetro","Litro","Mililitro","Quilograma","Grama","Tonelada"];
 
-async function materialsPage() {
-  const items=await request(`/api/v1/units/${currentUnit}/stock/items`);
+const stockTabs=[["estoque","Estoque"],["materiais","Materiais"],["movimentos","Movimentos"],["solicitacoes","Solicitações"]];
+const movementHeaders = withActions => ["Data","Horário","Material","Movimento","Quantidade","Observação","Finalidade","Destinatário",...(withActions?["Ações"]:[])];
+
+function stockItemDialog(items) {
   const selected=items.find(item=>item.id===Number(params().get("item")));
   const variations=selected?.variations||[];
-  const rows=items.map(item=>`<tr><td>${esc(item.code)}</td><td>${esc(item.name)}</td><td>${esc(item.measure)}</td><td>${esc(item.audience||"Para alunos")}</td><td>${esc((item.variations||[]).join(", ")||"—")}</td><td>${item.balance}</td><td class="row-actions"><a class="icon-action" href="#materiais?item=${item.id}" aria-label="Editar material ${esc(item.name)}" title="Editar">${icons.edit}</a><button type="button" class="icon-action danger" data-delete-item="${item.id}" data-name="${esc(item.name)}" aria-label="Excluir material ${esc(item.name)}" title="Excluir">${icons.trash}</button></td></tr>`).join("");
+  const audience=selected?.audience||"Para alunos";
+  const measures=[...new Set([...measureUnits,selected?.measure].filter(Boolean))];
+  const form=`<form class="stacked-form application-quick-form" id="item-form" data-item="${selected?.id||""}"><div class="form-grid">${input("code","Código","text",false,`readonly placeholder="Gerado automaticamente" value="${esc(selected?.code||"")}"`)}${input("name","Material","text",true,value(selected?.name))}<label>Unidade de medida *<select name="measure" required>${measures.map(unit=>`<option ${selected?.measure===unit?"selected":""}>${esc(unit)}</option>`).join("")}</select></label><label>Destinação<select name="audience">${["Para alunos","Uso interno","Geral"].map(option=>`<option ${audience===option?"selected":""}>${option}</option>`).join("")}</select></label></div><label><input type="checkbox" name="hasVariations" data-variations-toggle ${variations.length?"checked":""}> Este material possui variações</label><label class="variation-field" data-variations-field ${variations.length?"":"hidden"}>Variações (uma por linha, até 50)<textarea name="variations" rows="4" placeholder="P, M, G, GG">${esc(variations.join("\n"))}</textarea><small>As variações aparecem como sugestões de tamanho em Uniformes.</small></label><div class="actions"><button type="submit">${selected?"Salvar material":"Cadastrar material"}</button><button type="button" class="button-secondary modal-cancel" data-close-item>Cancelar</button></div></form>`;
+  return `<dialog id="item-dialog" class="settings-dialog" aria-labelledby="item-dialog-title"><div class="enrollment-action-head"><div><strong id="item-dialog-title">${selected?"Editar material":"Cadastrar material"}</strong></div></div>${form}</dialog>`;
+}
+
+function stockMaterialsPanel(items) {
+  const rows=items.map(item=>`<tr><td>${esc(item.code)}</td><td>${esc(item.name)}</td><td>${esc(item.measure)}</td><td>${esc(item.audience||"Para alunos")}</td><td>${esc((item.variations||[]).join(", ")||"—")}</td><td>${item.balance}</td><td class="row-actions"><a class="icon-action" href="#almoxarifado?tab=materiais&item=${item.id}" aria-label="Editar material ${esc(item.name)}" title="Editar">${icons.edit}</a><button type="button" class="icon-action danger" data-delete-item="${item.id}" data-name="${esc(item.name)}" aria-label="Excluir material ${esc(item.name)}" title="Excluir">${icons.trash}</button></td></tr>`).join("");
   const headers=["Código","Material","Unidade","Destinação","Variações","Saldo","Ações"];
   const emptyRow=`<tr>${headers.map(()=>"<td>—</td>").join("")}</tr>`;
-  const audience=selected?.audience||"Para alunos";
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-item aria-label="Cadastrar material" title="Cadastrar material">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir materiais" title="Imprimir materiais">${icons.print}</button></div>`;
-  const form=`<form class="stacked-form application-quick-form" id="item-form" data-item="${selected?.id||""}"><datalist id="measure-options">${measureUnits.map(unit=>`<option value="${esc(unit)}"></option>`).join("")}</datalist><div class="form-grid">${input("code","Código","text",false,`readonly placeholder="Gerado automaticamente" value="${esc(selected?.code||"")}"`)}${input("name","Material","text",true,value(selected?.name))}<label>Unidade de medida *<input name="measure" list="measure-options" required autocomplete="off" placeholder="Digite ou selecione" value="${esc(selected?.measure||"")}"></label><label>Destinação<select name="audience">${["Para alunos","Uso interno","Geral"].map(value=>`<option ${audience===value?"selected":""}>${value}</option>`).join("")}</select></label></div><label><input type="checkbox" name="hasVariations" data-variations-toggle ${variations.length?"checked":""}> Este material possui variações</label><label class="variation-field" data-variations-field ${variations.length?"":"hidden"}>Variações (uma por linha, até 50)<textarea name="variations" rows="4" placeholder="P, M, G, GG">${esc(variations.join("\n"))}</textarea><small>As variações aparecem como sugestões de tamanho em Uniformes.</small></label><div class="actions"><button type="submit">${selected?"Salvar material":"Cadastrar material"}</button><button type="button" class="button-secondary modal-cancel" data-close-item>Cancelar</button></div></form>`;
-  const dialog=`<dialog id="item-dialog" class="settings-dialog" aria-labelledby="item-dialog-title"><div class="enrollment-action-head"><div><strong id="item-dialog-title">${selected?"Editar material":"Cadastrar material"}</strong></div></div>${form}</dialog>`;
-  return pageTitle("Materiais",headingActions)+table(headers,rows||emptyRow)+dialog;
+  return {content:table(headers,rows||emptyRow),actions:headingActions,dialogs:stockItemDialog(items)};
+}
+
+function stockMovementDialog(items,people) {
+  const movementForm=`<form class="panel" id="movement-form"><label>Material<select name="item" required>${options(items.map(item=>({...item,name:`${item.name} (${item.measure})`})))}</select></label><label>Movimento<select name="direction"><option>Entrada</option><option>Saída</option></select></label>${input("quantity","Quantidade","number",true,'min="0.001" step="0.001"')}<span id="movement-measure"></span><label>Finalidade<select name="purpose"><option>Movimento</option><option>Consumo interno</option><option>Ajuste</option><option>Distribuição</option></select></label><fieldset id="distribution-fields" hidden><legend>Destinatário da entrega</legend><label>Tipo<select name="recipientType"><option>Pessoa</option><option>Família</option><option>Grupo</option><option>Evento</option><option>Outro</option></select></label><label id="distribution-person">Pessoa<select name="person">${personOptions(people)}</select></label><label id="distribution-reference">Identificação da família, grupo ou evento<input name="recipientReference"></label></fieldset>${input("note","Finalidade ou observação","text",false)}<button>Registrar movimento</button><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="button" id="inline-item">Cadastrar material aqui</button></form>`;
+  return `<dialog id="stock-movement-dialog" class="stock-movement-dialog" aria-labelledby="stock-movement-title"><div class="enrollment-action-head"><div><strong id="stock-movement-title">Registrar movimentação</strong><small>Entrada, saída, consumo interno ou distribuição.</small></div></div>${movementForm}</dialog>`;
+}
+
+function stockMovementsPanel(movements,items,people) {
+  const headers=movementHeaders(true);
+  const rows=stockMovementRows(movements,items,people,true);
+  const emptyRow=`<tr>${headers.map(()=>"<td>—</td>").join("")}</tr>`;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-stock-movement aria-label="Registrar movimentação" title="Registrar movimentação">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir movimentos" title="Imprimir movimentos">${icons.print}</button></div>`;
+  return {content:table(headers,rows||emptyRow),actions:headingActions,dialogs:stockMovementDialog(items,people)};
+}
+
+function stockOverviewPanel(movements,items,people,uniforms) {
+  const requestCount=item=>uniforms.filter(entry=>entry.stockItem===item.id).reduce((sum,entry)=>sum+(Number(entry.quantity)||1),0);
+  const ranked=[...items].sort((a,b)=>(requestCount(b)-requestCount(a))||(b.balance-a.balance));
+  const pool=ranked.slice(0,Math.min(8,ranked.length));
+  const offset=pool.length?Math.floor(Date.now()/3600000)%pool.length:0;
+  const topItems=(pool.length?[...pool.slice(offset),...pool.slice(0,offset)]:[]).slice(0,4);
+  const cards=topItems.map(item=>`<article class="metric"><span>${esc(item.name)}</span><strong>${item.balance}</strong><small>${esc(item.measure)}</small></article>`).join("");
+  const headers=movementHeaders(false);
+  const rows=stockMovementRows(filterStockMovements(movements,params().get("from")||"",params().get("to")||"",params().get("direction")||""),items,people,false);
+  const emptyRow=`<tr>${headers.map(()=>"<td>—</td>").join("")}</tr>`;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><form class="heading-year-filter filter-panel stock-heading-filter" id="stock-heading-filter" data-secondary-action><label>Desde<input type="date" name="from" aria-label="Desde" value="${esc(params().get("from")||"")}"></label><label>Até<input type="date" name="to" aria-label="Até" value="${esc(params().get("to")||"")}"></label><label>Movimento<select name="direction" aria-label="Movimento"><option value="">Todos</option>${["Entrada","Saída"].map(item=>`<option ${params().get("direction")===item?"selected":""}>${item}</option>`).join("")}</select></label></form><button type="button" class="icon-action" data-open-item aria-label="Cadastrar material" title="Cadastrar material">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir estoque" title="Imprimir estoque">${icons.print}</button></div>`;
+  return {content:`${cards?`<section class="overview stock-summary">${cards}</section>`:""}${table(headers,rows||emptyRow)}`,actions:headingActions,dialogs:stockItemDialog(items)};
+}
+
+function localIsoDate(date=new Date()) {
+  const pad=number=>String(number).padStart(2,"0");
+  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}`;
 }
 
 function filterStockMovements(movements, from, to, direction) {
+  const upper=to||localIsoDate();
   return movements.filter(move => {
-    const date = move.createdAt.slice(0, 10);
-    return (!from || date >= from) && (!to || date <= to) && (!direction || (move.delta > 0 ? "Entrada" : "Saída") === direction);
+    const date = String(move.createdAt||"").slice(0, 10);
+    return (!from || date >= from) && (!upper || date <= upper) && (!direction || (move.delta > 0 ? "Entrada" : "Saída") === direction);
   });
 }
 
-function stockMovementRows(movements, items, people) {
-  const headers = ["Data","Material","Movimento","Quantidade","Observação","Finalidade","Destinatário"];
-  const rows = movements.map(move => `<tr><td>${new Date(move.createdAt).toLocaleString("pt-BR")}</td><td>${esc(move.itemName)}</td><td>${move.delta>0?'Entrada':'Saída'}</td><td>${Math.abs(move.delta)} ${esc(items.find(item=>item.id===move.item)?.measure||"")}</td><td>${esc(move.note||"—")}</td><td>${esc(move.purpose||"Movimento")}</td><td>${esc(move.person?personLabel(people.find(person=>person.id===move.person)||{id:move.person,name:"Pessoa"}):move.recipientReference||"—")}</td></tr>`).join("");
+function stockMovementRows(movements, items, people, withActions=false) {
+  const headers = movementHeaders(withActions);
+  const rows = movements.map(move => {
+    const date=new Date(move.createdAt);
+    const day=Number.isNaN(date.getTime())?String(move.createdAt||"").slice(0,10):date.toLocaleDateString("pt-BR");
+    const time=Number.isNaN(date.getTime())?"—":date.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+    const name=move.itemName||"Material";
+    const actions=withActions?`<td class="row-actions"><button type="button" class="icon-action" data-edit-movement="${move.id}" aria-label="Editar movimento de ${esc(name)}" title="Editar movimento">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-movement="${move.id}" data-name="${esc(name)}" aria-label="Excluir movimento de ${esc(name)}" title="Excluir movimento">${icons.trash}</button></td>`:"";
+    return `<tr><td>${esc(day)}</td><td>${esc(time)}</td><td>${esc(name)}</td><td>${move.delta>0?'Entrada':'Saída'}</td><td>${Math.abs(move.delta)} ${esc(items.find(item=>item.id===move.item)?.measure||"")}</td><td>${esc(move.note||"—")}</td><td>${esc(move.purpose||"Movimento")}</td><td>${esc(move.person?personLabel(people.find(person=>person.id===move.person)||{id:move.person,name:"Pessoa"}):move.recipientReference||"—")}</td>${actions}</tr>`;
+  }).join("");
   return rows || `<tr>${headers.map(() => "<td>—</td>").join("")}</tr>`;
 }
 
-async function stockPage() {
+async function stockPage(forcedTab) {
+  const allowed=stockTabs.map(([key])=>key);
+  const requested=forcedTab||params().get("tab")||"estoque";
+  const tab=allowed.includes(requested)?requested:"estoque";
   const [items,movements,people,uniforms]=await Promise.all([request(`/api/v1/units/${currentUnit}/stock/items`),request(`/api/v1/units/${currentUnit}/stock/movements`),request(`/api/v1/units/${currentUnit}/people`),request(`/api/v1/units/${currentUnit}/uniforms`).catch(()=>[])]);
-  const pendingUniforms=uniforms.filter(item=>item.status==="Solicitado");
-  const approvalNotice=pendingUniforms.length?`<div class="stock-approval-notice"><span>${pendingUniforms.length} solicitação(ões) de uniforme aguardando autorização.</span><a href="#uniformes">Abrir Uniformes</a></div>`:"";
-  const requestCount=item=>uniforms.filter(entry=>entry.stockItem===item.id).reduce((sum,entry)=>sum+(Number(entry.quantity)||1),0);
-  const topItems=[...items].sort((a,b)=>(requestCount(b)-requestCount(a))||(b.balance-a.balance)).slice(0,4);
-  const cards=topItems.map(item=>`<article class="metric"><span>${esc(item.name)}</span><strong>${item.balance}</strong><small>${esc(item.measure)}${item.variations?.length?` · ${esc(item.variations.join(", "))}`:""}</small></article>`).join("");
-  const headers=["Data","Material","Movimento","Quantidade","Observação","Finalidade","Destinatário"];
   window.stockMovements=movements;
   window.stockItems=items;
   window.stockPeople=people;
-  const rows=stockMovementRows(filterStockMovements(movements,params().get("from")||"",params().get("to")||"",params().get("direction")||""),items,people);
-  const emptyRow=`<tr>${headers.map(()=>"<td>—</td>").join("")}</tr>`;
-  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><form class="heading-year-filter filter-panel stock-heading-filter" id="stock-heading-filter" data-secondary-action><label>Desde<input type="date" name="from" aria-label="Desde" value="${esc(params().get("from")||"")}"></label><label>Até<input type="date" name="to" aria-label="Até" value="${esc(params().get("to")||"")}"></label><label>Movimento<select name="direction" aria-label="Movimento"><option value="">Todos</option>${["Entrada","Saída"].map(item=>`<option ${params().get("direction")===item?"selected":""}>${item}</option>`).join("")}</select></label></form><button type="button" class="icon-action" data-open-stock-movement aria-label="Registrar movimentação" title="Registrar movimentação">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir estoque" title="Imprimir estoque">${icons.print}</button></div>`;
-  const movementForm=`<form class="panel" id="movement-form"><label>Material<select name="item" required>${options(items.map(item=>({...item,name:`${item.name} (${item.measure})`})))}</select></label><label>Movimento<select name="direction"><option>Entrada</option><option>Saída</option></select></label>${input("quantity","Quantidade","number",true,'min="0.001" step="0.001"')}<span id="movement-measure"></span><label>Finalidade<select name="purpose"><option>Movimento</option><option>Consumo interno</option><option>Ajuste</option><option>Distribuição</option></select></label><fieldset id="distribution-fields" hidden><legend>Destinatário da entrega</legend><label>Tipo<select name="recipientType"><option>Pessoa</option><option>Família</option><option>Grupo</option><option>Evento</option><option>Outro</option></select></label><label id="distribution-person">Pessoa<select name="person">${personOptions(people)}</select></label><label id="distribution-reference">Identificação da família, grupo ou evento<input name="recipientReference"></label></fieldset>${input("note","Finalidade ou observação","text",false)}<button>Registrar movimento</button><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="button" id="inline-item">Cadastrar material aqui</button></form>`;
-  const movementDialog=`<dialog id="stock-movement-dialog" class="stock-movement-dialog" aria-labelledby="stock-movement-title"><div class="enrollment-action-head"><div><strong id="stock-movement-title">Registrar movimentação</strong><small>Entrada, saída, consumo interno ou distribuição.</small></div></div>${movementForm}</dialog>`;
-  return pageTitle("Estoque e entregas", headingActions, "Estoque")+`${approvalNotice}<section class="overview stock-summary">${cards}</section>${table(headers,rows||emptyRow)}${movementDialog}`;
+  let panel;
+  if(tab==="materiais")panel=stockMaterialsPanel(items);
+  else if(tab==="movimentos")panel=stockMovementsPanel(movements,items,people);
+  else if(tab==="solicitacoes")panel=await uniformsPanel();
+  else panel=stockOverviewPanel(movements,items,people,uniforms);
+  const titles=Object.fromEntries(stockTabs);
+  const href=key=>{const query=new URLSearchParams();query.set("tab",key);for(const name of ["from","to","direction"]){const value=params().get(name);if(value)query.set(name,value);}return `almoxarifado?${query.toString()}`;};
+  const tabs=moduleTabs(stockTabs.map(([key,label])=>({key,label,href:href(key)})),tab,"Seções do estoque");
+  return pageTitle(titles[tab],panel.actions)+tabs+panel.content+(panel.dialogs||"");
 }
 
 function profilePage() {
@@ -2375,10 +2471,38 @@ async function bind(route) {
     app.querySelectorAll("[data-open-item]").forEach(button=>button.onclick=()=>openItemDialog(false));
     app.querySelectorAll("[data-close-item]").forEach(button=>button.onclick=()=>itemDialog.close());
     if(itemForm.dataset.item)openItemDialog(true);
+    else if(route==="almoxarifado"&&params().get("tab")==="materiais"&&params().has("new"))openItemDialog(false);
   }
-  if(itemForm)itemForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(itemForm));const payload={code:raw.code||"",name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const path=`/api/v1/units/${currentUnit}/stock/items${itemForm.dataset.item?`/${itemForm.dataset.item}`:""}`;await request(path,{method:itemForm.dataset.item?"PUT":"POST",body:JSON.stringify(payload)});saved(itemForm);itemDialog?.close();pendingFormView=null;lastFormView=null;toast("Material salvo.");if(location.hash==="#materiais")await render();else location.hash="materiais";}catch(error){reportError(error);}};
+  if(itemForm)itemForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(itemForm));const payload={code:raw.code||"",name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const path=`/api/v1/units/${currentUnit}/stock/items${itemForm.dataset.item?`/${itemForm.dataset.item}`:""}`;await request(path,{method:itemForm.dataset.item?"PUT":"POST",body:JSON.stringify(payload)});saved(itemForm);itemDialog?.close();pendingFormView=null;lastFormView=null;toast("Material salvo.");if(location.hash.split("?")[0]==="#almoxarifado"&&params().get("tab")==="materiais")await render();else location.hash="almoxarifado?tab=materiais";}catch(error){reportError(error);}};
   document.querySelectorAll("[data-delete-item]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o material "${button.dataset.name}"?`))return;try{await request(`/api/v1/units/${currentUnit}/stock/items/${button.dataset.deleteItem}`,{method:"DELETE"});toast("Material excluído.");await render();}catch(error){reportError(error);}});
-  submitJson("#movement-form",`/api/v1/units/${currentUnit}/stock/movements`,value=>({...value,item:Number(value.item),quantity:Number(value.quantity),person:value.person?Number(value.person):null}));
+  const movementForm=$("#movement-form");
+  if(movementForm){
+    movementForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(movementForm));const payload={...raw,item:Number(raw.item),quantity:Number(raw.quantity),person:raw.person?Number(raw.person):null};const editing=movementForm.dataset.movement;await request(editing?`/api/v1/units/${currentUnit}/stock/movements/${editing}`:`/api/v1/units/${currentUnit}/stock/movements`,{method:editing?"PUT":"POST",body:JSON.stringify(payload)});saved(movementForm);$("#stock-movement-dialog")?.close();toast(editing?"Movimentação atualizada.":"Movimento registrado.");await render();}catch(error){reportError(error);}};
+    const resetMovement=()=>{delete movementForm.dataset.movement;const title=$("#stock-movement-title");if(title)title.textContent="Registrar movimentação";};
+    app.querySelectorAll("[data-open-stock-movement]").forEach(button=>button.onclick=()=>{resetMovement();const dialog=$("#stock-movement-dialog");if(!dialog)return;dialog.showModal();dialog.querySelector("select[name=item]")?.focus();});
+    app.querySelectorAll("[data-edit-movement]").forEach(button=>button.onclick=()=>{
+      const move=(window.stockMovements||[]).find(entry=>String(entry.id)===button.dataset.editMovement);
+      const dialog=$("#stock-movement-dialog");
+      if(!move||!dialog)return;
+      resetMovement();
+      movementForm.dataset.movement=String(move.id);
+      const set=(name,val)=>{const field=movementForm.elements[name];if(field)field.value=val;};
+      set("item",String(move.item));
+      set("direction",move.delta>0?"Entrada":"Saída");
+      set("quantity",String(Math.abs(move.delta)));
+      set("purpose",move.purpose||"Movimento");
+      set("recipientType",move.recipientType||"Pessoa");
+      set("person",move.person==null?"":String(move.person));
+      set("recipientReference",move.recipientReference||"");
+      set("note",move.note||"");
+      movementForm.elements.purpose.dispatchEvent(new Event("change"));
+      movementForm.elements.recipientType.dispatchEvent(new Event("change"));
+      const title=$("#stock-movement-title");if(title)title.textContent="Editar movimentação";
+      dialog.showModal();
+      movementForm.elements.quantity.focus({preventScroll:true});
+    });
+    app.querySelectorAll("[data-delete-movement]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o movimento de ${button.dataset.name}?`))return;try{await request(`/api/v1/units/${currentUnit}/stock/movements/${button.dataset.deleteMovement}`,{method:"DELETE"});toast("Movimentação excluída.");await render();}catch(error){reportError(error);}});
+  }
   const stockHeadingFilter=$("#stock-heading-filter");
   if(stockHeadingFilter){
     const applyStockFilter=()=>{
@@ -2691,7 +2815,6 @@ async function bind(route) {
   operationForm($("#reenrollment-accept-form"),raw=>`/api/v1/reenrollment/${$("#reenrollment-accept-form").dataset.token}/accept`,raw=>({destinationClass:Number(raw.destinationClass)}));
   const routeForm=(selector,target)=>{const form=$(selector);if(form){form.dataset.noReturn="true";form.noValidate=true;form.onsubmit=event=>{event.preventDefault();const next=target(new FormData(form));if(location.hash===`#${next}`)render();else location.hash=next;};}};
   routeForm("#diary-filter",form=>`diario?class=${form.get("class")}&subject=${form.get("subject")}&date=${form.get("date")}&tab=${form.get("tab")||"diario"}`);
-  routeForm("#stock-filter",form=>`almoxarifado?from=${form.get("from")}&to=${form.get("to")}&direction=${encodeURIComponent(form.get("direction"))}`);
   routeForm("#results-filter",form=>`resultados?class=${form.get("class")}&subject=${form.get("subject")||""}`);
 
   routeForm("#enrollment-history-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `matriculas${query?`?${query}`:""}`;});
@@ -2955,7 +3078,6 @@ async function bind(route) {
   document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!confirm("Encerrar o ano letivo? As matrículas ativas serão marcadas como Concluídas e continuarão no histórico."))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-open-history-bulk]").forEach(button=>button.onclick=()=>{const dialog=$("#history-bulk-dialog");if(!dialog)return;dialog.showModal();const field=dialog.querySelector("select[name=students]");(field?.options.length?field:dialog.querySelector(".modal-cancel,[data-close-history-bulk]"))?.focus();});
   document.querySelectorAll("[data-close-history-bulk]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
-  document.querySelectorAll("[data-open-stock-movement]").forEach(button=>button.onclick=()=>{const dialog=$("#stock-movement-dialog");if(!dialog)return;dialog.showModal();dialog.querySelector("select[name=item]")?.focus();});
   document.querySelectorAll("[data-close-stock-movement]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
   document.querySelectorAll("[data-open-uniform]").forEach(button=>button.onclick=()=>{const dialog=$("#uniform-dialog");if(!dialog)return;dialog.showModal();dialog.querySelector("[name=student]")?.focus();});
   document.querySelectorAll("[data-close-uniform]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
@@ -3379,7 +3501,7 @@ async function render() {
     if(route!=="conexao") await loadUnits();
     if(version!==renderVersion)return;
     if(route!=="conexao"&&!units.length){app.innerHTML=pageTitle("Sem unidades disponíveis")+'<p class="notice" role="alert">Nenhuma unidade está disponível para o seu acesso. Procure o administrador do sistema.</p>';renderFooter();return;}
-    const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"historico-unidade":unitHistoryPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,calendario:academicStructurePage,aulas:lessonPlansPage,revisao:reviewQueuePage,registros:()=>lessonPlansPage("registros"),eventos:eventsPage,galeria:galleryPage,diario:()=>lessonPlansPage("diario"),resultados:resultsPage,materiais:materialsPage,almoxarifado:stockPage,conexao:connectionPage,manutencao:maintenancePage,perfil:profilePage,usuarios:usersPage,convites:invitationsPage,solicitacoes:accessRequestsPage,perfis:profilesPage,auditoria:auditPage};
+    const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"historico-unidade":unitHistoryPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,calendario:academicStructurePage,aulas:lessonPlansPage,revisao:reviewQueuePage,registros:()=>lessonPlansPage("registros"),eventos:eventsPage,galeria:galleryPage,diario:()=>lessonPlansPage("diario"),resultados:resultsPage,materiais:()=>stockPage("materiais"),almoxarifado:stockPage,conexao:connectionPage,manutencao:maintenancePage,perfil:profilePage,usuarios:usersPage,convites:invitationsPage,solicitacoes:accessRequestsPage,perfis:profilesPage,auditoria:auditPage};
     const html=await (renderers[route]||dashboard)();
     if(version!==renderVersion)return;
     app.innerHTML=html;
@@ -3796,7 +3918,7 @@ function enhancePage(route) {
   }catch(error){reportError(error);}});
   app.querySelectorAll("[data-person-roles]").forEach(button=>button.onclick=async()=>{try{const id=button.dataset.personRoles;const roles=await request(`/api/v1/units/${currentUnit}/people/${id}/roles`);const dialog=document.createElement("dialog");dialog.innerHTML=`<h2>Papéis da mesma pessoa</h2><p>Adicionar um papel mantém a identidade e os vínculos existentes.</p><form>${personRoleOptions.map(role=>`<label><input type="checkbox" name="role" value="${role}" ${roles.includes(role)?"checked disabled":""}>${role==="Aluno"?"Participante":role}</label>`).join("")}<button>Adicionar papéis selecionados</button><button type="button" data-cancel>Fechar</button></form>`;document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{await request(`/api/v1/units/${currentUnit}/people/${id}/roles`,{method:"PUT",body:JSON.stringify({roles:new FormData(event.target).getAll("role")})});dialog.close();toast("Papéis vinculados à mesma pessoa.");await render();}catch(error){reportError(error);}};dialog.showModal();}catch(error){reportError(error);}});
   const inlineItem=$("#inline-item");
-  if(inlineItem)inlineItem.onclick=()=>{const dialog=document.createElement("dialog");dialog.innerHTML=`<form>${input("code","Código")}${input("name","Material")}${input("measure","Unidade de medida")}<label>Destinação<select name="audience"><option>Para alunos</option><option>Uso interno</option><option>Geral</option></select></label><label><input type="checkbox" name="hasVariations" data-variations-toggle> Este material possui variações</label><label class="variation-field" data-variations-field hidden>Variações (uma por linha, até 50)<textarea name="variations" rows="4" placeholder="P, M, G, GG"></textarea><small>As variações aparecem como sugestões de tamanho em Uniformes.</small></label><button>Salvar material</button><button type="button" data-cancel>Cancelar</button></form>`;document.body.append(dialog);bindVariationFields(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();dialog.querySelector("form").dataset.noReturn="true";dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));const payload={code:raw.code,name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const item=await request(`/api/v1/units/${currentUnit}/stock/items`,{method:"POST",body:JSON.stringify(payload)});const select=$('#movement-form [name="item"]');select.add(new Option(`${item.name} (${item.measure})`,item.id,true,true));$("#movement-form button").disabled=false;dialog.close();toast("Material cadastrado. Continue o movimento.");}catch(error){reportError(error);}};dialog.showModal();};
+  if(inlineItem)inlineItem.onclick=()=>{const dialog=document.createElement("dialog");dialog.className="inline-item-dialog";dialog.innerHTML=`<form>${input("code","Código","text",false,'readonly placeholder="Gerado automaticamente"')}${input("name","Material")}<label>Unidade de medida *<select name="measure" required>${measureUnits.map(unit=>`<option>${esc(unit)}</option>`).join("")}</select></label><label>Destinação<select name="audience"><option>Para alunos</option><option>Uso interno</option><option>Geral</option></select></label><label><input type="checkbox" name="hasVariations" data-variations-toggle> Este material possui variações</label><label class="variation-field" data-variations-field hidden>Variações (uma por linha, até 50)<textarea name="variations" rows="4" placeholder="P, M, G, GG"></textarea><small>As variações aparecem como sugestões de tamanho em Uniformes.</small></label><button>Salvar material</button><button type="button" data-cancel>Cancelar</button></form>`;document.body.append(dialog);bindVariationFields(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();dialog.querySelector("form").dataset.noReturn="true";dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));const payload={code:"",name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const item=await request(`/api/v1/units/${currentUnit}/stock/items`,{method:"POST",body:JSON.stringify(payload)});const codeField=event.target.elements.code;if(item?.code)codeField.value=item.code;const select=$('#movement-form [name="item"]');select.add(new Option(`${item.name} (${item.measure})`,item.id,true,true));$("#movement-form button").disabled=false;const submit=event.target.querySelector('button:not([type])');if(submit){submit.disabled=true;submit.textContent="Material cadastrado";}toast("Material cadastrado. Continue o movimento.");}catch(error){reportError(error);}};dialog.showModal();};
   const movement=$("#movement-form");
   if(movement){
     const type=movement.elements.recipientType;const purpose=movement.elements.purpose;const person=movement.elements.person;const reference=movement.elements.recipientReference;
@@ -3845,7 +3967,7 @@ function enhancePage(route) {
     form.before(block);block.append(title,form);
     form.addEventListener("invalid",()=>{block.open=true;},true);
   }
-  const resolutions={almoxarifado:["materiais?new=1","Cadastrar material"],matriculas:["alunos?new=1","Cadastrar participante"],disciplinas:["turmas?new=1","Cadastrar turma"]};
+  const resolutions={almoxarifado:["almoxarifado?tab=materiais&new=1","Cadastrar material"],matriculas:["alunos?new=1","Cadastrar participante"],disciplinas:["turmas?new=1","Cadastrar turma"]};
   const dependencyForms={almoxarifado:"#movement-form",matriculas:"#enrollment-form",disciplinas:"#subject-form"};
   if(app.querySelector(`${dependencyForms[route]||"#no-dependency"} button:disabled`)&&resolutions[route]){const [href,text]=resolutions[route];const link=document.createElement("a");link.className="dependency-action";link.href="#"+href;link.textContent=text;app.querySelector(".page-heading").after(link);}
   for(const id of ["class-transfer-form","reenrollment-form","unit-transfer-form","invitation-form"]) {

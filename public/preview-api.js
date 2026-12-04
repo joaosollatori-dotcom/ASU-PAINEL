@@ -173,8 +173,28 @@ window.createPreviewApi = function createPreviewApi() {
     }
     if(area==="stock") {
       const resource=parts[5];
-      if(resource==="items"){if(method==="POST"){const item={id:nextId(),unit,...payload};d.items.push(item);}return clone(d.items.map(item=>({...item,balance:d.movements.filter(move=>move.item===item.id).reduce((sum,move)=>sum+move.delta,0)})));}
-      if(resource==="movements"){if(method==="POST"){const delta=payload.direction==="Saída"?-payload.quantity:payload.quantity;d.movements.push({id:nextId(),unit,item:payload.item,delta,note:payload.note||"",createdAt:new Date().toISOString()});}return clone(d.movements.map(move=>({...move,itemName:byId(d.items,move.item)?.name||""})).sort((a,b)=>b.id-a.id));}
+      const id=Number(parts[6]);
+      if(resource==="items"){
+        if(method==="POST"){const item={id:nextId(),unit,code:payload.code||`MAT-${String(nextId()).slice(-4)}`,audience:payload.audience||"Para alunos",variations:payload.variations||[],...payload};item.code=payload.code||item.code;d.items.push(item);return clone(item);}
+        if(method==="PUT"){const item=byId(d.items,id);if(!item)throw new Error("Material não encontrado.");Object.assign(item,payload);return clone(item);}
+        if(method==="DELETE"){d.items=d.items.filter(item=>item.id!==id);return clone({});}
+        return clone(d.items.map(item=>({...item,balance:d.movements.filter(move=>move.item===item.id).reduce((sum,move)=>sum+move.delta,0)})));
+      }
+      if(resource==="movements"){
+        const view=()=>d.movements.map(move=>({...move,itemName:byId(d.items,move.item)?.name||""})).sort((a,b)=>b.id-a.id);
+        if(method==="POST"){const delta=payload.direction==="Saída"?-payload.quantity:payload.quantity;const move={id:nextId(),unit,item:payload.item,delta,note:payload.note||"",purpose:payload.purpose||"Movimento",recipientType:payload.recipientType||"",person:payload.person??null,recipientReference:payload.recipientReference||"",createdAt:new Date().toISOString()};d.movements.push(move);return clone(view().find(entry=>entry.id===move.id));}
+        if(method==="PUT"){const move=byId(d.movements,id);if(!move)throw new Error("Movimentação não encontrada.");Object.assign(move,{item:Number(payload.item),delta:payload.direction==="Saída"?-payload.quantity:payload.quantity,note:payload.note||"",purpose:payload.purpose||"Movimento",recipientType:payload.recipientType||"",person:payload.person??null,recipientReference:payload.recipientReference||""});return clone(view().find(entry=>entry.id===move.id));}
+        if(method==="DELETE"){d.movements=d.movements.filter(move=>move.id!==id);return clone({});}
+        return clone(view());
+      }
+    }
+    if(area==="uniforms") {
+      const id=Number(parts[6]);
+      const normalize=value=>String(value||"").trim().toLocaleLowerCase("pt-BR");
+      if(method==="POST"){const entry={id:nextId(),unit,status:"Solicitado",requestedOn:date,deliveredOn:null,returnedOn:null,studentName:String(payload.studentName||payload.student||""),size:payload.size||"",quantity:Number(payload.quantity)||1,item:payload.item||"",...payload};d.uniformRequests=d.uniformRequests||[];d.uniformRequests.push(entry);return clone(entry);}
+      if(method==="PUT"){const list=d.uniformRequests||[];const entry=byId(list,id);if(!entry)throw new Error("Solicitação não encontrada.");Object.assign(entry,payload);return clone(entry);}
+      if(method==="DELETE"){d.uniformRequests=(d.uniformRequests||[]).filter(entry=>entry.id!==id);return clone({});}
+      return clone((d.uniformRequests||[]).map(entry=>({...entry,stockItem:(d.items.find(item=>normalize(item.name)===normalize(entry.item))||{}).id??null})));
     }
     throw new Error("Recurso indisponível no modo de visualização.");
   }

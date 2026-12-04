@@ -217,41 +217,93 @@ export async function movements(db: Database, unit: number): Promise<Movement[]>
   }));
 }
 
-export async function move(db: Database, unit: number, input: MovementInput): Promise<Movement> {
+interface ResolvedMovement {
+  item: number;
+  delta: number;
+  purpose: string;
+  recipientType: string;
+  person: number | null;
+  recipientReference: string;
+}
+
+async function resolveMovement(db: Database, unit: number, input: MovementInput, currentId: number | null): Promise<ResolvedMovement> {
   const item = (await items(db, unit)).find((entry) => entry.id === input.item);
   if (!item) throw new NotFoundError('Material não encontrado.');
+  await db.execute(sql`SELECT pg_advisory_xact_lock(${item.id})`);
+  const balance = Number(await scalar<number>(db, currentId == null
+    ? sql`SELECT coalesce(sum(delta), 0) FROM stock_movements WHERE unit = ${unit} AND item = ${item.id}`
+    : sql`SELECT coalesce(sum(delta), 0) FROM stock_movements WHERE unit = ${unit} AND item = ${item.id} AND id <> ${currentId}`));
+  let delta: number;
+  if (input.direction === 'Entrada') delta = input.quantity;
+  else if (input.direction === 'Saída') delta = -input.quantity;
+  else throw new BusinessError('Movimento deve ser Entrada ou Saída. Selecione uma dessas opções.');
+  if (balance + delta < 0) throw new BusinessError(`Saldo insuficiente. Disponível: ${balance}. Ajuste a quantidade ou registre uma entrada.`);
+  const purpose = input.purpose == null || input.purpose === '' ? 'Movimento' : input.purpose;
+  if (!['Movimento', 'Consumo interno', 'Ajuste', 'Distribuição'].includes(purpose)) throw new BusinessError('Finalidade inválida. Escolha Movimento, Consumo interno, Ajuste ou Distribuição.');
+  let recipientType = '';
+  let person: number | null = null;
+  let recipientReference = '';
+  if (purpose === 'Distribuição') {
+    if (input.direction !== 'Saída') throw new BusinessError('Distribuição exige saída de estoque. Selecione a direção Saída.');
+    if (!['Pessoa', 'Família', 'Grupo', 'Evento', 'Outro'].includes(clean(input.recipientType))) throw new BusinessError('Informe o tipo de destinatário.');
+    if (input.recipientType === 'Pessoa') {
+      if (input.person == null || !(await exists(db, sql`SELECT EXISTS(SELECT 1 FROM people WHERE unit = ${unit} AND id = ${input.person})`))) {
+        throw new BusinessError('Selecione uma pessoa desta unidade.');
+      }
+      person = input.person;
+    } else if (clean(input.recipientReference) === '') {
+      throw new BusinessError('Identifique o destinatário ou evento da entrega. Preencha o campo correspondente.');
+    }
+    recipientType = clean(input.recipientType);
+    recipientReference = clean(input.recipientReference);
+  }
+  return { item: item.id, delta, purpose, recipientType, person, recipientReference };
+}
+
+export async function move(db: Database, unit: number, input: MovementInput): Promise<Movement> {
   return db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
-    await txDb.execute(sql`SELECT pg_advisory_xact_lock(${item.id})`);
-    const balance = Number(await scalar<number>(txDb, sql`
-      SELECT coalesce(sum(delta), 0) FROM stock_movements WHERE unit = ${unit} AND item = ${item.id}
-    `));
-    let delta: number;
-    if (input.direction === 'Entrada') delta = input.quantity;
-    else if (input.direction === 'Saída') delta = -input.quantity;
-    else throw new BusinessError('Movimento deve ser Entrada ou Saída. Selecione uma dessas opções.');
-    if (balance + delta < 0) throw new BusinessError(`Saldo insuficiente. Disponível: ${balance}. Ajuste a quantidade ou registre uma entrada.`);
-    const purpose = input.purpose == null || input.purpose === '' ? 'Movimento' : input.purpose;
-    if (!['Movimento', 'Consumo interno', 'Ajuste', 'Distribuição'].includes(purpose)) throw new BusinessError('Finalidade inválida. Escolha Movimento, Consumo interno, Ajuste ou Distribuição.');
-    if (purpose === 'Distribuição') {
-      if (input.direction !== 'Saída') throw new BusinessError('Distribuição exige saída de estoque. Selecione a direção Saída.');
-      if (!['Pessoa', 'Família', 'Grupo', 'Evento', 'Outro'].includes(clean(input.recipientType))) throw new BusinessError('Informe o tipo de destinatário.');
-      if (input.recipientType === 'Pessoa') {
-        if (input.person == null || !(await exists(txDb, sql`SELECT EXISTS(SELECT 1 FROM people WHERE unit = ${unit} AND id = ${input.person})`))) {
-          throw new BusinessError('Selecione uma pessoa desta unidade.');
-        }
-      } else if (clean(input.recipientReference) === '') {
-        throw new BusinessError('Identifique o destinatário ou evento da entrega. Preencha o campo correspondente.');
-      }
-    }
+    const resolved = await resolveMovement(txDb, unit, input, null);
     const id = await scalar<number>(txDb, sql`
       INSERT INTO stock_movements(unit, item, delta, note, purpose, recipient_type, person, recipient_reference)
-      VALUES (${unit}, ${item.id}, ${delta}, ${clean(input.note)}, ${purpose},
-        ${purpose === 'Distribuição' ? clean(input.recipientType) : ''},
-        ${purpose === 'Distribuição' && input.recipientType === 'Pessoa' ? input.person : null},
-        ${purpose === 'Distribuição' ? clean(input.recipientReference) : ''}) RETURNING id
+      VALUES (${unit}, ${resolved.item}, ${resolved.delta}, ${clean(input.note)}, ${resolved.purpose},
+        ${resolved.recipientType}, ${resolved.person}, ${resolved.recipientReference}) RETURNING id
     `);
     return (await movements(txDb, unit)).find((entry) => entry.id === Number(id))!;
+  });
+}
+
+export async function updateMovement(db: Database, unit: number, id: number, input: MovementInput): Promise<Movement> {
+  await requireUnit(db, unit);
+  const current = (await movements(db, unit)).find((entry) => entry.id === id);
+  if (!current) throw new NotFoundError('Movimentação não encontrada nesta unidade.');
+  return db.transaction(async (tx) => {
+    const txDb = tx as unknown as Database;
+    const resolved = await resolveMovement(txDb, unit, input, id);
+    const changed = await scalar<number>(txDb, sql`
+      UPDATE stock_movements
+      SET item = ${resolved.item}, delta = ${resolved.delta}, note = ${clean(input.note)},
+          purpose = ${resolved.purpose}, recipient_type = ${resolved.recipientType},
+          person = ${resolved.person}, recipient_reference = ${resolved.recipientReference}
+      WHERE unit = ${unit} AND id = ${id} RETURNING id
+    `);
+    if (changed == null) throw new NotFoundError('Movimentação não encontrada nesta unidade.');
+    return (await movements(txDb, unit)).find((entry) => entry.id === id)!;
+  });
+}
+
+export async function removeMovement(db: Database, unit: number, id: number): Promise<void> {
+  await requireUnit(db, unit);
+  const current = (await movements(db, unit)).find((entry) => entry.id === id);
+  if (!current) throw new NotFoundError('Movimentação não encontrada nesta unidade.');
+  await db.transaction(async (tx) => {
+    const txDb = tx as unknown as Database;
+    await txDb.execute(sql`SELECT pg_advisory_xact_lock(${current.item})`);
+    const balance = Number(await scalar<number>(txDb, sql`
+      SELECT coalesce(sum(delta), 0) FROM stock_movements WHERE unit = ${unit} AND item = ${current.item}
+    `));
+    if (balance - current.delta < 0) throw new BusinessError('Excluir esta movimentação deixaria o saldo do material negativo. Registre a correção antes de apagar.');
+    await txDb.execute(sql`DELETE FROM stock_movements WHERE unit = ${unit} AND id = ${id}`);
   });
 }
 

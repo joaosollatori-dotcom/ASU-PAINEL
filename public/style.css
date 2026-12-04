@@ -150,6 +150,7 @@ hr { height: 1px; margin: 16px 0; border: 0; background: var(--separator); }
 .nav-group.is-current-group > h2 .nav-icon { background: var(--accent-soft); color: var(--accent); }
 .nav-group-name { flex: 1; }
 .nav-chevron { width: 14px; height: 14px; flex: 0 0 14px; color: var(--text-tertiary); transition: transform var(--transition); }
+@media (min-width: 961px) { .nav-chevron { display: none; } }
 .nav-toggle[aria-expanded="true"] .nav-chevron { transform: rotate(90deg); }
 .nav-panel { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 220ms ease, opacity 180ms ease; }
 .nav-panel.is-open { grid-template-rows: 1fr; opacity: 1; }
@@ -213,6 +214,14 @@ hr { height: 1px; margin: 16px 0; border: 0; background: var(--separator); }
 .school-switch { display: flex; align-items: center; gap: 7px; }
 .school-switch select { min-width: 190px; max-width: 240px; min-height: 44px; padding-block: 7px; padding-inline: 14px; border-radius: 999px; font-size: 13px; }
 .notification-bell { position: relative; }
+.notification-shell { position: relative; display: flex; align-items: center; flex: 0 0 auto; }
+.notification-panel { position: fixed; z-index: 82; width: min(320px, calc(100vw - 24px)); padding: 8px; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); }
+.notification-panel[hidden] { display: none; }
+.notification-panel-head { padding: 4px 8px 8px; font-size: 13px; }
+.notification-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.notification-list a { display: block; padding: 9px 10px; border-radius: 9px; background: var(--fill); color: var(--text-secondary); font-size: 13px; line-height: 1.4; text-decoration: none; }
+.notification-list a:hover, .notification-list a:focus-visible { background: var(--accent-soft); color: var(--accent); }
+.notification-empty { margin: 0; padding: 4px 8px; color: var(--text-tertiary); font-size: 13px; }
 .notification-badge { position: absolute; top: 1px; right: 1px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-contrast); font-size: 11px; font-weight: 700; pointer-events: none; }
 .icon-button { display: inline-grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: transparent; color: var(--text-secondary); box-shadow: none; cursor: pointer; transition: background var(--transition), color var(--transition); }
 .icon-button:hover { background: var(--fill); color: var(--text); }
@@ -622,6 +631,7 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   h2 { font-size: 20px; }
   .overview { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .overview.history-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview.stock-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric { min-height: 124px; padding: 16px; }
   .metric strong { font-size: 29px; }
   .dashboard-block { padding: 16px; }
@@ -1097,5 +1107,3 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
 .uniform-submit:hover, .uniform-submit:focus-visible { background: var(--accent-strong, var(--accent)); color: #fff; filter: brightness(.95); }
 .uniform-submit svg { width: 16px; height: 16px; }
 .success-card { display: grid; place-items: center; min-height: 130px; padding: 24px; border: 1px dashed var(--separator); border-radius: var(--radius-lg); background: var(--surface); color: var(--text-secondary); font-size: 15px; font-weight: 700; text-align: center; }
-.stock-approval-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700; }
-.stock-approval-notice a { color: inherit; text-decoration: underline; }
