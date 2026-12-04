@@ -77,7 +77,7 @@ test('ficha mantém pessoa nos documentos e distingue homônimos',async()=>{
   assert.equal(await page.locator('#student-document-filter').count(),0);
   assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);
   const title=await page.locator('#app h1').innerText();assert.match(title,/Documentos - Nome igual/);assert.doesNotMatch(title,/04\/03\/2011|·/);
-  await page.locator('[data-close-document]').click();
+  await page.locator('#document-dialog .modal-cancel').click();
   await go('documentos-aluno');
   assert.equal(await page.locator('#app a[href^="#documentos-aluno?student="]').count(),2);
   await page.locator('#app a[href="#documentos-aluno?student=1"]').click();
@@ -274,7 +274,7 @@ test('impressão mantém o cabeçalho das tabelas em desktop e mobile',async()=>
   await page.emulateMedia({media:'screen'});
   await page.setViewportSize({width:1280,height:720});
 });
-test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),1);assert.equal(await page.locator('#student-document-filter').count(),0);assert.equal(await page.locator('#app tbody tr').count(),2);assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);assert.equal(await page.locator('[data-open-document]').count(),1);await page.locator('[data-open-document]').click();assert.equal(await page.locator('#document-dialog').evaluate(element=>element.open),true);assert.equal(await page.locator('#document-form [name="student"] option').count(),3);await page.locator('[data-close-document]').click();});
+test('documentos não escolhem uma pessoa automaticamente',async()=>{await open('documentos-aluno');assert.equal(await page.locator('#document-form').count(),1);assert.equal(await page.locator('#student-document-filter').count(),0);assert.equal(await page.locator('#app tbody tr').count(),2);assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);assert.equal(await page.locator('[data-open-document]').count(),1);await page.locator('[data-open-document]').click();assert.equal(await page.locator('#document-dialog').evaluate(element=>element.open),true);assert.equal(await page.locator('#document-form [name="student"] option').count(),3);await page.locator('#document-dialog .modal-cancel').click();});
 test('documentos mostra uma coluna por documento solicitado com anexo',async()=>{
   await open('documentos-aluno');
   const headers=await page.locator('#app table thead th').allTextContents();
@@ -307,7 +307,7 @@ test('documentos anexa novo arquivo em modal ao lado da impressão',async()=>{
   assert.ok(write);assert.match(String(write.body),/RG do aluno/);
   assert.equal(await page.locator('#document-dialog').evaluate(element=>element.open),false);
   await page.locator('[data-open-document]').click();
-  await page.locator('[data-close-document]').click();
+  await page.locator('#document-dialog .modal-cancel').click();
   assert.equal(await page.locator('#document-dialog').evaluate(element=>element.open),false);
 });
 test('modal de anexar documento se adapta a telas pequenas',async()=>{
@@ -632,9 +632,8 @@ test('diário separa ocorrências de advertências e fecha o lançamento ao sair
   assert.ok(writes.find(item=>item.path.endsWith('/diary/50/2026-03-01/entries/31')));
   assert.deepEqual(errors,[]);
 });
-test('diário registra aula diária; biblioteca vazia bloqueia empréstimo',async()=>{
+test('diário registra aula diária',async()=>{
   await open('diario?class=20');assert.equal(await page.locator('#diary-filter [name="date"]').count(),1);assert.match(await page.locator('#app').innerText(),/não possui inscrições ativas/);
-  await go('emprestimos');assert.equal(await page.locator('#loan-form button').isDisabled(),true);assert.equal(await page.locator('[name="dueOn"]').inputValue(),'');
 });
 test('estoque aceita frações e identifica destinatário deliberadamente',async()=>{
   await open('almoxarifado');
@@ -736,7 +735,7 @@ test('materiais cadastram variações até 50',async()=>{
   assert.equal(await field.isHidden(),true);
   await page.locator('#item-form [data-variations-toggle]').check();
   assert.equal(await field.isVisible(),true);
-  await page.locator('#item-form [name="code"]').fill('CAM2');
+  assert.equal(await page.locator('#item-form [name="code"]').getAttribute('readonly'),'');
   await page.locator('#item-form [name="name"]').fill('Camiseta infantil');
   await page.locator('#item-form [name="measure"]').fill('un');
   await page.locator('#item-form [name="variations"]').fill(Array.from({length:51},(_,index)=>`V${index+1}`).join('\n'));
@@ -815,15 +814,9 @@ test('galeria e eventos usam modais, agrupamento e filtro universal',async()=>{
   assert.equal(await page.locator('#event-form [name="title"]').inputValue(),'Festa Junina');
 });
 
-test('obras e educadores cadastram por modal com ações no título',async()=>{
+test('educadores cadastram por modal com ações no título',async()=>{
   await page.route('**/api/v1/units/1/people',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([...people,{id:80,unit:1,name:'Pessoa Nova',birth:'1990-01-01',category:'Funcionário',phone:'',email:''}])}));
-  await open('acervo');
-  assert.equal(await page.locator('[data-open-book]').count(),1);
-  await page.locator('[data-open-book]').click();
-  assert.equal(await page.locator('#book-dialog').evaluate(dialog=>dialog.open),true);
-  assert.equal(await page.locator('#book-form').isVisible(),true);
-  await page.locator('[data-close-book]').first().click();
-  await go('anos?tab=educadores');
+  await open('anos?tab=educadores');
   await page.locator('[data-open-educator]').click();
   const options=await page.locator('#educator-form [name="person"] option').allTextContents();
   assert.ok(options.some(text=>text.includes('Pessoa Nova')));
@@ -852,7 +845,7 @@ test('todos os modais usam o mesmo padrão de 90% da viewport',async()=>{
 });
 test('todas as áreas abrem sem erro de execução',async()=>{
  await open('inicio');
- for(const route of ['unidades','pessoas','alunos','prematriculas','matriculas','historico-unidade','documentos-aluno','uniformes','config-matriculas','anos','turmas','disciplinas','diario','resultados','acervo','exemplares','emprestimos','materiais','almoxarifado','conexao']){
+ for(const route of ['unidades','pessoas','alunos','prematriculas','matriculas','historico-unidade','documentos-aluno','uniformes','config-matriculas','anos','turmas','disciplinas','diario','registros','resultados','materiais','almoxarifado','conexao']){
   await go(route);assert.equal(await page.locator('#app .operation-error').count(),0,route);assert.doesNotMatch(await page.locator('#app h1').innerText(),/Não foi possível/);assert.doesNotMatch(await page.locator('#app').innerText(),/cód\./,route);assert.equal(await page.locator('#app .status').count(),0,route);assert.deepEqual(errors,[],route);
  }
  if(process.env.ASU_SCREENSHOT){await go('alunos?student=2');await page.screenshot({path:process.env.ASU_SCREENSHOT,fullPage:true});}
@@ -1266,7 +1259,7 @@ test('pré-matrículas usa +, ações em ícones e ordenação seletiva',async()
  assert.equal(await page.locator('#application-form').isVisible(),false);
  await page.getByRole('button',{name:'Nova inscrição'}).click();
  await page.locator('#application-form').waitFor({state:'visible'});
- await page.locator('[data-close-application]').click();
+ await page.locator('#application-dialog .modal-cancel').click();
  assert.equal(await page.locator('#application-form').isVisible(),false);
  const table=page.locator('#app table').first();
  for(const index of [0,1,2,3,6])assert.equal(await table.locator(`[data-table-sort="${index}"]`).count(),1,`coluna ${index}`);
@@ -1577,7 +1570,7 @@ test('histórico da unidade encerra o ano e lança participantes',async()=>{
   assert.equal(await bulkDialog.evaluate(dialog=>dialog.open),true);
   assert.equal(await page.locator('#history-bulk-details').count(),0);
   assert.equal(await page.evaluate(()=>window.scrollY),scrollBefore);
-  await bulkDialog.locator('[data-close-history-bulk]').first().click();
+  await bulkDialog.locator('.modal-cancel').click();
   assert.equal(await bulkDialog.evaluate(dialog=>dialog.open),false);
   page.once('dialog',dialog=>dialog.accept());
   await page.locator('[data-close-year]').click();
@@ -1598,14 +1591,14 @@ test('histórico da unidade encerra o ano e lança participantes',async()=>{
 });
 test('sidebar abre sanfonas por teclado e acompanha a página ativa',async()=>{
  await open('inicio');
- const project=page.getByRole('button',{name:'Projeto',exact:true});const library=page.getByRole('button',{name:'Biblioteca',exact:true});
+ const project=page.getByRole('button',{name:'Projeto',exact:true});const stock=page.getByRole('button',{name:'Estoque e distribuição',exact:true});
  assert.equal(await project.getAttribute('aria-expanded'),'true');
- await library.focus();await library.press('Enter');assert.equal(await library.getAttribute('aria-expanded'),'true');assert.equal(await project.getAttribute('aria-expanded'),'false');
+ await stock.focus();await stock.press('Enter');assert.equal(await stock.getAttribute('aria-expanded'),'true');assert.equal(await project.getAttribute('aria-expanded'),'false');
  assert.equal(await page.locator('#nav-panel-0').getAttribute('inert'),'');
- await library.press('Enter');assert.equal(await library.getAttribute('aria-expanded'),'false');
- await library.press('Enter');await page.locator('#main-nav a[href="#acervo"]').click();await page.locator('#app h1').filter({hasText:'Obras'}).waitFor();
- assert.equal(await page.locator('#main-nav a[aria-current="page"]').getAttribute('href'),'#acervo');
- await page.reload();await page.locator('#app h1').filter({hasText:'Obras'}).waitFor();assert.equal(await page.getByRole('button',{name:'Biblioteca',exact:true}).getAttribute('aria-expanded'),'true');
+ await stock.press('Enter');assert.equal(await stock.getAttribute('aria-expanded'),'false');
+ await stock.press('Enter');await page.locator('#main-nav a[href="#materiais"]').click();await page.locator('#app h1').filter({hasText:'Materiais'}).waitFor();
+ assert.equal(await page.locator('#main-nav a[aria-current="page"]').getAttribute('href'),'#materiais');
+ await page.reload();await page.locator('#app h1').filter({hasText:'Materiais'}).waitFor();assert.equal(await page.getByRole('button',{name:'Estoque e distribuição',exact:true}).getAttribute('aria-expanded'),'true');
    assert.equal(writes.length,0);
 });
 test('sidebar fixa sem logo abre menu flutuante ao passar o mouse nos ícones',async()=>{
@@ -1759,7 +1752,7 @@ test('matérias abre cadastro em modal, busca acompanhamento e corrige edição'
   await combo.press('ArrowDown');
   await combo.press('Enter');
   assert.equal(await combo.inputValue(),'Notas, Frequência');
-  await dialog.locator('[data-close-subject-dialog]').click();
+  await dialog.locator('.modal-cancel').click();
   await page.locator('[data-edit-academic="50"]').click();
   const editDialog=page.locator('dialog[open]').last();
   await editDialog.waitFor();
@@ -1868,7 +1861,7 @@ test('planejamento usa modal, filtra por data, imprime e reutiliza por linha',as
   assert.equal(await page.locator('[data-print-plan]').count(),2);
   assert.equal(await page.locator('[data-edit-plan]').count(),2);
   assert.equal(await page.locator('[data-reuse-plan]').count(),2);
-  await page.locator('[data-close-lesson-plan]').click();
+  await page.locator('#lesson-plan-dialog').evaluate(dialog=>dialog.close());
   await page.locator('#lesson-plan-date-filter [name="date"]').fill('2026-03-01');
   await page.waitForFunction(()=>location.hash.includes('date=2026-03-01'));
   assert.equal(await page.locator('#app table tbody tr').count(),1);
@@ -1880,7 +1873,7 @@ test('planejamento usa modal, filtra por data, imprime e reutiliza por linha',as
   await page.locator('[data-edit-plan="1"]').click();
   await page.waitForFunction(()=>document.querySelector('#lesson-plan-dialog')?.open===true);
   assert.equal(await page.locator('#lesson-plan-form').getAttribute('data-plan'),'1');
-  await page.locator('[data-close-lesson-plan]').click();
+  await page.locator('#lesson-plan-dialog').evaluate(dialog=>dialog.close());
   await page.locator('[data-reuse-plan="1"]').click();
   const reuse=page.locator('dialog[open]').last();
   await reuse.locator('[name="scheduledOn"]').fill('2026-04-01');
@@ -1928,7 +1921,7 @@ test('planejamento reúne revisão, diário e resultados em abas',async()=>{
   assert.deepEqual(reviewActions,['Lançar planejamento de aula','Imprimir revisão pedagógica']);
   await page.locator('[data-open-lesson-plan]').click();
   assert.equal(await page.locator('#lesson-plan-dialog').evaluate(element=>element.open),true);
-  await page.locator('[data-close-lesson-plan]').click();
+  await page.locator('#lesson-plan-dialog').evaluate(dialog=>dialog.close());
   await page.locator('.module-tabs').getByRole('link',{name:'Diário de classe'}).click();
   await page.locator('#app h1').filter({hasText:'Diário de classe'}).waitFor();
   assert.equal(await page.locator('.diary-tabs:not(.module-tabs)').count(),1);

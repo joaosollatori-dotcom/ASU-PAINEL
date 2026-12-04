@@ -147,8 +147,7 @@ npm run test:browser
 - `/api/v1/units/{unit}/enrollment-applications`
 - `/api/v1/units/{unit}/classes/{class}/diary`
 - `/api/v1/units/{unit}/classes/{class}/results`
-- `/api/v1/units/{unit}/classes/{class}/meetings`
-- `/api/v1/units/{unit}/library/*`, `/stock/*`, `/events`, `/gallery`, `/lesson-plans`
+- `/api/v1/units/{unit}/stock/*`, `/events`, `/gallery`, `/lesson-plans`, `/lesson-records`
 - `/api/v1/auth/*`
 - `/api/v1/access/*`
 

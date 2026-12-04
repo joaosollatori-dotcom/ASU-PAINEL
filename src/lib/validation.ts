@@ -180,32 +180,9 @@ export const uniformStatusInputSchema = z.object({
   notes: optionalText,
 });
 
-export const bookInputSchema = z.object({
-  name: z.string().min(1, 'Informe o nome.'),
-  author: z.string().min(1, 'Informe o autor.'),
-  publisher: optionalText,
-  media: optionalText,
-  language: optionalText,
-  collection: optionalText,
-  subject: optionalText,
-  digitalUrl: optionalText,
-  videoUrl: optionalText,
-});
-
-export const copyInputSchema = z.object({
-  book: z.coerce.number().int(),
-  name: z.string().min(1, 'Informe o nome.'),
-});
-
-export const loanInputSchema = z.object({
-  copy: z.coerce.number().int(),
-  student: z.coerce.number().int(),
-  dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Informe uma data válida no formato AAAA-MM-DD.'),
-});
-
 export const stockItemInputSchema = z.object({
   name: z.string().min(1, 'Informe o nome.'),
-  code: z.string().min(1, 'Informe o código.'),
+  code: z.string().trim().optional().default(''),
   measure: z.string().min(1, 'Informe a medida.'),
   audience: z.string().trim().optional().default('Para alunos'),
   variations: z.array(z.string().trim().min(1)).max(50, 'Informe no máximo 50 variações.').optional().default([]),

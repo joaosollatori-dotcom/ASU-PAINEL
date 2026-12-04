@@ -356,37 +356,6 @@ export const userSessions = pgTable('user_sessions', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 });
 
-export const books = pgTable('books', {
-  id: serial('id').primaryKey(),
-  unit: integer('unit').notNull(),
-  name: text('name').notNull(),
-  author: text('author').notNull(),
-  publisher: text('publisher').notNull().default(''),
-  media: text('media').notNull().default(''),
-  language: text('language').notNull().default(''),
-  collection: text('collection').notNull().default(''),
-  subject: text('subject').notNull().default(''),
-  digitalUrl: text('digital_url').notNull().default(''),
-  videoUrl: text('video_url').notNull().default(''),
-});
-
-export const bookCopies = pgTable('book_copies', {
-  id: serial('id').primaryKey(),
-  unit: integer('unit').notNull(),
-  book: integer('book').notNull(),
-  name: text('name').notNull(),
-});
-
-export const bookLoans = pgTable('book_loans', {
-  id: serial('id').primaryKey(),
-  unit: integer('unit').notNull(),
-  copy: integer('copy').notNull(),
-  student: integer('student').notNull(),
-  dueOn: date('due_on').notNull(),
-  loanedAt: timestamp('loaned_at', { withTimezone: true }).notNull().defaultNow(),
-  returnedAt: timestamp('returned_at', { withTimezone: true }),
-});
-
 export const stockItems = pgTable('stock_items', {
   id: serial('id').primaryKey(),
   unit: integer('unit').notNull(),

@@ -128,26 +128,31 @@ async function createItemImpl(db: Database, unit: number, name: string, code: st
   const withVariations = list.length ? await ensureVariationsColumn(db) : await hasVariationsColumn(db);
   if (!withVariations && list.length) throw new BusinessError('A coluna de variações ainda não foi aplicada no banco. Aplique a migration 20261130210000_stock_variations.sql.');
   const withAudience = await ensureAudienceColumn(db);
+  const requestedCode = clean(code).trim();
+  const codeValue = requestedCode || `AUTO-${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
   const id = withVariations && withAudience
     ? (await scalar<number>(db, sql`
         INSERT INTO stock_items(unit, name, code, measure, variations, audience)
-        VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}, ${JSON.stringify(list)}::jsonb, ${audience})
+        VALUES (${unit}, ${name.trim()}, ${codeValue}, ${measure.trim()}, ${JSON.stringify(list)}::jsonb, ${audience})
         RETURNING id
       `))!
     : withVariations
     ? (await scalar<number>(db, sql`
         INSERT INTO stock_items(unit, name, code, measure, variations)
-        VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}, ${JSON.stringify(list)}::jsonb) RETURNING id
+        VALUES (${unit}, ${name.trim()}, ${codeValue}, ${measure.trim()}, ${JSON.stringify(list)}::jsonb) RETURNING id
       `))!
     : withAudience
     ? (await scalar<number>(db, sql`
         INSERT INTO stock_items(unit, name, code, measure, audience)
-        VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}, ${audience}) RETURNING id
+        VALUES (${unit}, ${name.trim()}, ${codeValue}, ${measure.trim()}, ${audience}) RETURNING id
       `))!
     : (await scalar<number>(db, sql`
         INSERT INTO stock_items(unit, name, code, measure)
-        VALUES (${unit}, ${name.trim()}, ${code.trim()}, ${measure.trim()}) RETURNING id
+        VALUES (${unit}, ${name.trim()}, ${codeValue}, ${measure.trim()}) RETURNING id
       `))!;
+  if (!requestedCode) {
+    await db.execute(sql`UPDATE stock_items SET code = ${`MAT-${String(Number(id)).padStart(4, '0')}`} WHERE unit = ${unit} AND id = ${id}`);
+  }
   return (await items(db, unit)).find((entry) => entry.id === Number(id))!;
 }
 
@@ -250,5 +255,20 @@ export async function move(db: Database, unit: number, input: MovementInput): Pr
   });
 }
 
+async function removeItemImpl(db: Database, unit: number, id: number): Promise<void> {
+  await requireUnit(db, unit);
+  const target = (await items(db, unit)).find((entry) => entry.id === id);
+  if (!target) throw new NotFoundError('Material não encontrado nesta unidade.');
+  const hasMovements = await exists(db, sql`
+    SELECT EXISTS(SELECT 1 FROM stock_movements WHERE unit = ${unit} AND item = ${id})
+  `);
+  const hasUniforms = await exists(db, sql`
+    SELECT EXISTS(SELECT 1 FROM uniform_requests WHERE unit = ${unit} AND stock_item = ${id})
+  `);
+  if (hasMovements || hasUniforms) throw new BusinessError('Este material possui movimentações ou solicitações de uniforme vinculadas e não pode ser excluído. Edite o material ou remova os vínculos antes.');
+  await db.execute(sql`DELETE FROM stock_items WHERE unit = ${unit} AND id = ${id}`);
+}
+
 export const createItem = withTransaction((db: Database, unit: number, name: string, code: string, measure: string, variations: unknown = [], audience: string = 'Para alunos') => createItemImpl(db, unit, name, code, measure, variations, audience));
 export const updateItem = withTransaction((db: Database, unit: number, id: number, name: string, code: string, measure: string, variations: unknown = [], audience: string = 'Para alunos') => updateItemImpl(db, unit, id, name, code, measure, variations, audience));
+export const removeItem = withTransaction(removeItemImpl);

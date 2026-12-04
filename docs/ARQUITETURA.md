@@ -33,9 +33,7 @@ O sistema é um monólito modular executado em Cloudflare Workers. Essa escolha 
 | `enrollments` | matrícula, rematrícula e transferências |
 | `enrollment-operations` | portal, fases, inscrições, documentos e links |
 | `student-operations` | documentos, exigências e uniformes |
-| `grades` | diário, notas, frequência, fechamento e resultados |
-| `meetings` | encontros e presença |
-| `library` | obras, exemplares e empréstimos |
+| `grades` | diário, notas, frequência e resultados |
 | `stock` | materiais, saldo e distribuição |
 | `events` | agenda da unidade |
 | `gallery` | mídias da unidade |

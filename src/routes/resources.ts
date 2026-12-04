@@ -2,65 +2,13 @@ import { Hono } from 'hono';
 import type { AppEnv } from '../types';
 import { requirePermission } from '../auth/middleware';
 import { fileResponse, noContent } from '../lib/http';
-import { bookInputSchema, copyInputSchema, eventInputSchema, loanInputSchema, movementInputSchema, stockItemInputSchema } from '../lib/validation';
+import { eventInputSchema, movementInputSchema, stockItemInputSchema } from '../lib/validation';
 import { parseBody } from '../lib/validation';
-import {
-  books,
-  copies,
-  createBook,
-  createCopy,
-  giveBack,
-  loan,
-  loans,
-  updateBook,
-  updateCopy,
-} from '../services/library';
-import { createItem, items, move, movements, updateItem } from '../services/stock';
+import { createItem, items, move, movements, removeItem, updateItem } from '../services/stock';
 import { create as createEvent, list as listEvents, remove as removeEvent, update as updateEvent } from '../services/events';
 import { create as createGallery, file as galleryFile, list as listGallery, remove as removeGallery } from '../services/gallery';
 
 export const resources = new Hono<AppEnv>();
-
-resources.get('/api/v1/units/:unitId/library/books', requirePermission('library.read'), async (c) =>
-  c.json(await books(c.get('db'), Number(c.req.param('unitId')), c.req.query('query') ?? '')),
-);
-
-resources.post('/api/v1/units/:unitId/library/books', requirePermission('library.manage'), async (c) => {
-  const input = await parseBody(c, bookInputSchema);
-  return c.json(await createBook(c.get('db'), Number(c.req.param('unitId')), input), 201);
-});
-
-resources.put('/api/v1/units/:unitId/library/books/:id', requirePermission('library.manage'), async (c) => {
-  const input = await parseBody(c, bookInputSchema);
-  return c.json(await updateBook(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
-});
-
-resources.get('/api/v1/units/:unitId/library/copies', requirePermission('library.read'), async (c) =>
-  c.json(await copies(c.get('db'), Number(c.req.param('unitId')))),
-);
-
-resources.post('/api/v1/units/:unitId/library/copies', requirePermission('library.manage'), async (c) => {
-  const input = await parseBody(c, copyInputSchema);
-  return c.json(await createCopy(c.get('db'), Number(c.req.param('unitId')), input.book, input.name), 201);
-});
-
-resources.put('/api/v1/units/:unitId/library/copies/:id', requirePermission('library.manage'), async (c) => {
-  const input = await parseBody(c, copyInputSchema);
-  return c.json(await updateCopy(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input.book, input.name));
-});
-
-resources.get('/api/v1/units/:unitId/library/loans', requirePermission('library.read'), async (c) =>
-  c.json(await loans(c.get('db'), Number(c.req.param('unitId')), (c.req.query('openOnly') ?? 'false') === 'true')),
-);
-
-resources.post('/api/v1/units/:unitId/library/loans', requirePermission('library.manage'), async (c) => {
-  const input = await parseBody(c, loanInputSchema);
-  return c.json(await loan(c.get('db'), Number(c.req.param('unitId')), input.copy, input.student, input.dueOn), 201);
-});
-
-resources.post('/api/v1/units/:unitId/library/loans/:loanId/return', requirePermission('library.manage'), async (c) =>
-  c.json(await giveBack(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('loanId')))),
-);
 
 resources.get('/api/v1/units/:unitId/stock/items', requirePermission('stock.read'), async (c) =>
   c.json(await items(c.get('db'), Number(c.req.param('unitId')))),
@@ -74,6 +22,11 @@ resources.post('/api/v1/units/:unitId/stock/items', requirePermission('stock.man
 resources.put('/api/v1/units/:unitId/stock/items/:id', requirePermission('stock.manage'), async (c) => {
   const input = await parseBody(c, stockItemInputSchema);
   return c.json(await updateItem(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input.name, input.code, input.measure, input.variations, input.audience));
+});
+
+resources.delete('/api/v1/units/:unitId/stock/items/:id', requirePermission('stock.manage'), async (c) => {
+  await removeItem(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')));
+  return noContent(c);
 });
 
 resources.get('/api/v1/units/:unitId/stock/movements', requirePermission('stock.read'), async (c) =>

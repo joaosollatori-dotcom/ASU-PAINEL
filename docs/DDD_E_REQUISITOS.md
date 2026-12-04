@@ -24,7 +24,7 @@ Este documento define o padrão de evolução do Painel ASU a partir de 28 de no
 5. **Secretaria e Documentos**: boletins, históricos, declarações, requerimentos, contratos e assinaturas.
 6. **Financeiro e Fiscal**: preços, bolsas, faturamento, pagamentos, contas, conciliação, fiscal e orçamento.
 7. **Comunicação e Atendimento**: chat, comunicados, calendário, enquetes, ocorrências e atendimento.
-8. **Recursos Escolares**: biblioteca, patrimônio, estoque, compras, transporte, alimentação e acesso físico.
+8. **Recursos Escolares**: patrimônio, estoque, compras, transporte, alimentação e acesso físico.
 9. **Inteligência e Integrações**: indicadores, relatórios, portais, integrações, automações e IA.
 
 Cada contexto deve possuir vocabulário próprio, regras de negócio explícitas e fronteiras de dados. Integrações entre contextos devem ocorrer por contratos de aplicação, sem acesso improvisado às tabelas internas de outro contexto.

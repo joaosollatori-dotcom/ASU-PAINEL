@@ -110,7 +110,6 @@ export const CHECK_CONSTRAINT_MESSAGES: Record<string, string> = {
   app_users_status_check: 'A situação do usuário deve ser Pendente, Ativo, Suspenso ou Desativado.',
   application_documents_check: 'Para dispensar um documento, informe o motivo e não envie arquivo; nos demais casos, anexe o arquivo.',
   application_documents_status_check: 'A situação do documento deve ser Entregue, Validado ou Dispensado.',
-  book_loans_check: 'A data de devolução não pode ser anterior à data do empréstimo.',
   class_schedules_weekday_check: 'O dia da semana deve estar entre 1 (segunda) e 7 (domingo).',
   classes_capacity_check: 'A capacidade da turma deve ser maior que zero.',
   classes_evaluation_mode_check: 'Informe pelo menos uma forma de acompanhamento da turma.',

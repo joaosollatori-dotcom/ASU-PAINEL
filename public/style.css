@@ -211,7 +211,9 @@ hr { height: 1px; margin: 16px 0; border: 0; background: var(--separator); }
 .advanced-filter-reset { margin-top: 0; font-size: 12px; }
 .topbar-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; min-width: 0; }
 .school-switch { display: flex; align-items: center; gap: 7px; }
-.school-switch select { min-width: 190px; max-width: 240px; min-height: 44px; padding-block: 7px; font-size: 13px; }
+.school-switch select { min-width: 190px; max-width: 240px; min-height: 44px; padding-block: 7px; padding-inline: 14px; border-radius: 999px; font-size: 13px; }
+.notification-bell { position: relative; }
+.notification-badge { position: absolute; top: 1px; right: 1px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-contrast); font-size: 11px; font-weight: 700; pointer-events: none; }
 .icon-button { display: inline-grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: transparent; color: var(--text-secondary); box-shadow: none; cursor: pointer; transition: background var(--transition), color var(--transition); }
 .icon-button:hover { background: var(--fill); color: var(--text); }
 .icon-button svg { width: 20px; height: 20px; }
@@ -437,7 +439,7 @@ form.panel.filter-panel > label > .field-caption { min-height: 18px; }
 form.panel.filter-panel > button { align-self: flex-end; min-height: 40px; padding-inline: 14px; }
 form.panel.filter-panel > button:only-child { margin-top: 0; }
 .compact-form { max-width: 720px; }
-.stock-summary { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.overview.stock-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .eligibility-notice { grid-column: 1 / -1; margin: 0; }
 .field-error { color: var(--danger); font-size: 12px; }
 [aria-invalid="true"] { border-color: var(--danger) !important; }

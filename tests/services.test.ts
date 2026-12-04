@@ -10,7 +10,6 @@ import { createStudent, requireStudent, search as searchStudents, stars } from '
 import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportPdf, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
 import { diary, results, saveDiary } from '../src/services/grades';
 import { createItem, items, move } from '../src/services/stock';
-import { createBook, createCopy, giveBack, loan } from '../src/services/library';
 import { deleteDocument, deleteUniform, documents, documentsOverview, replaceFile, requestUniform, swapUniform, uniforms, updateUniformStatus, upload, versions } from '../src/services/student-operations';
 import { addApplicationDocument, acceptInvitation, convertApplication, createApplication, createInvitation, createPhase, phases, preEnroll, saveSettings, updateApplicationStatus } from '../src/services/enrollment-operations';
 import { create as createEvent, list as listEvents } from '../src/services/events';
@@ -198,16 +197,6 @@ test('estoque continua lendo sem a coluna de variações', async () => {
     await db.execute(sql`ALTER TABLE stock_items DROP CONSTRAINT IF EXISTS stock_items_variations_array`);
     await db.execute(sql`ALTER TABLE stock_items ADD CONSTRAINT stock_items_variations_array CHECK (jsonb_typeof(variations) = 'array' AND jsonb_array_length(variations) <= 50)`);
   }
-});
-
-test('biblioteca: empréstimo e devolução', async () => {
-  const book = await createBook(db, 1, { name: 'Livro Teste', author: 'Autor' });
-  const copy = await createCopy(db, 1, book.id, 'Exemplar 1');
-  const student = (await searchStudents(db, 1, 'Ana'))[0];
-  const active = await loan(db, 1, copy.id, student.id, '2031-12-01');
-  assert.equal(active.overdue, false);
-  const returned = await giveBack(db, 1, active.id);
-  assert.ok(returned.returnedAt);
 });
 
 test('documentos com versionamento', async () => {

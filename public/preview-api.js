@@ -23,8 +23,6 @@ window.createPreviewApi = function createPreviewApi() {
       enrollments:[{id:141,unit:1,student:101,schoolClass:121,year:111,origin:"Matrícula presencial",status:"Ativa",previous:null}],
       applications:[],
       diary:{},
-      books:[{id:151,unit:1,name:"O Pequeno Príncipe",author:"Antoine de Saint-Exupéry",publisher:"Agir",media:"Livro",language:"Português",collection:"Literatura",subject:"Ficção",digitalUrl:"",videoUrl:""}],
-      copies:[{id:161,unit:1,book:151,name:"ASU-M-0001"}], loans:[],
       items:[{id:171,unit:1,name:"Papel A4",code:"MAT-001",measure:"Resma"}],
       movements:[{id:181,unit:1,item:171,delta:12,note:"Estoque inicial",createdAt:new Date().toISOString()}]
     },
@@ -37,13 +35,13 @@ window.createPreviewApi = function createPreviewApi() {
       classes:[{id:221,unit:2,year:211,name:"5º A",course:"Ensino Fundamental",stage:"Anos iniciais",grade:"5º ano",shift:"Tarde",capacity:25,evaluationMode:"Notas"}],
       subjects:[{id:231,unit:2,schoolClass:221,name:"Língua Portuguesa",teacher:202,evaluationMode:"Notas"}],
       enrollments:[{id:241,unit:2,student:201,schoolClass:221,year:211,origin:"Matrícula online",status:"Ativa",previous:null}],
-      applications:[],diary:{},books:[],copies:[],loans:[],items:[],movements:[]
+      applications:[],diary:{},items:[],movements:[]
     }
   };
 
   const clone = value => structuredClone(value);
   const bodyOf = options => options.body ? JSON.parse(options.body) : {};
-  const unitData = id => data[id] || (data[id] = {people:[],years:[],classes:[],subjects:[],enrollments:[],applications:[],diary:{},books:[],copies:[],loans:[],items:[],movements:[]});
+  const unitData = id => data[id] || (data[id] = {people:[],years:[],classes:[],subjects:[],enrollments:[],applications:[],diary:{},items:[],movements:[]});
   const byId = (items,id) => items.find(item => item.id === Number(id));
   const classesView = id => {
     const d=unitData(id);
@@ -172,17 +170,6 @@ window.createPreviewApi = function createPreviewApi() {
         return clone({date:lessonDate,subject,subjectName:byId(d.subjects,subject)?.name||"",hadClass:Boolean(d.diary[key]?.hadClass),students:roster()});
       }
       if(operation==="results") return clone(d.enrollments.filter(e=>e.schoolClass===classId&&e.status==="Ativa").flatMap(e=>d.subjects.filter(s=>s.schoolClass===classId).map(s=>{const entries=Object.values(d.diary).filter(day=>day.subject===s.id).flatMap(day=>day.students||[]).filter(item=>item.enrollment===e.id&&item.grade!=null);const mean=entries.length?entries.reduce((sum,item)=>sum+Number(item.grade),0)/entries.length:null;const attendance=entries.length?Math.round(10000*entries.filter(item=>item.attendance==="P").length/entries.length)/100:null;return{student_name:byId(d.people,e.student)?.name,subject_name:s.name,mean:mean===null?null:Math.round(mean*100)/100,attendance,status:mean===null?"Sem lançamento":mean>=6&&(attendance??100)>=75?"Aprovado":"Em recuperação"};})));
-    }
-    if(area==="library") {
-      const resource=parts[5];
-      if(resource==="books"){if(method==="POST"){const item={id:nextId(),unit,...payload};d.books.push(item);return clone(item);}return clone(d.books);}
-      if(resource==="copies"){if(method==="POST"){const item={id:nextId(),unit,...payload};d.copies.push(item);}return clone(d.copies.map(copy=>({...copy,bookName:byId(d.books,copy.book)?.name||"",available:!d.loans.some(loan=>loan.copy===copy.id&&!loan.returnedAt)})));}
-      if(resource==="loans") {
-        const loanId=Number(parts[6]);
-        if(parts[7]==="return"&&method==="POST"){byId(d.loans,loanId).returnedAt=new Date().toISOString();}
-        else if(method==="POST")d.loans.push({id:nextId(),unit,...payload,loanedAt:new Date().toISOString(),returnedAt:null});
-        return clone(d.loans.map(loan=>({...loan,copyName:byId(d.copies,loan.copy)?.name||"",bookName:byId(d.books,byId(d.copies,loan.copy)?.book)?.name||"",studentName:byId(d.people,loan.student)?.name||"",overdue:!loan.returnedAt&&loan.dueOn<date})).sort((a,b)=>b.id-a.id));
-      }
     }
     if(area==="stock") {
       const resource=parts[5];
