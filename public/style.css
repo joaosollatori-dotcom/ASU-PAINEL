@@ -220,8 +220,10 @@ hr { height: 1px; margin: 16px 0; border: 0; background: var(--separator); }
 .notification-bell > svg:first-child { width: 20px; height: 20px; }
 .notification-shell { position: relative; display: flex; align-items: center; flex: 0 0 clamp(260px, 26vw, 350px); width: clamp(260px, 26vw, 350px); min-width: 0; max-width: 100%; }
 .notification-summary { position: relative; display: block; flex: 1 1 auto; min-width: 0; height: 20px; overflow: hidden; color: var(--text-secondary); font-size: 13px; font-weight: 550; white-space: nowrap; }
-.notification-summary > span { position: absolute; inset: 0 auto auto 0; display: block; width: max-content; max-width: none; line-height: 20px; white-space: nowrap; }
-.notification-summary > span[hidden] { display: none; }
+.notification-ticker-track { display: flex; width: max-content; max-width: none; line-height: 20px; white-space: nowrap; will-change: transform; }
+.notification-ticker-sequence { display: inline-flex; flex: 0 0 auto; align-items: center; padding-right: 36px; }
+.notification-ticker-sequence[hidden] { display: none; }
+.notification-ticker-separator { white-space: pre; }
 .notification-mark-viewed { display: grid; place-items: center; width: 28px; height: 34px; min-height: 34px; flex: 0 0 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-tertiary); box-shadow: none; }
 .notification-mark-viewed svg { width: 18px; height: 18px; }
 .notification-trailing-icon { width: 18px; height: 18px; flex: 0 0 18px; color: var(--text-tertiary); }

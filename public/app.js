@@ -27,7 +27,6 @@ let loginChallenge = null;
 const LOGIN_CHALLENGE_KEY = "asu-login-challenge";
 const DEFAULT_OTP_MS = 60 * 60 * 1000;
 let verifyCountdownTimer = null;
-let notificationTickerTimer = null;
 let notificationTickerSignature = "";
 let activeNotifications = [];
 let renderVersion = 0;
@@ -1269,31 +1268,31 @@ async function syncNotifications() {
 }
 
 function startNotificationTicker(alerts) {
-  const box=$("#notification-summary"),current=box?.querySelector(".notification-ticker-current"),next=box?.querySelector(".notification-ticker-next");
-  if(!box||!current||!next)return;
+  const box=$("#notification-summary"),track=box?.querySelector(".notification-ticker-track"),sequences=track?.querySelectorAll(".notification-ticker-sequence");
+  if(!box||!track||sequences?.length!==2)return;
   const signature=alerts.map(alert=>`${alert.key}:${alert.label}`).join("|");
   if(signature===notificationTickerSignature)return;
-  notificationTickerSignature=signature;clearTimeout(notificationTickerTimer);
-  current.getAnimations().forEach(animation=>animation.cancel());next.getAnimations().forEach(animation=>animation.cancel());
-  current.textContent=alerts[0]?.label||"Nenhuma notificação pendente";current.hidden=false;next.hidden=true;
-  if(alerts.length<2)return;
-  let index=0;
-  const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const scroll=()=>{
-    const duration=Math.max(3200,Math.min(9000,current.textContent.length*68));
-    const movement=reduced?null:current.animate([{transform:"translateX(100%)"},{transform:"translateX(-100%)"}],{duration,easing:"linear"});
-    notificationTickerTimer=setTimeout(async()=>{
-      movement?.cancel();const nextIndex=(index+1)%alerts.length;
-      next.textContent=alerts[nextIndex].label;next.hidden=false;
-      if(!reduced){
-        const outgoing=current.animate([{transform:"translateY(0)"},{transform:"translateY(-100%)"}],{duration:240,easing:"ease-in"});
-        const incoming=next.animate([{transform:"translateY(100%)"},{transform:"translateY(0)"}],{duration:240,easing:"ease-out"});
-        await Promise.all([outgoing.finished.catch(()=>{}),incoming.finished.catch(()=>{})]);
-      }
-      current.textContent=alerts[nextIndex].label;current.hidden=false;current.style.transform="";next.hidden=true;next.style.transform="";index=nextIndex;scroll();
-    },reduced?4800:duration);
+  notificationTickerSignature=signature;
+  track.getAnimations().forEach(animation=>animation.cancel());
+  const labels=alerts.map(alert=>alert.label).filter(Boolean);
+  if(!labels.length)labels.push("Nenhuma notificação pendente");
+  const fillSequence=sequence=>{
+    sequence.replaceChildren();
+    labels.forEach((label,index)=>{
+      if(index){const separator=document.createElement("span");separator.className="notification-ticker-separator";separator.textContent=" · ";sequence.append(separator);}
+      const item=document.createElement("span");item.className="notification-ticker-item";item.textContent=label;sequence.append(item);
+    });
   };
-  scroll();
+  fillSequence(sequences[0]);fillSequence(sequences[1]);
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  sequences[1].hidden=reduced||!alerts.length;
+  if(reduced||!alerts.length)return;
+  const firstItem=sequences[0].querySelector(".notification-ticker-item");
+  const oldDuration=Math.max(3200,Math.min(9000,(firstItem?.textContent.length||1)*68));
+  const oldDistance=Math.max(1,firstItem?.getBoundingClientRect().width||0)*2;
+  const halfSpeed=oldDistance/oldDuration/2;
+  const duration=Math.max(1,sequences[0].getBoundingClientRect().width/halfSpeed);
+  track.animate([{transform:"translateX(0)"},{transform:"translateX(-50%)"}],{duration,easing:"linear",iterations:Infinity});
 }
 
 async function markNotificationsViewed() {
