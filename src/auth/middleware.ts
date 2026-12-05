@@ -6,6 +6,7 @@ import { config } from '../env';
 import { createDb, sql, type Database } from '../db/client';
 import { ensurePedagogicalSchema } from '../db/schema-bootstrap';
 import { AccessDeniedError, UnauthorizedError } from '../lib/errors';
+import { markDiagnosticStage } from '../lib/telemetry';
 import { clean } from '../lib/values';
 import { developmentContext, hasPermission, isNetworkAdmin, type AuthContext } from './context';
 import * as supabase from './supabase';
@@ -32,6 +33,7 @@ const sessionCache = new Map<string, { valid: boolean; expiresAt: number }>();
 const userCache = new Map<string, { user: supabase.SupabaseUser; expiresAt: number }>();
 
 export async function databaseMiddleware(c: Context<AppEnv>, next: Next): Promise<void> {
+  markDiagnosticStage(c, 'database.connect');
   const handle = createDb(c.env.HYPERDRIVE.connectionString);
   if (c.req.query('diag') === '1') {
     try {
@@ -48,7 +50,9 @@ export async function databaseMiddleware(c: Context<AppEnv>, next: Next): Promis
     }
   }
   c.set('db', handle.db);
+  markDiagnosticStage(c, 'database.schema_bootstrap');
   await ensurePedagogicalSchema(handle.db);
+  markDiagnosticStage(c, 'database.request');
   c.set(
     'ip',
     clean(c.req.header('CF-Connecting-IP') || c.req.header('X-Forwarded-For')?.split(',')[0] || ''),
@@ -111,6 +115,7 @@ async function userFromToken(token: string, cfg: ReturnType<typeof config>): Pro
 }
 
 export async function authMiddleware(c: Context<AppEnv>, next: Next): Promise<void> {
+  markDiagnosticStage(c, 'auth.middleware');
   const path = new URL(c.req.url).pathname;
   if (c.req.method === 'OPTIONS') return next();
   if (!path.startsWith('/api/')) return next();
@@ -123,6 +128,7 @@ export async function authMiddleware(c: Context<AppEnv>, next: Next): Promise<vo
   }
   const token = tokenFrom(c);
   if (!token) throw new UnauthorizedError('Autenticação necessária.');
+  markDiagnosticStage(c, 'auth.resolve_token');
   const user = await userFromToken(token, cfg);
   if (!user.id) throw new UnauthorizedError('Sessão inválida.');
   const tokenHash = await sha256Hex(token);
@@ -132,6 +138,7 @@ export async function authMiddleware(c: Context<AppEnv>, next: Next): Promise<vo
   if (cachedSession && cachedSession.expiresAt > now) {
     valid = cachedSession.valid;
   } else {
+    markDiagnosticStage(c, 'auth.session_lookup');
     const rows = await c.get('db').execute(sql`
       SELECT (revoked_at IS NOT NULL) revoked, (expires_at < now()) expired
       FROM user_sessions WHERE token_hash = ${tokenHash} ORDER BY created_at DESC LIMIT 1
@@ -144,9 +151,13 @@ export async function authMiddleware(c: Context<AppEnv>, next: Next): Promise<vo
     }
   }
   if (!valid) throw new UnauthorizedError('Sessão expirada. Faça login novamente.');
+  markDiagnosticStage(c, 'auth.context_lookup');
   const context = await contextFor(c.get('db'), user.id, user.email);
   if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail. Solicite um convite ou acesso ao administrador.');
-  if (!context.dev) await loadNetworkPermissions(c.get('db'), context);
+  if (!context.dev) {
+    markDiagnosticStage(c, 'auth.permissions_lookup');
+    await loadNetworkPermissions(c.get('db'), context);
+  }
   c.set('auth', context);
   c.set('token', token);
   return next();

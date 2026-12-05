@@ -10,5 +10,10 @@ export type AppEnv = {
     token: string | null;
     ip: string | null;
     userAgent: string;
+    requestId: string;
+    requestStartedAt: number;
+    diagnosticStage: string;
+    diagnosticStageStartedAt: number;
+    diagnosticSteps: { stage: string; durationMs: number }[];
   };
 };

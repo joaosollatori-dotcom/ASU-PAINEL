@@ -12,6 +12,7 @@ import {
   verifyInputSchema,
 } from '../lib/validation';
 import { parseBody } from '../lib/validation';
+import { markDiagnosticStage } from '../lib/telemetry';
 import {
   login,
   magic,
@@ -31,7 +32,9 @@ import {
 export const auth = new Hono<AppEnv>();
 
 auth.post('/api/v1/auth/login', async (c) => {
+  markDiagnosticStage(c, 'auth.login.validate_input');
   const input = await parseBody(c, loginInputSchema);
+  markDiagnosticStage(c, 'auth.login.service');
   return c.json(await login(c, c.get('db'), config(c.env), input.email, input.password));
 });
 
@@ -59,6 +62,7 @@ auth.post('/api/v1/auth/logout', async (c) => {
 });
 
 auth.get('/api/v1/auth/me', async (c) => {
+  markDiagnosticStage(c, 'auth.me.response');
   return c.json(await me(c.get('db'), c.get('auth'), null));
 });
 

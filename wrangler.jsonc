@@ -4,6 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2025-09-27",
   "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": true,
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -29,6 +30,15 @@
     "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN2aHdjZ2RodnljYnR5anJ1bGJkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4MjYzNTQsImV4cCI6MjExMTQwMjM1NH0.TO5GKtsGhK9Qh1gp3fJztdaWQHwuDpIOFOZ0mtaVFZQ"
   },
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
   }
 }

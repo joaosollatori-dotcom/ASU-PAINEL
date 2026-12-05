@@ -6,6 +6,7 @@ import { exists, query, row, scalar, sql, transaction, type Database } from '../
 import type { AuthContext } from './context';
 import { hasPermission, isNetworkAdmin } from './context';
 import { AccessDeniedError, BusinessError, NotFoundError, UnauthorizedError } from '../lib/errors';
+import { markDiagnosticStage } from '../lib/telemetry';
 import {
   blank,
   clean,
@@ -553,26 +554,35 @@ export async function login(
   password: string,
 ): Promise<MeView | Record<string, unknown>> {
   const email = emailInput.trim().toLowerCase();
+  markDiagnosticStage(c, 'auth.login.supabase');
   const session = await supabase.login(config, email, password);
+  markDiagnosticStage(c, 'auth.login.context_lookup');
   const context = await contextFor(db, session.userId, email);
   if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail. Solicite um convite ou acesso ao administrador.');
+  markDiagnosticStage(c, 'auth.login.access_check');
   await requireActiveAccess(context);
   if (!config.emailVerificationEnabled) {
+    markDiagnosticStage(c, 'auth.login.persist_session');
     await createSession(c, db, config, context, session);
+    markDiagnosticStage(c, 'auth.login.audit');
     await auditFromContext(db, context, 'LOGIN_SUCCESS', 'auth', maskEmail(email), null, null, {
       ip: c.get('ip'),
       userAgent: c.get('userAgent'),
     });
+    markDiagnosticStage(c, 'auth.login.build_response');
     return me(db, context, null);
   }
+  markDiagnosticStage(c, 'auth.login.send_otp');
   await supabase.sendOtp(config, email);
   const challengeId = crypto.randomUUID();
   const issuedAt = new Date();
   const expiresAt = new Date(issuedAt.getTime() + config.otpExpiryMinutes * 60_000);
+  markDiagnosticStage(c, 'auth.login.save_challenge');
   await db.execute(sql`
     INSERT INTO login_challenges(id, email, app_user, expires_at)
     VALUES (${challengeId}::uuid, ${email}, ${context.appUserId}, ${expiresAt.toISOString()})
   `);
+  markDiagnosticStage(c, 'auth.login.audit_challenge');
   await auditFromContext(db, context, 'LOGIN_CHALLENGE', 'auth', maskEmail(email), null, null, {
     ip: c.get('ip'),
     userAgent: c.get('userAgent'),

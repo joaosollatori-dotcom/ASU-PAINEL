@@ -560,7 +560,7 @@ async function request(path, options = {}) {
       auth = null;
     }
     const body = response.status === 204 ? null : await response.json().catch(() => null);
-    if (!response.ok) { console.error("Now API", path, response.status, body); const error = new Error(body?.message || `Falha HTTP ${response.status}. Tente novamente; se o problema persistir, avise o suporte.`); error.status=response.status;error.fields=body?.fields||{};throw error; }
+    if (!response.ok) { console.error("Now API", path, response.status, body); const error = new Error(body?.message || `Falha HTTP ${response.status}. Tente novamente; se o problema persistir, avise o suporte.`); error.status=response.status;error.requestId=body?.requestId||response.headers.get("X-Request-ID");error.fields=body?.fields||{};throw error; }
     if (method !== "GET") responseCache.clear();
     else if (cacheable) responseCache.set(cacheKey, {body, expiresAt: Date.now() + 15_000});
     return body;

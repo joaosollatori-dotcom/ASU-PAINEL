@@ -4,6 +4,7 @@ import type { AppEnv } from './types';
 import { config } from './env';
 import { sql } from './db/client';
 import { checkConstraintMessage, HttpError, unwrapDatabaseError } from './lib/errors';
+import { diagnosticErrorChain, markDiagnosticStage, requestDiagnostics } from './lib/telemetry';
 import {
   accessUnitMiddleware,
   authMiddleware,
@@ -19,6 +20,17 @@ import { auth } from './routes/auth';
 import { access } from './routes/access';
 
 const app = new Hono<AppEnv>();
+
+app.use('*', async (c, next) => {
+  const startedAt = Date.now();
+  c.set('requestId', crypto.randomUUID());
+  c.set('requestStartedAt', startedAt);
+  c.set('diagnosticSteps', []);
+  markDiagnosticStage(c, 'request.dispatch');
+  c.header('X-Request-ID', c.get('requestId'));
+  await next();
+  c.header('X-Request-ID', c.get('requestId'));
+});
 
 const DATABASE_ERROR_MESSAGES: Record<string, string> = {
   '42501': 'O banco de dados bloqueou a operação por permissão ou política de acesso. Solicite ao administrador a revisão das permissões.',
@@ -39,6 +51,7 @@ app.use(
     credentials: true,
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization', 'X-ASU-Unit', 'X-CSRF-Token'],
+    exposeHeaders: ['X-Request-ID'],
     maxAge: 3600,
   }),
 );
@@ -92,7 +105,7 @@ app.route('/', resources);
 app.notFound((c) => {
   const path = new URL(c.req.url).pathname;
   if (path.startsWith('/api/')) {
-    return c.json({ timestamp: new Date().toISOString(), status: 404, message: 'Rota não encontrada. Verifique o endereço ou volte ao início.', details: {} }, 404);
+    return c.json({ timestamp: new Date().toISOString(), status: 404, message: 'Rota não encontrada. Verifique o endereço ou volte ao início.', details: {}, requestId: c.get('requestId') }, 404);
   }
   const index = new URL(c.req.url);
   index.pathname = '/index.html';
@@ -101,20 +114,25 @@ app.notFound((c) => {
 });
 
 app.onError((error, c) => {
+  const diagnostics = requestDiagnostics(c);
   if (error instanceof HttpError) {
+    if (error.status >= 500) {
+      console.error({ event: 'http.request_failed', ...diagnostics, causes: diagnosticErrorChain(error) });
+    }
     return c.json(
       {
         timestamp: new Date().toISOString(),
         status: error.status,
         message: error.message,
         details: error.details,
+        requestId: diagnostics.requestId,
       },
       error.status as 400,
     );
   }
   const databaseError = unwrapDatabaseError(error);
   if (databaseError.code === '23505' || databaseError.code === '23503' || databaseError.code === '23514') {
-    console.warn('Violação de integridade:', databaseError.code, databaseError.constraint, databaseError.message);
+    console.warn({ event: 'http.integrity_conflict', ...diagnostics, code: databaseError.code, constraint: databaseError.constraint });
     const message = databaseError.code === '23505'
       ? databaseError.constraint === 'enrollment_phases_unit_year_position_key'
         ? 'Já existe uma fase nesta ordem no ano letivo. Escolha outra ordem.'
@@ -130,18 +148,24 @@ app.onError((error, c) => {
         status: 409,
         message,
         details: {},
+        requestId: diagnostics.requestId,
       },
       409,
     );
   }
-  console.error(error);
-  if (databaseError.message) console.error(`Causa (${databaseError.code ?? 'sem código'}):`, databaseError.message);
+  console.error({
+    event: 'http.unhandled_error',
+    ...diagnostics,
+    database: { code: databaseError.code, constraint: databaseError.constraint },
+    causes: diagnosticErrorChain(error),
+  });
   return c.json(
     {
       timestamp: new Date().toISOString(),
       status: 500,
       message: DATABASE_ERROR_MESSAGES[databaseError.code ?? ''] ?? 'Erro interno ao processar a solicitação. Tente novamente; se o problema persistir, avise o suporte.',
       details: {},
+      requestId: diagnostics.requestId,
     },
     500,
   );

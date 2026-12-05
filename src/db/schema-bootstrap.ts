@@ -1,4 +1,5 @@
 import { sql, type Database } from './client';
+import { logSchemaBootstrapFailure } from '../lib/telemetry';
 
 const STATEMENTS: string[] = [
   "SET search_path TO asu, public",
@@ -175,31 +176,31 @@ let ready: Promise<void> | null = null;
 export function ensurePedagogicalSchema(db: Database): Promise<void> {
   ready ??= (async () => {
     await apply(db).catch((error) => {
-      console.error('Falha ao aplicar o esquema pedagógico:', error);
+      logSchemaBootstrapFailure('pedagogical_schema', error);
     });
     await applyMaterials(db).catch((error) => {
-      console.error('Falha ao aplicar o esquema de materiais:', error);
+      logSchemaBootstrapFailure('materials_schema', error);
     });
     await runOnce(db, RLS_KEY, DISABLE_RLS).catch((error) => {
-      console.error('Falha ao desabilitar RLS no esquema asu:', error);
+      logSchemaBootstrapFailure('disable_asu_rls', error);
     });
     await runOnce(db, LEGACY_KEY, LEGACY_COLUMNS).catch((error) => {
-      console.error('Falha ao garantir colunas legadas de lesson_plans:', error);
+      logSchemaBootstrapFailure('lesson_plans_legacy_columns', error);
     });
     await runOnce(db, SECTION_KEY, SECTION_COLUMNS).catch((error) => {
-      console.error('Falha ao garantir a coluna de classe em lesson_plans:', error);
+      logSchemaBootstrapFailure('lesson_plans_section', error);
     });
     await runOnce(db, EVALUATION_KEY, EVALUATION_MODES).catch((error) => {
-      console.error('Falha ao permitir múltiplas modalidades de acompanhamento:', error);
+      logSchemaBootstrapFailure('evaluation_modes', error);
     });
     await runOnce(db, OCCURRENCE_KEY, OCCURRENCE_STATEMENTS).catch((error) => {
-      console.error('Falha ao preparar ocorrências e destinação do estoque:', error);
+      logSchemaBootstrapFailure('occurrence_and_stock_audience', error);
     });
     await runOnce(db, EVALUATION_TEXT_KEY, EVALUATION_MODES).catch((error) => {
-      console.error('Falha ao liberar texto no acompanhamento:', error);
+      logSchemaBootstrapFailure('evaluation_text', error);
     });
     await runOnce(db, DIARY_KEY, DIARY_STATEMENTS).catch((error) => {
-      console.error('Falha ao aplicar o diário diário:', error);
+      logSchemaBootstrapFailure('daily_diary', error);
     });
   })();
   return ready;
