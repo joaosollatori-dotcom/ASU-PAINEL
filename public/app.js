@@ -1784,7 +1784,11 @@ async function studentsPage() {
       </div></section>
     </main><dialog id="student-guardian-dialog" class="settings-dialog" aria-labelledby="student-guardian-title"><div class="enrollment-action-head"><div><strong id="student-guardian-title">Vincular responsável</strong><small>Se necessário, cadastre a pessoa em Pessoas e responsáveis antes de vinculá-la.</small></div></div><form class="panel" id="guardian-link-form" data-student="${studentId}"><label>Pessoa *<select name="person" required>${personOptions(people.filter(item=>item.id!==studentId))}</select></label>${input("relationship","Vínculo (ex.: avó, tutor, mãe)")}${input("priority","Prioridade de contato","number",true,'min="1" value="1"')}<label><input type="checkbox" name="legalResponsible">Responsável legal</label><label><input type="checkbox" name="authorizedPickup">Autorizado a buscar (decisão explícita)</label><label><input type="checkbox" name="livesWithStudent">Mora com o participante</label><div class="actions"><button>Salvar vínculo</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`;
   }
-  return pageTitle(studentId?"Editar participante":"Novo participante")+`<p>Campos com * são obrigatórios. As demais informações podem ser complementadas depois.</p><form class="stacked-form" id="student-form" data-student="${studentId||""}">${studentFields(detail)}<div class="actions"><button>Salvar participante</button><a href="#alunos${studentId?`?student=${studentId}`:""}">Voltar</a></div></form>`;
+  const editActions=`<div class="actions page-heading-actions student-editor-actions" data-heading-actions>
+    <a class="icon-action" href="#alunos${studentId?`?student=${studentId}`:""}" aria-label="Cancelar edição" title="Cancelar edição">${icons.back}</a>
+    <button type="button" class="icon-action" data-save-student aria-label="Salvar participante" title="Salvar participante">${icons.save}</button>
+  </div>`;
+  return pageTitle(studentId?`Editar participante · ${personLabel(detail.student)}`:"Novo participante",editActions,studentId?"Editar participante":"Novo participante")+`<main class="student-editor"><form class="stacked-form student-editor-form" id="student-form" data-student="${studentId||""}">${studentFields(detail)}<div class="actions"><button type="submit">Salvar participante</button></div></form></main>`;
 }
 
 
@@ -2957,6 +2961,7 @@ async function bind(route) {
   const removeProfilePhoto=$("#remove-profile-photo");
   if(removeProfilePhoto)removeProfilePhoto.onclick=async()=>{try{await request("/api/v1/auth/me/photo",{method:"DELETE"});if(auth)auth.hasPhoto=false;toast("Foto removida.");await render();}catch(error){reportError(error);}};
   const studentForm=$("#student-form");
+  app.querySelector("[data-save-student]")?.addEventListener("click",()=>studentForm?.requestSubmit());
   if(studentForm)studentForm.onsubmit=async event=>{event.preventDefault();try{
     const raw=Object.fromEntries(new FormData(studentForm));
     const photo=raw.photo;const guardianPhotos={Mãe:raw.motherPhoto,Pai:raw.fatherPhoto,Outro:raw.otherPhoto};
@@ -4151,13 +4156,14 @@ function enhancePage(route) {
     const update=()=>{description.disabled=select.value!=="Descrição informada";description.required=select.value==="Descrição informada";};select.onchange=update;update();
   }
   for(const form of app.querySelectorAll("#student-form,#application-form")) {
+    const expandedStudentForm=form.id==="student-form"&&window.matchMedia("(min-width: 1100px)").matches;
     [...form.querySelectorAll(":scope > fieldset")].forEach((fieldset,index)=>{
-      const section=document.createElement("details");section.open=index===0;
+      const section=document.createElement("details");section.open=expandedStudentForm||index===0;
       const legend=fieldset.querySelector("legend");
       const summary=document.createElement("summary");summary.textContent=legend.textContent;legend.hidden=true;
       if(index===0 && form.id==="student-form") {
         const grid=fieldset.querySelector(".form-grid");const extra=[...grid.children].slice(2);
-        const detail=document.createElement("details");const heading=document.createElement("summary");heading.textContent="Complementar identificação e contatos";const content=document.createElement("div");content.className="form-grid";content.append(...extra);detail.append(heading,content);grid.after(detail);
+        const detail=document.createElement("details");detail.open=expandedStudentForm;const heading=document.createElement("summary");heading.textContent="Complementar identificação e contatos";const content=document.createElement("div");content.className="form-grid";content.append(...extra);detail.append(heading,content);grid.after(detail);
       }
       fieldset.before(section);section.append(summary,fieldset);
     });

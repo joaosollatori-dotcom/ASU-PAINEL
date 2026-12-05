@@ -1348,3 +1348,22 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   .student-profile-data dl { display: grid; gap: 11px; margin: 0; }
   .student-profile-data dl > div { display: grid; gap: 2px; }
 }
+
+@media (min-width: 1100px) {
+  .page-heading:has(.student-editor-actions) { margin-bottom: 20px; }
+  .student-editor-actions { gap: 8px; }
+  .student-editor-actions .icon-action { width: 38px; height: 38px; flex-basis: 38px; border-radius: 11px; background: var(--surface); }
+  .student-editor { width: 100%; }
+  .student-editor-form { gap: 12px; padding: 0; border: 0; background: transparent; box-shadow: none; }
+  .student-editor-form > details { margin: 0; overflow: hidden; border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
+  .student-editor-form > details > summary { min-height: 58px; padding: 16px 22px; background: var(--surface); font-size: 16px; font-weight: 650; }
+  .student-editor-form > details[open] > summary { border-bottom: 1px solid var(--separator); }
+  .student-editor-form > details > fieldset { margin: 0; padding: 22px; border: 0; border-radius: 0; background: var(--surface); }
+  .student-editor-form > details > fieldset > .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+  .student-editor-form > details:first-child > fieldset > .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .student-editor-form > details:first-child > fieldset > .photo-field { max-width: 420px; margin-bottom: 12px; padding: 0 0 14px; border-bottom: 1px solid var(--separator); }
+  .student-editor-form > details > fieldset > details { margin: 18px 0 0; border-style: dashed; background: var(--surface-secondary); }
+  .student-editor-form > details > fieldset > details > summary { min-height: 42px; padding: 9px 13px; font-size: 12px; }
+  .student-editor-form > details > fieldset > details > .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0 13px 14px; }
+  .student-editor-form > .actions { position: sticky; bottom: 14px; z-index: 12; justify-content: flex-end; margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--topbar-bg); box-shadow: var(--shadow-md); backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px); }
+}
