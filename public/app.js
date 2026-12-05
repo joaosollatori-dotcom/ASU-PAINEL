@@ -4309,7 +4309,7 @@ function enhancePage(route) {
   app.querySelectorAll("[data-edit-academic]").forEach(button=>button.onclick=()=>{
     const row=window.academicRows.find(item=>item.id===Number(button.dataset.editAcademic));const resource=button.dataset.resource;
     const source=$(resource==="years"?"#year-form":resource==="classes"?"#class-form":"#subject-form")||$("#class-subject-form");
-    const dialog=document.createElement("dialog");dialog.className=`academic-edit-dialog${resource==="classes"?" class-edit-dialog":""}`;const form=source.cloneNode(true);form.removeAttribute("id");form.removeAttribute("hidden");
+    const dialog=document.createElement("dialog");dialog.className=`academic-edit-dialog${resource==="classes"?" class-edit-dialog":resource==="subjects"?" subject-edit-dialog":""}`;const form=source.cloneNode(true);form.removeAttribute("id");form.removeAttribute("hidden");
     for(const control of form.elements){if(!control.name||control.name==="evaluationModes")continue;if(resource==="classes"&&control.name==="name")control.value=row.groupName||row.name;else if(resource==="classes"&&control.name==="section")control.value=row.section||"";else if(row[control.name]!=null)control.value=row[control.name];}
     const modeValues=evaluationModeValues(row.evaluationModes||row.evaluationMode);form.querySelectorAll('[name="evaluationModes"]').forEach(input=>{if(input.hasAttribute("data-evaluation-text"))input.value=modeValues.join(", ");else input.checked=modeValues.includes(input.value);});
     if(resource==="classes"){
@@ -4320,8 +4320,15 @@ function enhancePage(route) {
       if(accompaniment&&classesField){accompaniment.classList.add("class-edit-accompaniment");classesField.classList.add("class-edit-variations");editFields.append(accompaniment,classesField);form.insertBefore(editFields,form.querySelector(".actions"));}
       const heading=document.createElement("header");heading.className="class-edit-heading";heading.innerHTML=`<span class="class-edit-mark" aria-hidden="true">${icons.edit}</span><div><strong id="class-edit-title">Editar turma</strong><small>${esc(row.yearName||"Ano letivo")} · ${esc(row.groupName||row.name)}</small></div>`;heading.setAttribute("aria-labelledby","class-edit-title");dialog.setAttribute("aria-labelledby","class-edit-title");dialog.append(heading);
       form.classList.add("class-edit-form");
+    }else if(resource==="subjects"){
+      form.classList.add("subject-edit-form");
+      const heading=document.createElement("header");heading.className="subject-edit-heading";heading.innerHTML=`<span class="subject-edit-mark" aria-hidden="true">${icons.edit}</span><div><strong id="subject-edit-title">Editar matéria</strong><small>${esc(row.className||"Dados da matéria")}</small></div>`;dialog.setAttribute("aria-labelledby","subject-edit-title");dialog.append(heading);
+      const submit=form.querySelector('button:not([type="button"]):not([type="reset"])');let cancel=form.querySelector(".modal-cancel");if(!cancel){cancel=document.createElement("button");cancel.type="button";cancel.className="button-secondary modal-cancel";cancel.textContent="Cancelar";}const fields=document.createElement("div");fields.className="subject-edit-fields";
+      for(const child of [...form.children])if(child!==submit&&child!==cancel)fields.append(child);
+      form.prepend(fields);
+      if(submit){submit.replaceChildren("Salvar alterações");const actions=document.createElement("div");actions.className="actions subject-edit-actions";actions.append(submit,cancel);form.append(actions);}
     }
-    (form.querySelector('button[type="submit"]')||form.querySelector(".actions > button:not([type])"))?.replaceChildren("Salvar alterações");
+    if(resource!=="subjects")(form.querySelector('button[type="submit"]')||form.querySelector(".actions > button:not([type])"))?.replaceChildren("Salvar alterações");
     const cancel=form.querySelector(".modal-cancel");if(cancel)cancel.onclick=()=>dialog.close();
     dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();
     form.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(form);const raw=Object.fromEntries(data);for(const field of ["minGrade","minAttendance","year","capacity","schoolClass","teacher"])if(field in raw)raw[field]=raw[field]===""?null:Number(raw[field]);if(form.querySelector("[data-evaluation-modes],[data-evaluation-text]")){const evaluationModes=formEvaluationModes(form,data);if(evaluationModes.length<2)throw new Error("Selecione pelo menos duas formas de acompanhamento.");raw.evaluationModes=evaluationModes;delete raw.evaluationMode;}if(resource==="classes"){raw.variations=parseVariations(raw.variations);delete raw.hasVariations;}await request(`/api/v1/units/${currentUnit}/academic/${resource}/${row.id}`,{method:"PUT",body:JSON.stringify(raw)});dialog.close();toast("Cadastro atualizado.");await render();}catch(error){reportError(error);}};
