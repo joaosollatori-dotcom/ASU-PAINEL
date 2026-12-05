@@ -1399,6 +1399,22 @@ dialog form > .modal-cancel { grid-column: 1 / -1; width: 100%; margin-top: 4px;
 dialog { margin: auto; }
 dialog > form, dialog > .settings-inline-form, dialog > .panel { width: 100%; margin-inline: auto; }
 dialog form { width: 100%; align-content: start; justify-items: stretch; }
+.class-edit-dialog > .class-edit-heading { display: flex; align-items: center; gap: 14px; margin: 0 0 20px; padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--separator); }
+.class-edit-dialog .class-edit-mark { display: grid; flex: 0 0 44px; place-items: center; width: 44px; height: 44px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 13px; background: var(--accent-soft); color: var(--accent); }
+.class-edit-dialog .class-edit-mark svg { width: 20px; height: 20px; }
+.class-edit-dialog .class-edit-heading > div { display: grid; gap: 4px; min-width: 0; }
+.class-edit-dialog .class-edit-heading strong { color: var(--text); font-size: 19px; font-weight: 700; letter-spacing: -.025em; }
+.class-edit-dialog .class-edit-heading small { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.class-edit-dialog .class-edit-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.class-edit-dialog .class-edit-form > .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; width: 100%; }
+.class-edit-dialog .class-edit-paired-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px 24px; width: 100%; margin: 0; padding-top: 18px; border-top: 1px solid var(--separator); }
+.class-edit-dialog .class-edit-paired-fields > .evaluation-mode-field { grid-column: auto; min-width: 0; }
+.class-edit-dialog .class-edit-paired-fields > .class-edit-variations { min-width: 0; }
+@media (max-width: 960px) { .class-edit-dialog .class-edit-form > .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) {
+  .class-edit-dialog .class-edit-form > .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .class-edit-dialog .class-edit-paired-fields { gap: 12px; }
+}
 
 /* Diário de classe: abas, filtros e salvamento automático */
 .diary-tabs { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0 0 14px; padding: 4px; overflow-x: auto; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); scrollbar-width: thin; }
