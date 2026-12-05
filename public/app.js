@@ -1143,13 +1143,12 @@ function openEnrollmentCreateCard(studentId, classId) {
   const dialog=document.createElement("dialog");
   dialog.id="enrollment-create-card";
   dialog.className="enrollment-modal";
-  dialog.setAttribute("aria-label","Nova matrícula");
+  dialog.setAttribute("aria-labelledby","enrollment-create-title");
   const available=(ctx.classes||[]).filter(item=>item.available>0);
   const eligibleStudents=(ctx.students||[]).filter(person=>person.category==="Aluno");
-  dialog.innerHTML=`<div class="enrollment-action-head"><div><strong>Nova matrícula</strong><small>Vincule um participante a uma turma</small></div></div><form class="enrollment-action-form" id="enrollment-create-form"><label>Aluno<select name="student" required>${personOptions(eligibleStudents,Number(studentId))}</select></label><label>Turma<select name="schoolClass" required>${options(available.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(classId))}</select></label><label>Origem<input name="origin" value="Matrícula presencial" required></label><div class="enrollment-modal-actions"><button type="submit">Registrar matrícula</button><button type="button" class="button-secondary" data-close-enrollment>Cancelar</button></div></form>`;
+  dialog.innerHTML=`<header class="enrollment-create-heading"><span class="enrollment-create-mark" aria-hidden="true">${icons.reenroll}</span><div><strong id="enrollment-create-title">Nova matrícula</strong><small>Vincule um participante a uma turma</small></div></header><form class="enrollment-action-form enrollment-create-form" id="enrollment-create-form"><div class="enrollment-create-fields"><label>Aluno<select name="student" required>${personOptions(eligibleStudents,Number(studentId))}</select></label><label>Turma<select name="schoolClass" required>${options(available.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(classId))}</select></label><label>Origem<input name="origin" value="Matrícula presencial" required></label></div><div class="actions enrollment-modal-actions enrollment-create-actions"><button type="submit">Registrar matrícula</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form>`;
   document.body.append(dialog);
   enhanceClassPickers(dialog);
-  dialog.querySelectorAll("[data-close-enrollment]").forEach(button=>button.onclick=()=>dialog.close());
   dialog.onclick=event=>{if(event.target===dialog)dialog.close();};
   dialog.onclose=()=>dialog.remove();
   dialog.showModal();
