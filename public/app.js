@@ -2298,9 +2298,8 @@ function stockOverviewPanel(movements,items,people,uniforms) {
   const headers=movementHeaders(false);
   const rows=stockMovementRows(filterStockMovements(movements,params().get("from")||"",params().get("to")||"",""),items,people,false);
   const emptyRow=`<tr>${headers.map(()=>"<td>—</td>").join("")}</tr>`;
-  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-item aria-label="Cadastrar material" title="Cadastrar material">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir estoque" title="Imprimir estoque">${icons.print}</button></div>`;
-  const filterBar=`<form class="filter-panel stock-live-filter" id="stock-heading-filter"><label><input type="date" name="from" aria-label="Desde" value="${esc(params().get("from")||"")}"><span>Desde</span></label><label><input type="date" name="to" aria-label="Até" value="${esc(params().get("to")||"")}"><span>Até</span></label></form>`;
-  return {content:`${filterBar}${cards?`<section class="overview stock-summary">${cards}</section>`:""}<div class="stock-data-table">${table(headers,rows||emptyRow)}</div>`,actions:headingActions,dialogs:stockItemDialog(items)};
+  const headingActions=`<div class="actions page-heading-actions stock-heading-actions" data-heading-actions><form class="filter-panel stock-live-filter" id="stock-heading-filter" data-secondary-action><label><input type="date" name="from" aria-label="Desde" value="${esc(params().get("from")||"")}"><span>Desde</span></label><label><input type="date" name="to" aria-label="Até" value="${esc(params().get("to")||"")}"><span>Até</span></label></form><button type="button" class="icon-action" data-open-item aria-label="Cadastrar material" title="Cadastrar material">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir estoque" title="Imprimir estoque">${icons.print}</button></div>`;
+  return {content:`${cards?`<section class="overview stock-summary">${cards}</section>`:""}<div class="stock-data-table">${table(headers,rows||emptyRow)}</div>`,actions:headingActions,dialogs:stockItemDialog(items)};
 }
 
 function localIsoDate(date=new Date()) {
