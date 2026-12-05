@@ -3,7 +3,6 @@ import { logSchemaBootstrapFailure } from '../lib/telemetry';
 
 const STATEMENTS: string[] = [
   "SET search_path TO asu, public",
-  "CREATE TABLE IF NOT EXISTS notification_views (app_user BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, unit INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE, notification_key TEXT NOT NULL, viewed_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (app_user, unit, notification_key))",
   "CREATE TABLE IF NOT EXISTS permission_scopes (\n    code TEXT PRIMARY KEY CHECK (code IN ('OWN','CLASS','UNIT','NETWORK')),\n    name TEXT NOT NULL,\n    rank INTEGER NOT NULL\n)",
   "INSERT INTO permission_scopes(code,name,rank) VALUES\n    ('OWN','Somente registros próprios',10),\n    ('CLASS','Turmas vinculadas',30),\n    ('UNIT','Toda a unidade',60),\n    ('NETWORK','Todas as unidades',100)\nON CONFLICT (code) DO UPDATE SET name=excluded.name, rank=excluded.rank",
   "ALTER TABLE user_access ADD COLUMN IF NOT EXISTS scope TEXT",
@@ -115,6 +114,20 @@ const PEDAGOGICAL_KEY = 'pedagogical-20261203';
 const RLS_KEY = 'asu-rls-20261203';
 const LEGACY_KEY = 'lesson-plans-legacy-20261203';
 const SECTION_KEY = 'lesson-plans-section-20261203';
+const NOTIFICATION_VIEWS_KEY = 'notification-views-20261204';
+const PORTAL_SCHEMA_KEY = 'portal-schema-columns-20261205';
+const NOTIFICATION_VIEWS_STATEMENTS = [
+  "CREATE TABLE IF NOT EXISTS notification_views (app_user BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, unit INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE, notification_key TEXT NOT NULL, viewed_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (app_user, unit, notification_key))",
+];
+const PORTAL_SCHEMA_COLUMNS = [
+  "ALTER TABLE user_access ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'ACTIVE'",
+  "ALTER TABLE classes ADD COLUMN IF NOT EXISTS group_name TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE classes ADD COLUMN IF NOT EXISTS section TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE classes ADD COLUMN IF NOT EXISTS evaluation_mode TEXT NOT NULL DEFAULT 'Notas'",
+  "ALTER TABLE subjects ADD COLUMN IF NOT EXISTS evaluation_mode TEXT NOT NULL DEFAULT 'Notas'",
+  "UPDATE classes SET group_name = CASE WHEN name ~ '^(.+)[[:space:]]+[A-Za-z]$' THEN regexp_replace(name, '[[:space:]]+[A-Za-z]$', '') ELSE name END, section = CASE WHEN name ~ '^(.+)[[:space:]]+[A-Za-z]$' THEN upper(substring(name from '([A-Za-z])$')) ELSE '' END WHERE group_name = ''",
+  'CREATE INDEX IF NOT EXISTS classes_year_group_section_idx ON classes(year, lower(group_name), upper(section))',
+];
 
 // Bancos antigos criaram estas colunas como NOT NULL; o serviço passou a preenchê-las.
 const LEGACY_COLUMNS = [
@@ -178,6 +191,9 @@ export function ensurePedagogicalSchema(db: Database): Promise<void> {
     await apply(db).catch((error) => {
       logSchemaBootstrapFailure('pedagogical_schema', error);
     });
+    await runOnce(db, NOTIFICATION_VIEWS_KEY, NOTIFICATION_VIEWS_STATEMENTS).catch((error) => {
+      logSchemaBootstrapFailure('notification_views_table', error);
+    });
     await applyMaterials(db).catch((error) => {
       logSchemaBootstrapFailure('materials_schema', error);
     });
@@ -186,6 +202,9 @@ export function ensurePedagogicalSchema(db: Database): Promise<void> {
     });
     await runOnce(db, LEGACY_KEY, LEGACY_COLUMNS).catch((error) => {
       logSchemaBootstrapFailure('lesson_plans_legacy_columns', error);
+    });
+    await runOnce(db, PORTAL_SCHEMA_KEY, PORTAL_SCHEMA_COLUMNS).catch((error) => {
+      logSchemaBootstrapFailure('portal_schema_columns', error);
     });
     await runOnce(db, SECTION_KEY, SECTION_COLUMNS).catch((error) => {
       logSchemaBootstrapFailure('lesson_plans_section', error);

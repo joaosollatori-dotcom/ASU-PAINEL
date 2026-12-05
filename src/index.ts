@@ -89,7 +89,13 @@ app.get('/health/schema', async (c) => {
       to_regclass('asu.lesson_plan_versions') IS NOT NULL AS lesson_plan_versions,
       to_regclass('asu.lesson_records') IS NOT NULL AS lesson_records,
       to_regclass('asu.homework_assignments') IS NOT NULL AS homework_assignments,
-      to_regclass('asu.classroom_occurrences') IS NOT NULL AS classroom_occurrences
+      to_regclass('asu.classroom_occurrences') IS NOT NULL AS classroom_occurrences,
+      to_regclass('asu.notification_views') IS NOT NULL AS notification_views,
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'user_access' AND column_name = 'status') AS user_access_status,
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'classes' AND column_name = 'group_name') AS classes_group_name,
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'classes' AND column_name = 'section') AS classes_section,
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'classes' AND column_name = 'evaluation_mode') AS classes_evaluation_mode,
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'subjects' AND column_name = 'evaluation_mode') AS subjects_evaluation_mode
   `);
   const tables = Array.from(result as unknown as Record<string, unknown>[])[0] ?? {};
   return c.json({ ok: Object.values(tables).every(Boolean), tables });
