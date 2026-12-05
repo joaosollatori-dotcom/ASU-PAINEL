@@ -133,7 +133,7 @@ function enhanceDatalists(root = document) {
       input.setAttribute("aria-expanded", "true");
       toggle.setAttribute("aria-expanded", "true");
     };
-    input.addEventListener("click", () => open(true));
+    input.addEventListener("focus", close);
     input.addEventListener("input", () => open(true));
     input.addEventListener("keydown", event => {
       if (event.key === "Escape") { close(); return; }
