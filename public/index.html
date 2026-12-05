@@ -20,9 +20,9 @@
       } catch {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=now-20261204-21">
+  <link rel="stylesheet" href="style.css?v=now-20261204-25">
   <script src="preview-api.js?v=asu-hig-20261204-2" defer></script>
-  <script src="app.js?v=now-20261204-20" defer></script>
+  <script src="app.js?v=now-20261204-25" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#app">Pular para o conteúdo</a>
@@ -107,19 +107,23 @@
             </div>
           </div>
 
-          <div class="notification-shell">
+          <div class="notification-shell" id="notification-shell">
+            <div class="notification-capsule">
             <button type="button" class="icon-button notification-bell" id="notification-bell" aria-label="Notificações" title="Notificações" aria-expanded="false" aria-controls="notification-panel" hidden>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
                 <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
               </svg>
-              <span class="notification-badge" id="notification-badge" hidden></span>
-              <span class="notification-summary" id="notification-summary"></span>
+            </button>
+            <span class="notification-badge" id="notification-badge" hidden></span>
+            <span class="notification-summary" id="notification-summary"><span class="notification-ticker-current"></span><span class="notification-ticker-next" hidden></span></span>
+            <button type="button" class="notification-mark-viewed" id="notification-mark-viewed" aria-label="Marcar todas as notificações como visualizadas" title="Marcar todas como visualizadas">
               <svg class="notification-trailing-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"></path>
                 <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5 0 8.7 4.1 10 7-.5 1.1-1.4 2.3-2.5 3.3M6.2 6.2C4.1 7.5 2.6 9.8 2 12c1.3 2.9 5 7 10 7 1 0 2-.2 2.9-.5"></path>
               </svg>
             </button>
+            </div>
             <div class="notification-panel" id="notification-panel" role="region" aria-label="Notificações" hidden></div>
           </div>
         </div>

@@ -22,6 +22,10 @@ const optionalDate = z.union([z.string(), z.null()]).optional().transform((value
   return value;
 });
 
+export const notificationViewsInputSchema = z.object({
+  keys: z.array(z.string().regex(/^[a-z0-9:_-]{1,120}$/)).max(100),
+});
+
 export const guardianInputSchema = z.object({
   name: optionalText,
   email: optionalText,

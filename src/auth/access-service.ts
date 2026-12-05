@@ -918,9 +918,9 @@ export async function permissionCatalog(db: Database): Promise<Row[]> {
 export async function invitations(db: Database, context: AuthContext): Promise<Row[]> {
   await requirePermission(context, 'users.read');
   let rows = await query<Row>(db, sql`
-    SELECT i.id, coalesce(pi.email, '') email, coalesce(pi.full_name, '') person_name,
+    SELECT i.id, i.person, coalesce(pi.email, '') email, coalesce(pi.full_name, '') person_name,
            i.unit, u.name unit_name, i.profile, ap.name profile_name, i.status,
-           i.expires_at, i.created_at, i.created_by, i.approved_by
+           i.expires_at, i.valid_from, i.valid_until, i.created_at, i.created_by, i.approved_by
     FROM access_invitations i
     JOIN units u ON u.id = i.unit
     JOIN access_profiles ap ON ap.id = i.profile
@@ -973,6 +973,45 @@ export async function createInvitation(
     status,
   }, { ip: c.get('ip'), userAgent: c.get('userAgent') });
   return invitationView((await invitationById(db, created.id))!, created.code, link);
+}
+
+export async function updateInvitation(
+  c: Context<AppEnv>, db: Database, config: AppConfig, context: AuthContext, id: number, input: any,
+): Promise<Row> {
+  await requirePermission(context, 'users.invite');
+  const current = await invitationById(db, id);
+  if (!current) throw new NotFoundError('Convite não encontrado.');
+  const unit = Number(current.unit);
+  await requireUnitAccess(context, unit);
+  if (['ACCEPTED', 'CANCELLED', 'EXPIRED'].includes(string(current.status))) throw new BusinessError('Este convite não pode mais ser editado.');
+  if (Number(input.unit) !== unit) throw new BusinessError('O convite deve permanecer na unidade atual.');
+  const person = await personRow(db, unit, Number(input.personId));
+  if (!person) throw new NotFoundError('Pessoa não encontrada nesta unidade.');
+  const profileId = Number(input.profileId);
+  const profile = await row<Row>(db, sql`SELECT id FROM access_profiles WHERE id = ${profileId} AND active`);
+  if (!profile) throw new BusinessError('Perfil inválido. Selecione um dos perfis de acesso disponíveis.');
+  if (!(await canManageProfileInUnit(db, context, unit, profileId))) throw new AccessDeniedError('Você não pode conceder este perfil. Escolha um perfil permitido para sua unidade.');
+  const email = firstNonBlank(input.email, person.email);
+  if (blank(email)) throw new BusinessError('Informe o e-mail de acesso.');
+  const identityId = await upsertIdentity(db, string(person.name), email, null, string(person.phone), parseDateOrNull(person.birth));
+  const approval = await requiresApprovalInUnit(db, context, unit, profileId);
+  const status = approval ? 'PENDING_APPROVAL' : 'APPROVED';
+  const code = randomCode();
+  const token = randomToken();
+  await db.execute(sql`
+    UPDATE access_invitations SET person_identity = ${identityId}, person = ${Number(input.personId)}, profile = ${profileId},
+      valid_from = ${input.validFrom ?? null}, valid_until = ${input.validUntil ?? null},
+      status = ${status}, approved_by = ${approval ? null : context.userId}::uuid,
+      token_hash = ${await sha256Hex(token)}, code_hash = ${await sha256Hex(code)},
+      expires_at = now() + (${config.inviteExpiryDays} * interval '1 day')
+    WHERE id = ${id}
+  `);
+  const link = approval ? null : await trySendInvite(db, config, id, email);
+  await auditFromContext(db, context, 'INVITATION_UPDATED', 'access_invitation', String(id),
+    { email: maskEmail(string(current.email)), profile: Number(current.profile), status: string(current.status) },
+    { email: maskEmail(email), profile: profileId, status }, { ip: c.get('ip'), userAgent: c.get('userAgent') });
+  invalidateAccessCache();
+  return invitationView((await invitationById(db, id))!, code, link);
 }
 
 export async function approveInvitation(
@@ -1508,9 +1547,9 @@ async function emailForInvitation(db: Database, id: number): Promise<string> {
 
 async function invitationById(db: Database, id: number): Promise<Row | null> {
   return row<Row>(db, sql`
-    SELECT i.id, coalesce(pi.email, '') email, coalesce(pi.full_name, '') person_name,
+    SELECT i.id, i.person, coalesce(pi.email, '') email, coalesce(pi.full_name, '') person_name,
            i.unit, u.name unit_name, i.profile, ap.name profile_name, i.status,
-           i.expires_at, i.created_at, i.created_by, i.approved_by
+           i.expires_at, i.valid_from, i.valid_until, i.created_at, i.created_by, i.approved_by
     FROM access_invitations i
     JOIN units u ON u.id = i.unit
     JOIN access_profiles ap ON ap.id = i.profile
@@ -1522,6 +1561,7 @@ async function invitationById(db: Database, id: number): Promise<Row | null> {
 function invitationView(entry: Row, code: string | null, link: string | null): Row {
   return {
     id: Number(entry.id),
+    personId: entry.person == null ? null : Number(entry.person),
     email: string(entry.email),
     personName: string(entry.person_name),
     unitId: Number(entry.unit),
@@ -1530,6 +1570,8 @@ function invitationView(entry: Row, code: string | null, link: string | null): R
     profileName: string(entry.profile_name),
     status: string(entry.status),
     expiresAt: timestamp(entry.expires_at),
+    validFrom: dateOnly(entry.valid_from),
+    validUntil: dateOnly(entry.valid_until),
     createdAt: timestamp(entry.created_at),
     createdBy: string(entry.created_by),
     approvedBy: string(entry.approved_by),

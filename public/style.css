@@ -214,18 +214,25 @@ hr { height: 1px; margin: 16px 0; border: 0; background: var(--separator); }
 .topbar-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; min-width: 0; }
 .school-switch { display: flex; align-items: center; gap: 7px; }
 .school-switch select { width: 156px; min-width: 136px; max-width: 190px; min-height: 44px; padding-block: 7px; padding-inline: 14px 34px; border-radius: 17px; font-size: 13px; }
-.notification-bell { position: relative; display: flex; align-items: center; gap: 16px; width: 100%; max-width: 100%; min-width: 0; height: 44px; flex: 1 1 auto; padding: 0 12px 0 14px; border: 1px solid var(--separator); border-radius: 18px; background: var(--surface); text-align: left; }
-.notification-bell > svg:first-child { width: 20px; height: 20px; flex: 0 0 20px; }
+.notification-capsule { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; height: 44px; padding: 0 8px 0 10px; border: 1px solid var(--separator); border-radius: 18px; background: var(--surface); }
+.notification-bell { position: relative; display: grid; place-items: center; width: 24px; height: 36px; min-height: 36px; flex: 0 0 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-secondary); box-shadow: none; }
+.notification-bell:hover, .notification-mark-viewed:hover { background: transparent !important; color: var(--text-secondary); box-shadow: none; }
+.notification-bell > svg:first-child { width: 20px; height: 20px; }
 .notification-shell { position: relative; display: flex; align-items: center; flex: 0 0 clamp(260px, 26vw, 350px); width: clamp(260px, 26vw, 350px); min-width: 0; max-width: 100%; }
-.notification-summary { position: relative; display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: 13px; font-weight: 550; text-overflow: clip; white-space: nowrap; }
+.notification-summary { position: relative; display: block; flex: 1 1 auto; min-width: 0; height: 20px; overflow: hidden; color: var(--text-secondary); font-size: 13px; font-weight: 550; white-space: nowrap; }
+.notification-summary > span { position: absolute; inset: 0 auto auto 0; display: block; width: max-content; max-width: none; line-height: 20px; white-space: nowrap; }
+.notification-summary > span[hidden] { display: none; }
+.notification-mark-viewed { display: grid; place-items: center; width: 28px; height: 34px; min-height: 34px; flex: 0 0 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-tertiary); box-shadow: none; }
+.notification-mark-viewed svg { width: 18px; height: 18px; }
 .notification-trailing-icon { width: 18px; height: 18px; flex: 0 0 18px; color: var(--text-tertiary); }
-.notification-bell .notification-badge { position: absolute; top: 3px; left: 16px; right: auto; display: grid; place-items: center; min-width: 14px; height: 14px; padding: 0 3px; border: 1px solid var(--surface); border-radius: 999px; background: #ff453a; color: #fff; font-size: 9px; line-height: 1; }
-.notification-shell > .notification-bell { display: flex; width: 100%; flex: 1 1 auto; }
+.notification-capsule .notification-badge { position: absolute; z-index: 2; top: 2px; left: 22px; right: auto; display: grid; place-items: center; min-width: 14px; height: 14px; padding: 0 3px; border: 1px solid var(--surface); border-radius: 999px; background: #ff453a; color: #fff; font-size: 9px; line-height: 1; }
+.notification-capsule > .notification-bell { display: grid; }
 .notification-panel { position: fixed; z-index: 82; width: min(320px, calc(100vw - 24px)); padding: 8px; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); }
 .notification-panel[hidden] { display: none; }
 .notification-panel-head { padding: 4px 8px 8px; font-size: 13px; }
 .notification-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.notification-list a { display: block; padding: 9px 10px; border-radius: 9px; background: var(--fill); color: var(--text-secondary); font-size: 13px; line-height: 1.4; text-decoration: none; }
+.notification-list a { display: grid; gap: 4px; padding: 9px 10px; border-radius: 9px; background: var(--fill); color: var(--text-secondary); font-size: 13px; line-height: 1.4; text-decoration: none; }
+.notification-list a small { color: var(--text-tertiary); font-size: 10px; }
 .notification-list a:hover, .notification-list a:focus-visible { background: var(--accent-soft); color: var(--accent); }
 .notification-empty { margin: 0; padding: 4px 8px; color: var(--text-tertiary); font-size: 13px; }
 .notification-badge { position: absolute; top: 1px; right: 1px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-contrast); font-size: 11px; font-weight: 700; pointer-events: none; }
@@ -365,6 +372,11 @@ label { display: grid; gap: 6px; color: var(--text-secondary); font-size: 13px; 
 form.panel label > .field-caption, .form-grid label > .field-caption { display: flex; align-items: flex-end; min-height: 36px; }
 .form-grid small, form.panel label small { color: var(--text-tertiary); font-size: 11px; font-weight: 400; line-height: 1.4; }
 .tag-field { grid-column: 1 / -1; display: grid; gap: 6px; color: var(--text-secondary); font-size: 13px; font-weight: 500; }
+.variation-field { grid-column: 1 / -1; display: grid; gap: 8px; }
+.variation-field[hidden] { display: none; }
+.variation-field > small { color: var(--text-tertiary); font-size: 11px; line-height: 1.4; }
+.variation-toggle { display: flex; align-items: center; gap: 9px; min-height: 40px; }
+.variation-toggle input { flex: 0 0 auto; }
 .tag-field > .field-caption { display: flex; align-items: flex-end; min-height: 36px; }
 .tag-field.is-invalid .tag-entry input { border-color: #d92d20; }
 .tag-entry input { width: 100%; }
@@ -536,6 +548,20 @@ body.auth-mode .content-frame { width: 100%; max-width: 460px; padding: 0; }
 /* Diálogos: todos os modais usam o conteúdo como base, com limites de viewport e respiro. */
 dialog { box-sizing: border-box; width: var(--modal-width); height: fit-content; min-width: min(20rem, var(--modal-width)); max-width: var(--modal-width); max-height: 90vh; max-height: var(--modal-max-height); margin: auto; padding: var(--modal-padding); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--separator); border-radius: var(--radius-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
 dialog::backdrop { background: rgba(0, 0, 0, .36); backdrop-filter: blur(4px); }
+dialog > header, dialog > .enrollment-action-head, dialog > h2 { margin: 0 0 16px; padding: 0; border: 0; }
+dialog > header, dialog > .enrollment-action-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+dialog > .enrollment-action-head strong, dialog > header strong { color: var(--text); font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
+dialog > h2 { font-size: 20px; letter-spacing: -.025em; }
+dialog > form, dialog > .settings-inline-form, dialog > .panel { width: 100%; margin: 0; }
+dialog form.panel, dialog form.stacked-form, dialog .settings-inline-form { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+dialog form:not(.filter-panel), dialog form.panel:not(.filter-panel), dialog form.stacked-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+dialog > form > [class$="-grid"], dialog > form > fieldset, dialog > form > .actions, dialog > form > .settings-inline-actions, dialog > form > .form-actions,
+dialog > form > .variation-toggle, dialog > form > .variation-field, dialog > form > .tag-field, dialog > form > .resource-field,
+dialog > form > p, dialog > form > .notice { grid-column: 1 / -1; }
+dialog > form > .form-grid { width: 100%; }
+dialog form label { min-width: 0; }
+dialog .file-control { min-width: 0; }
+dialog form .tag-field > .field-caption { min-height: 0; }
 .person-dialog .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .role-card { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
@@ -553,7 +579,6 @@ dialog::backdrop { background: rgba(0, 0, 0, .36); backdrop-filter: blur(4px); }
 .history-bulk-actions { display: flex; justify-content: flex-end; gap: 10px; }
 #stock-movement-dialog #movement-form, #uniform-dialog #uniform-form { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 form.panel > label.variation-field { grid-column: 1 / -1; }
-.variation-field textarea { min-height: 96px; resize: vertical; }
 .print-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .print-dialog fieldset { padding: 12px 14px; }
 .print-checks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
@@ -624,9 +649,10 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .topbar-heading { display: none !important; }
   .topbar-leading { flex: 0 0 auto; gap: 8px; }
   .notification-shell { width: 40px; flex: 0 0 40px; }
-  .notification-summary, .notification-trailing-icon { display: none; }
-  .notification-bell { justify-content: center; width: 40px; max-width: 40px; height: 40px; flex: 0 0 40px; padding: 0; border-color: transparent; border-radius: 50%; background: transparent; }
-  .notification-bell .notification-badge { position: absolute; top: 2px; left: auto; right: 2px; width: 9px; min-width: 9px; height: 9px; padding: 0; border: 1.5px solid var(--surface); border-radius: 50%; background: #ff453a; font-size: 0; }
+  .notification-capsule { justify-content: center; width: 40px; height: 40px; gap: 0; padding: 0; border-color: transparent; border-radius: 50%; background: transparent; }
+  .notification-summary, .notification-mark-viewed { display: none; }
+  .notification-bell { width: 40px; height: 40px; min-height: 40px; flex-basis: 40px; }
+  .notification-capsule .notification-badge { top: 2px; left: auto; right: 2px; width: 9px; min-width: 9px; height: 9px; padding: 0; border: 1.5px solid var(--surface); border-radius: 50%; font-size: 0; }
   .topbar { margin-left: var(--sidebar-gap); padding-inline: var(--page-gutter); }
   .topbar-actions { flex: 0 0 auto; gap: 3px; }
   .topbar .account-menu { width: 40px; flex: 0 0 40px; }
@@ -666,6 +692,7 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .dashboard-block { padding: 16px; }
   form.panel, form.panel:not(.filter-panel), .form-grid, .filter-panel { grid-template-columns: minmax(0, 1fr); }
   form.panel { padding: 16px; gap: 14px; }
+  dialog form:not(.filter-panel), dialog form.panel:not(.filter-panel), dialog form.stacked-form { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   dialog .form-grid,
   dialog .settings-inline-grid,
   dialog .print-config-grid,
@@ -1240,6 +1267,17 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
 .application-result:hover, .application-result:focus-visible { background: var(--accent-soft); color: var(--accent); }
 .picker-with-list { display: grid; grid-template-columns: minmax(0, 1fr) 36px; gap: 6px; align-items: center; }
 .picker-with-list select { width: 36px; min-width: 36px; padding: 0 4px; }
+.picker-with-list.has-system-list { grid-template-columns: minmax(0, 1fr); }
+.system-list-picker { position: relative; display: flex; min-width: 0; width: 100%; align-items: center; }
+.system-list-picker > input { width: 100%; padding-right: 42px; }
+.system-list-toggle { position: absolute; right: 3px; display: grid; place-items: center; width: 34px; min-height: 34px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); box-shadow: none; }
+.system-list-toggle:hover, .system-list-toggle:focus-visible { background: var(--fill); color: var(--text); }
+.system-list-toggle svg { width: 16px; height: 16px; }
+.system-list-menu { position: absolute; z-index: 1200; top: calc(100% + 5px); right: 0; left: 0; display: grid; gap: 2px; max-height: min(240px, 35dvh); overflow-y: auto; padding: 5px; border: 1px solid var(--separator-strong); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-lg, 0 12px 32px rgba(0,0,0,.24)); }
+.system-list-menu[hidden] { display: none; }
+.system-list-option { justify-content: flex-start; width: 100%; min-height: 36px; padding: 7px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text); box-shadow: none; text-align: left; font-weight: 500; }
+.system-list-option:hover, .system-list-option:focus-visible { background: var(--fill); color: var(--text); }
+.system-list-empty { padding: 10px; color: var(--text-secondary); font-size: 13px; }
 .uniform-submit { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; background: var(--accent); color: #fff; border-color: var(--accent); }
 .uniform-submit:hover, .uniform-submit:focus-visible { background: var(--accent-strong, var(--accent)); color: #fff; filter: brightness(.95); }
 .uniform-submit svg { width: 16px; height: 16px; }

@@ -1,14 +1,43 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../types';
 import { requirePermission } from '../auth/middleware';
+import { query, sql, transaction } from '../db/client';
+import { eventInputSchema, movementInputSchema, notificationViewsInputSchema, parseBody, stockItemInputSchema } from '../lib/validation';
+import { AccessDeniedError } from '../lib/errors';
 import { fileResponse, noContent } from '../lib/http';
-import { eventInputSchema, movementInputSchema, stockItemInputSchema } from '../lib/validation';
-import { parseBody } from '../lib/validation';
 import { createItem, items, move, movements, removeItem, removeMovement, updateItem, updateMovement } from '../services/stock';
 import { create as createEvent, list as listEvents, remove as removeEvent, update as updateEvent } from '../services/events';
 import { create as createGallery, file as galleryFile, list as listGallery, remove as removeGallery } from '../services/gallery';
 
 export const resources = new Hono<AppEnv>();
+
+resources.get('/api/v1/units/:unitId/notification-views', requirePermission('profile.read'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const auth = c.get('auth');
+  if (!auth.allowedUnits.includes(unit) && !auth.networkAdmin) throw new AccessDeniedError('Você não pode consultar notificações desta unidade.');
+  if (!auth.appUserId) return c.json({ keys: [] });
+  const rows = await query<{ notificationKey: string }>(c.get('db'), sql`
+    SELECT notification_key AS "notificationKey" FROM notification_views
+    WHERE app_user = ${auth.appUserId} AND unit = ${unit}
+  `);
+  return c.json({ keys: rows.map((row) => row.notificationKey) });
+});
+
+resources.post('/api/v1/units/:unitId/notification-views', requirePermission('profile.read'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const auth = c.get('auth');
+  if (!auth.allowedUnits.includes(unit) && !auth.networkAdmin) throw new AccessDeniedError('Você não pode atualizar notificações desta unidade.');
+  if (!auth.appUserId) return c.json({ viewed: 0 });
+  const { keys } = await parseBody(c, notificationViewsInputSchema);
+  await transaction(c.get('db'), async (tx) => {
+    for (const key of keys) await query(tx, sql`
+      INSERT INTO notification_views (app_user, unit, notification_key)
+      VALUES (${auth.appUserId}, ${unit}, ${key})
+      ON CONFLICT (app_user, unit, notification_key) DO UPDATE SET viewed_at = now()
+    `);
+  });
+  return c.json({ viewed: keys.length });
+});
 
 resources.get('/api/v1/units/:unitId/stock/items', requirePermission('stock.read'), async (c) =>
   c.json(await items(c.get('db'), Number(c.req.param('unitId')))),

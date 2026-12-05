@@ -30,6 +30,7 @@ import {
   resendInvitation,
   resetOperationalData,
   updateAccess,
+  updateInvitation,
   updateUserPermissions,
   userPermissions,
   users,
@@ -68,6 +69,11 @@ access.get('/api/v1/access/invitations', requirePermission('users.read'), async 
 access.post('/api/v1/access/invitations', requirePermission('users.invite'), async (c) => {
   const input = await parseBody(c, invitationAdminInputSchema);
   return c.json(await createInvitation(c, c.get('db'), config(c.env), c.get('auth'), input));
+});
+
+access.put('/api/v1/access/invitations/:id', requirePermission('users.invite'), async (c) => {
+  const input = await parseBody(c, invitationAdminInputSchema);
+  return c.json(await updateInvitation(c, c.get('db'), config(c.env), c.get('auth'), Number(c.req.param('id')), input));
 });
 
 access.post('/api/v1/access/invitations/:id/approve', requirePermission('users.approve'), async (c) =>

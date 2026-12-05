@@ -264,6 +264,13 @@ export const appUsers = pgTable('app_users', {
   photoUpdatedAt: timestamp('photo_updated_at', { withTimezone: true }),
 });
 
+export const notificationViews = pgTable('notification_views', {
+  appUser: bigint('app_user', { mode: 'number' }).notNull(),
+  unit: integer('unit').notNull(),
+  notificationKey: text('notification_key').notNull(),
+  viewedAt: timestamp('viewed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.appUser, table.unit, table.notificationKey] })]);
+
 export const userPeople = pgTable(
   'user_people',
   {

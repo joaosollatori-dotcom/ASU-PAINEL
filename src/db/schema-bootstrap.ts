@@ -2,6 +2,7 @@ import { sql, type Database } from './client';
 
 const STATEMENTS: string[] = [
   "SET search_path TO asu, public",
+  "CREATE TABLE IF NOT EXISTS notification_views (app_user BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, unit INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE, notification_key TEXT NOT NULL, viewed_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (app_user, unit, notification_key))",
   "CREATE TABLE IF NOT EXISTS permission_scopes (\n    code TEXT PRIMARY KEY CHECK (code IN ('OWN','CLASS','UNIT','NETWORK')),\n    name TEXT NOT NULL,\n    rank INTEGER NOT NULL\n)",
   "INSERT INTO permission_scopes(code,name,rank) VALUES\n    ('OWN','Somente registros próprios',10),\n    ('CLASS','Turmas vinculadas',30),\n    ('UNIT','Toda a unidade',60),\n    ('NETWORK','Todas as unidades',100)\nON CONFLICT (code) DO UPDATE SET name=excluded.name, rank=excluded.rank",
   "ALTER TABLE user_access ADD COLUMN IF NOT EXISTS scope TEXT",

@@ -27,6 +27,9 @@ let loginChallenge = null;
 const LOGIN_CHALLENGE_KEY = "asu-login-challenge";
 const DEFAULT_OTP_MS = 60 * 60 * 1000;
 let verifyCountdownTimer = null;
+let notificationTickerTimer = null;
+let notificationTickerSignature = "";
+let activeNotifications = [];
 let renderVersion = 0;
 let activeHash = location.hash;
 let restoringHash = false;
@@ -51,11 +54,137 @@ const parseVariations = value => [...new Set(String(value||"").split(/\r?\n|,/).
 const bindVariationFields = scope => scope.querySelectorAll("[data-variations-toggle]").forEach(toggle=>{
   const field=toggle.closest("form")?.querySelector("[data-variations-field]");
   if(!field)return;
-  const update=()=>{field.hidden=!toggle.checked;if(!toggle.checked){const control=field.querySelector("input,textarea");if(control)control.value="";}};
+  const update=()=>{field.hidden=!toggle.checked;if(!toggle.checked){field.querySelectorAll('input[type="hidden"],textarea').forEach(control=>control.value="");field.querySelector(".tag-list")?.replaceChildren();const entry=field.querySelector(".tag-entry-input");if(entry)entry.value="";}};
   toggle.onchange=update;update();
 });
 const comboOptions = combo => [...(combo?.querySelectorAll("[data-combo-value]") || [])];
 const comboVisibleOptions = combo => comboOptions(combo).filter(option => !option.hidden);
+function enhanceModalDatalists(root = document) {
+  const dialogs = root.matches?.("dialog") ? [root] : [...(root.querySelectorAll?.("dialog") || [])];
+  for (const dialog of dialogs) {
+    for (const input of dialog.querySelectorAll('input[list]')) {
+      const datalist = document.getElementById(input.getAttribute("list"));
+      if (!datalist || input.dataset.systemListEnhanced === "true") continue;
+      input.dataset.systemListEnhanced = "true";
+      input.dataset.systemListId = datalist.id;
+      input.removeAttribute("list");
+      input.setAttribute("role", "combobox");
+      input.setAttribute("aria-autocomplete", "list");
+      input.setAttribute("aria-expanded", "false");
+      const oldPicker = input.closest(".picker-with-list");
+      oldPicker?.querySelector("select[data-uniform-pick]")?.remove();
+      oldPicker?.classList.add("has-system-list");
+      const picker = document.createElement("div");
+      picker.className = "system-list-picker";
+      const menu = document.createElement("div");
+      menu.className = "system-list-menu";
+      menu.id = `system-list-${Math.random().toString(36).slice(2, 10)}`;
+      menu.setAttribute("role", "listbox");
+      const toggle = document.createElement("button");
+      toggle.className = "system-list-toggle";
+      toggle.type = "button";
+      toggle.setAttribute("aria-label", "Mostrar opções");
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-controls", menu.id);
+      toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 6 4.5 4 4.5-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      input.setAttribute("aria-controls", menu.id);
+      input.before(picker);
+      picker.append(input, toggle, menu);
+      const close = () => {
+        menu.hidden = true;
+        input.setAttribute("aria-expanded", "false");
+        toggle.setAttribute("aria-expanded", "false");
+      };
+      const refresh = (filter = true) => {
+        const term = filter ? input.value.trim().toLocaleLowerCase("pt-BR") : "";
+        const entries = [...datalist.querySelectorAll("option")]
+          .map(option => ({ value: option.value, label: option.label || option.textContent.trim() || option.value, id: option.dataset.id }))
+          .filter((entry, index, all) => entry.value && all.findIndex(candidate => candidate.value === entry.value) === index)
+          .filter(entry => !term || entry.value.toLocaleLowerCase("pt-BR").includes(term) || entry.label.toLocaleLowerCase("pt-BR").includes(term));
+        menu.replaceChildren();
+        if (!entries.length) {
+          const empty = document.createElement("div");
+          empty.className = "system-list-empty";
+          empty.textContent = "Nenhuma opção encontrada";
+          menu.append(empty);
+          return;
+        }
+        for (const entry of entries) {
+          const option = document.createElement("button");
+          option.type = "button";
+          option.className = "system-list-option";
+          option.setAttribute("role", "option");
+          option.textContent = entry.label;
+          option.dataset.value = entry.value;
+          if (entry.id) option.dataset.id = entry.id;
+          option.addEventListener("mousedown", event => event.preventDefault());
+          option.addEventListener("click", () => {
+            input.value = entry.value;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+            close();
+            input.focus({ preventScroll: true });
+          });
+          menu.append(option);
+        }
+      };
+      const open = (filter = true) => {
+        refresh(filter);
+        menu.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+        toggle.setAttribute("aria-expanded", "true");
+      };
+      input.addEventListener("focus", () => open(true));
+      input.addEventListener("input", () => open(true));
+      input.addEventListener("keydown", event => {
+        if (event.key === "Escape") { close(); return; }
+        if (event.key === "Enter" && !menu.hidden) {
+          const active = menu.querySelector("[role=option]:focus") || menu.querySelector("[role=option]");
+          if (active) { event.preventDefault(); active.click(); }
+          return;
+        }
+        if (event.key === "ArrowDown" && menu.hidden) { event.preventDefault(); open(true); return; }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          const options = [...menu.querySelectorAll("[role=option]")];
+          if (!options.length) return;
+          event.preventDefault();
+          const active = options.indexOf(document.activeElement);
+          options[Math.max(0, Math.min(options.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)))].focus();
+        }
+      });
+      toggle.addEventListener("click", () => {
+        if (!menu.hidden) { close(); return; }
+        input.focus({ preventScroll: true });
+        open(false);
+      });
+      menu.addEventListener("keydown", event => {
+        if (event.key === "Escape") { event.preventDefault(); close(); input.focus({ preventScroll: true }); }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          const options = [...menu.querySelectorAll("[role=option]")];
+          if (!options.length) return;
+          event.preventDefault();
+          const active = options.indexOf(document.activeElement);
+          options[Math.max(0, Math.min(options.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)))].focus();
+        }
+      });
+      picker.addEventListener("focusout", event => { if (!picker.contains(event.relatedTarget)) close(); });
+      picker._refreshSystemList = refresh;
+    }
+    for (const picker of dialog.querySelectorAll(".system-list-picker")) picker._refreshSystemList?.(true);
+  }
+}
+const modalListObserver = new MutationObserver(records => {
+  for (const record of records) {
+    for (const node of record.addedNodes) if (node.nodeType === Node.ELEMENT_NODE) enhanceModalDatalists(node);
+    const datalist = record.target.nodeType === Node.ELEMENT_NODE
+      ? (record.target.matches("datalist") ? record.target : record.target.closest("datalist"))
+      : null;
+    if (datalist) document.querySelectorAll(".system-list-picker").forEach(picker => {
+      if (picker.querySelector("input")?.dataset.systemListId === datalist.id) picker._refreshSystemList?.(true);
+    });
+  }
+});
+modalListObserver.observe(document.body, { childList: true, subtree: true });
 const setComboActive = (combo, index) => {
   const options = comboVisibleOptions(combo);
   options.forEach(option => option.classList.remove("is-active"));
@@ -1106,32 +1235,70 @@ function syncShell() {
 async function syncNotifications() {
   const bell = $("#notification-bell");
   const badge = $("#notification-badge");
-  const summaryText = $("#notification-summary");
+  const shell = $("#notification-shell");
   const panel = $("#notification-panel");
   if (!bell || !badge || !panel) return;
-  if (!auth?.selectedUnit) { bell.hidden = true; badge.hidden = true; closeNotificationPanel(); panel.innerHTML = ""; return; }
+  if (!auth?.selectedUnit) { shell.hidden = true; bell.hidden = true; badge.hidden = true; closeNotificationPanel(); panel.innerHTML = ""; return; }
   const alerts = [];
   try {
     const uniforms = await request(`/api/v1/units/${currentUnit}/uniforms`).catch(() => []);
     const pending = uniforms.filter(item => item.status === "Solicitado").length;
-    if (pending) alerts.push({ label: `${pending} solicitação(ões) de uniforme aguardando autorização`, href: "almoxarifado?tab=solicitacoes", title: "Abrir solicitações do estoque" });
+    if (pending) alerts.push({ key:`uniforms-pending:${uniforms.filter(item=>item.status==="Solicitado").map(item=>item.id).sort((a,b)=>a-b).join("-")}`, label: `${pending} solicitação(ões) de uniforme aguardando autorização`, href: "almoxarifado?tab=solicitacoes", title: "Abrir solicitações do estoque" });
   } catch {}
   try {
     const dashboardData = await request("/api/v1/dashboard").catch(() => null);
     const unit = (dashboardData?.units || []).find(item => Number(item.id) === currentUnit) || {};
-    if (unit.subjects_without_teacher) alerts.push({ label: `${unit.subjects_without_teacher} matéria(s) sem professor atribuído`, href: "disciplinas", title: "Abrir matérias" });
-    if (!unit.students) alerts.push({ label: "Nenhum participante cadastrado nesta unidade", href: "alunos", title: "Abrir participantes" });
+    if (unit.subjects_without_teacher) alerts.push({ key:`subjects-without-teacher:${unit.subjects_without_teacher}`, label: `${unit.subjects_without_teacher} matéria(s) sem professor atribuído`, href: "disciplinas", title: "Abrir matérias" });
+    if (!unit.students) alerts.push({ key:"no-students", label: "Nenhum participante cadastrado nesta unidade", href: "alunos", title: "Abrir participantes" });
   } catch {}
-  const count = alerts.length;
+  shell.hidden = false;
+  let viewed=new Set();
+  try { viewed=new Set((await request(`/api/v1/units/${currentUnit}/notification-views`)).keys||[]); } catch {}
+  activeNotifications=alerts.map(alert=>({...alert,viewed:viewed.has(alert.key)}));
+  const unread=activeNotifications.filter(alert=>!alert.viewed).length;
   bell.hidden = false;
-  badge.hidden = !count;
-  badge.textContent = String(count);
-  const summary = count ? `${count} notificação(ões) pendente(s)` : "Nenhuma notificação pendente";
-  if(summaryText)summaryText.textContent=alerts[0]?.label||summary;
-  bell.setAttribute("aria-label", summary);
-  bell.title = alerts[0]?.label||summary;
-  panel.innerHTML = `<div class="notification-panel-head"><strong>Notificações</strong></div>${count ? `<ul class="notification-list">${alerts.map(alert => `<li><a href="#${esc(alert.href)}" title="${esc(alert.title)}">${esc(alert.label)}</a></li>`).join("")}</ul>` : '<p class="notification-empty">Nenhuma notificação no momento.</p>'}`;
-  if (!count) closeNotificationPanel();
+  badge.hidden = !unread;
+  badge.textContent = String(unread);
+  bell.setAttribute("aria-label", unread?`${unread} notificação(ões) não visualizada(s)`:"Notificações visualizadas");
+  bell.title = activeNotifications[0]?.label||"Nenhuma notificação pendente";
+  startNotificationTicker(activeNotifications);
+  panel.innerHTML = `<div class="notification-panel-head"><strong>Notificações</strong></div>${activeNotifications.length ? `<ul class="notification-list">${activeNotifications.map(alert => `<li><a href="#${esc(alert.href)}" title="${esc(alert.title)}">${esc(alert.label)}<small>${alert.viewed?"Visualizada · pendente de resolução":"Não visualizada · pendente de resolução"}</small></a></li>`).join("")}</ul>` : '<p class="notification-empty">Nenhuma notificação no momento.</p>'}`;
+  if (!activeNotifications.length) closeNotificationPanel();
+}
+
+function startNotificationTicker(alerts) {
+  const box=$("#notification-summary"),current=box?.querySelector(".notification-ticker-current"),next=box?.querySelector(".notification-ticker-next");
+  if(!box||!current||!next)return;
+  const signature=alerts.map(alert=>`${alert.key}:${alert.label}`).join("|");
+  if(signature===notificationTickerSignature)return;
+  notificationTickerSignature=signature;clearTimeout(notificationTickerTimer);
+  current.getAnimations().forEach(animation=>animation.cancel());next.getAnimations().forEach(animation=>animation.cancel());
+  current.textContent=alerts[0]?.label||"Nenhuma notificação pendente";current.hidden=false;next.hidden=true;
+  if(alerts.length<2)return;
+  let index=0;
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const scroll=()=>{
+    const duration=Math.max(3200,Math.min(9000,current.textContent.length*68));
+    const movement=reduced?null:current.animate([{transform:"translateX(100%)"},{transform:"translateX(-100%)"}],{duration,easing:"linear"});
+    notificationTickerTimer=setTimeout(async()=>{
+      movement?.cancel();const nextIndex=(index+1)%alerts.length;
+      next.textContent=alerts[nextIndex].label;next.hidden=false;
+      if(!reduced){
+        const outgoing=current.animate([{transform:"translateY(0)"},{transform:"translateY(-100%)"}],{duration:240,easing:"ease-in"});
+        const incoming=next.animate([{transform:"translateY(100%)"},{transform:"translateY(0)"}],{duration:240,easing:"ease-out"});
+        await Promise.all([outgoing.finished.catch(()=>{}),incoming.finished.catch(()=>{})]);
+      }
+      current.textContent=alerts[nextIndex].label;current.hidden=false;current.style.transform="";next.hidden=true;next.style.transform="";index=nextIndex;scroll();
+    },reduced?4800:duration);
+  };
+  scroll();
+}
+
+async function markNotificationsViewed() {
+  const keys=activeNotifications.filter(alert=>!alert.viewed).map(alert=>alert.key);
+  if(!keys.length)return;
+  try { await request(`/api/v1/units/${currentUnit}/notification-views`,{method:"POST",body:JSON.stringify({keys})});await syncNotifications(); }
+  catch(error){reportError(error);}
 }
 
 function openNotificationPanel() {
@@ -1139,7 +1306,7 @@ function openNotificationPanel() {
   if (!bell || !panel) return;
   panel.hidden = false;
   bell.setAttribute("aria-expanded", "true");
-  const rect = bell.getBoundingClientRect();
+  const rect = ( $("#notification-shell")||bell ).getBoundingClientRect();
   const width = panel.offsetWidth, height = panel.offsetHeight;
   let left = rect.left;
   if (left + width > window.innerWidth - 12) left = Math.max(12, window.innerWidth - width - 12);
@@ -1235,6 +1402,7 @@ function initShell() {
   $("#account-button")?.addEventListener("click", event => { event.stopPropagation(); toggleAccountMenu(); });
   $("#account-logout")?.addEventListener("click", logout);
   $("#notification-bell")?.addEventListener("click", event => { event.stopPropagation(); toggleNotificationPanel(); });
+  $("#notification-mark-viewed")?.addEventListener("click", event => { event.stopPropagation(); markNotificationsViewed(); });
   $("#notification-panel")?.addEventListener("click", event => { if (event.target.closest("a")) closeNotificationPanel(); });
 
   document.addEventListener("click", event => {
@@ -1827,7 +1995,7 @@ async function uniformsPanel() {
   const headers=["Aluno","Item","Tamanho","Qtd.","Solicitado","Entregue","Devolvido","Situação","Ações"];
   const form=`<form class="panel" id="uniform-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Aluno *<div class="picker-with-list"><input name="student" list="uniform-student-options" required autocomplete="off" placeholder="Digite ou selecione o aluno" value="${esc(selectedStudent?.name||"")}"><select data-uniform-pick="student" aria-label="Selecionar aluno"><option value="">...</option>${students.map(student=>`<option value="${esc(student.name)}">${esc(student.name)}</option>`).join("")}</select></div><datalist id="uniform-student-options">${students.map(student=>`<option value="${esc(student.name)}" data-id="${student.id}"></option>`).join("")}</datalist></label><label>Item *<div class="picker-with-list"><input name="item" list="uniform-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><select data-uniform-pick="item" aria-label="Selecionar item"><option value="">...</option>${itemNames.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join("")}</select></div><datalist id="uniform-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<div class="picker-with-list"><input name="size" list="uniform-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><select data-uniform-pick="size" aria-label="Selecionar tamanho"><option value="">...</option>${initialSizes.map(size=>`<option value="${esc(size)}">${esc(size)}</option>`).join("")}</select></div><datalist id="uniform-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}${input("notes","Observações","text",false)}<button type="submit" class="uniform-submit" aria-label="Solicitar">${icons.check}<span>Solicitar</span></button><button type="button" class="button-secondary modal-cancel">Cancelar</button></form>`;
   const dialog=`<dialog id="uniform-dialog" class="uniform-dialog" aria-labelledby="uniform-dialog-title"><div class="enrollment-action-head"><div><strong id="uniform-dialog-title">Registrar solicitação</strong></div></div>${form}</dialog>`;
-  const swapDialog=`<dialog id="uniform-swap-dialog" class="uniform-dialog" aria-labelledby="uniform-swap-title"><div class="enrollment-action-head"><div><strong id="uniform-swap-title">Alternar uniforme</strong></div></div><form class="panel" id="uniform-swap-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Item *<input name="item" list="uniform-swap-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><datalist id="uniform-swap-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<input name="size" list="uniform-swap-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><datalist id="uniform-swap-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}<button type="submit" class="icon-action" aria-label="Alternar uniforme" title="Alternar uniforme">${icons.swap}</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></form></dialog>`;
+  const swapDialog=`<dialog id="uniform-swap-dialog" class="uniform-dialog" aria-labelledby="uniform-swap-title"><div class="enrollment-action-head"><div><strong id="uniform-swap-title">Alternar uniforme</strong></div></div><form class="panel" id="uniform-swap-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Item *<input name="item" list="uniform-swap-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><datalist id="uniform-swap-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<input name="size" list="uniform-swap-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><datalist id="uniform-swap-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}<button type="submit" class="uniform-submit" aria-label="Alterar">Alterar</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></form></dialog>`;
   return {content:rows?table(headers,rows):'<div class="success-card">Tudo certo por aqui!</div>',actions:headingActions,dialogs:`${dialog}${swapDialog}`};
 }
 
@@ -2086,12 +2254,16 @@ const measureUnits=["Unidade","Par","Dúzia","Resma","Caixa","Pacote","Fardo","P
 const stockTabs=[["materiais","Materiais"],["movimentos","Movimentos"],["solicitacoes","Solicitações"],["estoque","Estoque"]];
 const movementHeaders = withActions => ["Data","Horário","Material","Movimento","Quantidade","Observação","Finalidade","Destinatário",...(withActions?["Ações"]:[])];
 
+function stockVariationsEditor(values = [], hidden = false) {
+  return `<div class="variation-field" data-variations-field ${hidden?"hidden":""}>${tagField("variations","Variações",values,{multiline:true,max:50})}<small>Adicione cada tamanho ou variação com Enter.</small></div>`;
+}
+
 function stockItemDialog(items) {
   const selected=items.find(item=>item.id===Number(params().get("item")));
   const variations=selected?.variations||[];
   const audience=selected?.audience||"Para alunos";
   const measures=[...new Set([...measureUnits,selected?.measure].filter(Boolean))];
-  const form=`<form class="stacked-form application-quick-form" id="item-form" data-item="${selected?.id||""}"><div class="form-grid">${input("code","Código","text",false,`readonly placeholder="Gerado automaticamente" value="${esc(selected?.code||"")}"`)}${input("name","Material","text",true,value(selected?.name))}<label>Unidade de medida *<select name="measure" required>${measures.map(unit=>`<option ${selected?.measure===unit?"selected":""}>${esc(unit)}</option>`).join("")}</select></label><label>Destinação<select name="audience">${["Para alunos","Uso interno","Geral"].map(option=>`<option ${audience===option?"selected":""}>${option}</option>`).join("")}</select></label></div><label><input type="checkbox" name="hasVariations" data-variations-toggle ${variations.length?"checked":""}> Este material possui variações</label><label class="variation-field" data-variations-field ${variations.length?"":"hidden"}>Variações (uma por linha, até 50)<textarea name="variations" rows="4" placeholder="P, M, G, GG">${esc(variations.join("\n"))}</textarea><small>As variações aparecem como sugestões de tamanho em Uniformes.</small></label><div class="actions"><button type="submit">${selected?"Salvar material":"Cadastrar material"}</button><button type="button" class="button-secondary modal-cancel" data-close-item>Cancelar</button></div></form>`;
+  const form=`<form class="stacked-form application-quick-form" id="item-form" data-item="${selected?.id||""}"><div class="form-grid">${input("code","Código","text",false,`readonly placeholder="Gerado automaticamente" value="${esc(selected?.code||"")}"`)}${input("name","Material","text",true,value(selected?.name))}<label>Unidade de medida *<select name="measure" required>${measures.map(unit=>`<option ${selected?.measure===unit?"selected":""}>${esc(unit)}</option>`).join("")}</select></label><label>Destinação<select name="audience">${["Para alunos","Uso interno","Geral"].map(option=>`<option ${audience===option?"selected":""}>${option}</option>`).join("")}</select></label></div><label class="variation-toggle"><input type="checkbox" name="hasVariations" data-variations-toggle ${variations.length?"checked":""}> Este material possui variações</label>${stockVariationsEditor(variations,!variations.length)}<div class="actions"><button type="submit">${selected?"Salvar material":"Cadastrar material"}</button><button type="button" class="button-secondary modal-cancel" data-close-item>Cancelar</button></div></form>`;
   return `<dialog id="item-dialog" class="settings-dialog" aria-labelledby="item-dialog-title"><div class="enrollment-action-head"><div><strong id="item-dialog-title">${selected?"Editar material":"Cadastrar material"}</strong></div></div>${form}</dialog>`;
 }
 
@@ -3242,14 +3414,14 @@ async function usersPage() {
   window.accessProfiles=manageableProfiles;window.accessPeople=people;
   const profileOptions=options(manageableProfiles.map(profile=>({id:profile.id,name:`${profile.name} — ${profile.code}`})),undefined,"Selecione o perfil");
   const personOptions=options(people.map(person=>({id:person.id,name:`${person.name} — ${person.category}`})),undefined,"Selecione a pessoa");
-  const inviteForm=hasPermission("users.invite")?`<details class="panel"><summary>Convidar pessoa para esta unidade</summary><form id="invite-form">
+  const inviteDialog=hasPermission("users.invite")?`<dialog id="invite-dialog" aria-labelledby="invite-dialog-title"><header class="enrollment-action-head"><div><strong id="invite-dialog-title">Convidar pessoa para esta unidade</strong></div><button type="button" class="icon-action" data-close-invite aria-label="Fechar" title="Fechar">${icons.close}</button></header><form id="invite-form" class="stacked-form">
     <label>Pessoa *<select name="personId" required>${personOptions}</select></label>
     <label>E-mail de acesso<input name="email" type="email" placeholder="Se vazio, usa o e-mail da pessoa"></label>
     <label>Perfil *<select name="profileId" required>${profileOptions}</select></label>
     <label>Válido de<input name="validFrom" type="date"></label>
     <label>Válido até<input name="validUntil" type="date"></label>
-    <button>Gerar convite</button>
-  </form></details>`:"";
+    <div class="actions"><button type="submit">Gerar convite</button><button type="button" class="button-secondary modal-cancel" data-close-invite>Cancelar</button></div>
+  </form></dialog>`:"";
   const rows=users.map(user=>`<tr>
     <td>${esc(user.name)}</td>
     <td>${esc(user.email||"—")}</td>
@@ -3262,11 +3434,14 @@ async function usersPage() {
       ${hasPermission("users.manage")?(user.status==="ACTIVE"?`<button type="button" class="icon-action danger" data-disable-user="${user.appUserId}" aria-label="Desativar acesso de ${esc(user.name)}" title="Desativar">${icons.block}</button>`:`<button type="button" class="icon-action" data-enable-user="${user.appUserId}" aria-label="Ativar acesso de ${esc(user.name)}" title="Ativar">${icons.check}</button>`):""}
     </td>
   </tr>`).join("");
-  return pageTitle("Usuários e acessos")+`<p>${users.length} vínculo(s) de acesso.</p>${inviteForm}${table(["Pessoa","E-mail","Situação","Último acesso","Unidade / perfil","Ações"],rows)}`;
+  return `<p>${users.length} vínculo(s) de acesso.</p>${table(["Pessoa","E-mail","Situação","Último acesso","Unidade / perfil","Ações"],rows)}${inviteDialog}`;
 }
 
 async function invitationsPage() {
-  const invitations=await request("/api/v1/access/invitations");
+  const [invitations,profiles,people]=await Promise.all([request("/api/v1/access/invitations"),request("/api/v1/access/profiles"),request(`/api/v1/units/${currentUnit}/people`).catch(()=>[])]);
+  window.accessProfiles=profiles.filter(profile=>profile.manageable!==false);window.accessPeople=people;
+  const personOptions=options(people.map(person=>({id:person.id,name:`${person.name} — ${person.category}`})));
+  const profileOptions=options(window.accessProfiles.map(profile=>({id:profile.id,name:`${profile.name} — ${profile.code}`})));
   const rows=invitations.map(item=>`<tr>
     <td>${esc(item.personName||item.email)}</td>
     <td>${esc(item.email)}</td>
@@ -3275,12 +3450,14 @@ async function invitationsPage() {
     <td>${esc(item.status)}</td>
     <td>${item.expiresAt?esc(formatDateTime(item.expiresAt)):"—"}</td>
     <td class="row-actions">
+      ${!['ACCEPTED','CANCELLED','EXPIRED'].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="icon-action" data-edit-invitation="${item.id}" data-email="${esc(item.email)}" data-person="${item.personId||""}" data-profile="${item.profileId}" data-valid-from="${esc(item.validFrom||"")}" data-valid-until="${esc(item.validUntil||"")}" aria-label="Editar convite de ${esc(item.personName||item.email)}" title="Editar convite">${icons.edit}</button>`:""}
       ${item.status==="PENDING_APPROVAL"&&hasPermission("users.approve")?`<button type="button" class="icon-action" data-approve-invitation="${item.id}" aria-label="Aprovar convite de ${esc(item.personName||item.email)}" title="Aprovar">${icons.check}</button>`:""}
       ${["APPROVED","SENT"].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="icon-action" data-resend-invitation="${item.id}" aria-label="Reenviar convite de ${esc(item.personName||item.email)}" title="Reenviar">${icons.send}</button>`:""}
       ${!["ACCEPTED","CANCELLED"].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="icon-action danger" data-cancel-invitation="${item.id}" aria-label="Cancelar convite de ${esc(item.personName||item.email)}" title="Cancelar">${icons.close}</button>`:""}
     </td>
   </tr>`).join("");
-  return pageTitle("Convites de acesso")+table(["Pessoa","E-mail","Unidade","Perfil","Situação","Expira","Ações"],rows);
+  const dialog=`<dialog id="edit-invitation-dialog" aria-labelledby="edit-invitation-title"><header class="enrollment-action-head"><div><strong id="edit-invitation-title">Editar convite</strong></div><button type="button" class="icon-action" data-close-edit-invitation aria-label="Fechar" title="Fechar">${icons.close}</button></header><form id="edit-invitation-form" class="stacked-form"><label>Pessoa *<select name="personId" required>${personOptions}</select></label><label>E-mail de acesso<input name="email" type="email"></label><label>Perfil *<select name="profileId" required>${profileOptions}</select></label><label>Válido de<input name="validFrom" type="date"></label><label>Válido até<input name="validUntil" type="date"></label><div class="actions"><button type="submit">Salvar alterações</button><button type="button" class="button-secondary modal-cancel" data-close-edit-invitation>Cancelar</button></div></form></dialog>`;
+  return table(["Pessoa","E-mail","Unidade","Perfil","Situação","Expira","Ações"],rows)+dialog;
 }
 
 async function accessRequestsPage() {
@@ -3339,7 +3516,8 @@ async function accessPage(tab) {
   const content=await (renderers[tab]||usersPage)();
   const withoutHeading=content.replace(/^<div class="page-heading"><div><h1>.*?<\/h1><\/div>.*?<\/div>/,"");
   const tabs=moduleTabs(accessTabs.map(item=>({...item,href:`#usuarios?tab=${item.key}`})),tab,"Seções de usuários e acessos");
-  return pageTitle("Usuários")+tabs+withoutHeading;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions>${tab==="usuarios"&&hasPermission("users.invite")?`<button type="button" class="icon-action" data-open-invite aria-label="Convidar pessoa" title="Convidar pessoa">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir ${esc(accessTabs.find(item=>item.key===tab)?.label||"aba")}" title="Imprimir">${icons.print}</button></div>`;
+  return pageTitle("Usuários",headingActions)+tabs+withoutHeading;
 }
 
 function bindAuth(route) {
@@ -3410,8 +3588,11 @@ function bindAuth(route) {
 }
 
 function bindAccess(route) {
+  const inviteDialog=$("#invite-dialog");
+  document.querySelector("[data-open-invite]")?.addEventListener("click",()=>inviteDialog?.showModal());
+  inviteDialog?.querySelectorAll("[data-close-invite]").forEach(button=>button.addEventListener("click",()=>inviteDialog.close()));
   const inviteForm=$("#invite-form");
-  if(inviteForm)inviteForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(inviteForm));const invitation=await request("/api/v1/access/invitations",{method:"POST",body:JSON.stringify({personId:Number(raw.personId),unit:currentUnit,profileId:Number(raw.profileId),email:raw.email||null,validFrom:raw.validFrom||null,validUntil:raw.validUntil||null})});const detail=invitation.code?`Código de verificação: ${invitation.code}`:"Convite registrado.";if(invitation.inviteLink)prompt(`${detail}\nLink do convite:`,invitation.inviteLink);else prompt(detail,invitation.code||"");toast("Convite criado.");await render();}catch(error){reportError(error);}};
+  if(inviteForm)inviteForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(inviteForm));const invitation=await request("/api/v1/access/invitations",{method:"POST",body:JSON.stringify({personId:Number(raw.personId),unit:currentUnit,profileId:Number(raw.profileId),email:raw.email||null,validFrom:raw.validFrom||null,validUntil:raw.validUntil||null})});inviteDialog?.close();const detail=invitation.code?`Código de verificação: ${invitation.code}`:"Convite registrado.";if(invitation.inviteLink)prompt(`${detail}\nLink do convite:`,invitation.inviteLink);else prompt(detail,invitation.code||"");toast("Convite criado.");await render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-edit-access]").forEach(button=>button.onclick=()=>{
     const profiles=window.accessProfiles||[];
     const dialog=document.createElement("dialog");
@@ -3486,6 +3667,27 @@ function bindAccess(route) {
   });
   document.querySelectorAll("[data-disable-user]").forEach(button=>button.onclick=async()=>{if(!confirm("Desativar este usuário e revogar as sessões?"))return;try{await request(`/api/v1/access/users/${button.dataset.disableUser}/disable`,{method:"POST"});toast("Usuário desativado.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-enable-user]").forEach(button=>button.onclick=async()=>{try{await request(`/api/v1/access/users/${button.dataset.enableUser}/enable`,{method:"POST"});toast("Usuário ativado.");await render();}catch(error){reportError(error);}});
+  const editInvitationDialog=$("#edit-invitation-dialog"),editInvitationForm=$("#edit-invitation-form");
+  document.querySelectorAll("[data-edit-invitation]").forEach(button=>button.onclick=()=>{
+    editInvitationForm.dataset.invitation=button.dataset.editInvitation;
+    editInvitationForm.elements.personId.value=button.dataset.person||"";
+    editInvitationForm.elements.email.value=button.dataset.email||"";
+    editInvitationForm.elements.profileId.value=button.dataset.profile||"";
+    editInvitationForm.elements.validFrom.value=button.dataset.validFrom||"";
+    editInvitationForm.elements.validUntil.value=button.dataset.validUntil||"";
+    editInvitationDialog.showModal();
+  });
+  editInvitationDialog?.querySelectorAll("[data-close-edit-invitation]").forEach(button=>button.onclick=()=>editInvitationDialog.close());
+  if(editInvitationForm)editInvitationForm.onsubmit=async event=>{
+    event.preventDefault();
+    try{
+      const raw=Object.fromEntries(new FormData(editInvitationForm));
+      const updated=await request(`/api/v1/access/invitations/${editInvitationForm.dataset.invitation}`,{method:"PUT",body:JSON.stringify({unit:currentUnit,personId:Number(raw.personId),profileId:Number(raw.profileId),email:raw.email||null,validFrom:raw.validFrom||null,validUntil:raw.validUntil||null})});
+      editInvitationDialog.close();
+      if(updated.inviteLink)prompt(`Convite atualizado. Link do convite:`,updated.inviteLink);else if(updated.code)prompt("Convite atualizado. Novo código de verificação:",updated.code);
+      toast("Convite atualizado.");await render();
+    }catch(error){reportError(error);}
+  };
   document.querySelectorAll("[data-approve-invitation]").forEach(button=>button.onclick=async()=>{try{const result=await request(`/api/v1/access/invitations/${button.dataset.approveInvitation}/approve`,{method:"POST"});toast(result.inviteLink?"Convite aprovado e enviado.":`Convite aprovado. Código: ${result.code||"—"}`);await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-resend-invitation]").forEach(button=>button.onclick=async()=>{try{const result=await request(`/api/v1/access/invitations/${button.dataset.resendInvitation}/resend`,{method:"POST"});toast(result.inviteLink?"Convite reenviado.":`Convite reenviado. Código: ${result.code||"—"}`);await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-cancel-invitation]").forEach(button=>button.onclick=async()=>{if(!confirm("Cancelar este convite?"))return;try{await request(`/api/v1/access/invitations/${button.dataset.cancelInvitation}/cancel`,{method:"POST"});toast("Convite cancelado.");await render();}catch(error){reportError(error);}});
@@ -3982,7 +4184,7 @@ function enhancePage(route) {
   }catch(error){reportError(error);}});
   app.querySelectorAll("[data-person-roles]").forEach(button=>button.onclick=async()=>{try{const id=button.dataset.personRoles;const roles=await request(`/api/v1/units/${currentUnit}/people/${id}/roles`);const dialog=document.createElement("dialog");dialog.innerHTML=`<h2>Papéis da mesma pessoa</h2><p>Adicionar um papel mantém a identidade e os vínculos existentes.</p><form>${personRoleOptions.map(role=>`<label><input type="checkbox" name="role" value="${role}" ${roles.includes(role)?"checked disabled":""}>${role==="Aluno"?"Participante":role}</label>`).join("")}<button>Adicionar papéis selecionados</button><button type="button" data-cancel>Fechar</button></form>`;document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{await request(`/api/v1/units/${currentUnit}/people/${id}/roles`,{method:"PUT",body:JSON.stringify({roles:new FormData(event.target).getAll("role")})});dialog.close();toast("Papéis vinculados à mesma pessoa.");await render();}catch(error){reportError(error);}};dialog.showModal();}catch(error){reportError(error);}});
   const inlineItem=$("#inline-item");
-  if(inlineItem)inlineItem.onclick=()=>{const dialog=document.createElement("dialog");dialog.className="inline-item-dialog";dialog.innerHTML=`<form>${input("code","Código","text",false,'readonly placeholder="Gerado automaticamente"')}${input("name","Material")}<label>Unidade de medida *<select name="measure" required>${measureUnits.map(unit=>`<option>${esc(unit)}</option>`).join("")}</select></label><label>Destinação<select name="audience"><option>Para alunos</option><option>Uso interno</option><option>Geral</option></select></label><label><input type="checkbox" name="hasVariations" data-variations-toggle> Este material possui variações</label><label class="variation-field" data-variations-field hidden>Variações (uma por linha, até 50)<textarea name="variations" rows="4" placeholder="P, M, G, GG"></textarea><small>As variações aparecem como sugestões de tamanho em Uniformes.</small></label><button>Salvar material</button><button type="button" data-cancel>Cancelar</button></form>`;document.body.append(dialog);bindVariationFields(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();dialog.querySelector("form").dataset.noReturn="true";dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));const payload={code:"",name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const item=await request(`/api/v1/units/${currentUnit}/stock/items`,{method:"POST",body:JSON.stringify(payload)});const codeField=event.target.elements.code;if(item?.code)codeField.value=item.code;const select=$('#movement-form [name="item"]');select.add(new Option(`${item.name} (${item.measure})`,item.id,true,true));$("#movement-form button").disabled=false;const submit=event.target.querySelector('button:not([type])');if(submit){submit.disabled=true;submit.textContent="Material cadastrado";}toast("Material cadastrado. Continue o movimento.");}catch(error){reportError(error);}};dialog.showModal();};
+  if(inlineItem)inlineItem.onclick=()=>{const dialog=document.createElement("dialog");dialog.className="inline-item-dialog";dialog.innerHTML=`<form>${input("code","Código","text",false,'readonly placeholder="Gerado automaticamente"')}${input("name","Material")}<label>Unidade de medida *<select name="measure" required>${measureUnits.map(unit=>`<option>${esc(unit)}</option>`).join("")}</select></label><label>Destinação<select name="audience"><option>Para alunos</option><option>Uso interno</option><option>Geral</option></select></label><label><input type="checkbox" name="hasVariations" data-variations-toggle> Este material possui variações</label>${stockVariationsEditor([],true)}<button>Salvar material</button><button type="button" data-cancel>Cancelar</button></form>`;document.body.append(dialog);enhanceTagFields(dialog);bindVariationFields(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();dialog.querySelector("form").dataset.noReturn="true";dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));const payload={code:"",name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const item=await request(`/api/v1/units/${currentUnit}/stock/items`,{method:"POST",body:JSON.stringify(payload)});const codeField=event.target.elements.code;if(item?.code)codeField.value=item.code;const select=$('#movement-form [name="item"]');select.add(new Option(`${item.name} (${item.measure})`,item.id,true,true));$("#movement-form button").disabled=false;const submit=event.target.querySelector('button:not([type])');if(submit){submit.disabled=true;submit.textContent="Material cadastrado";}toast("Material cadastrado. Continue o movimento.");}catch(error){reportError(error);}};dialog.showModal();};
   const movement=$("#movement-form");
   if(movement){
     const type=movement.elements.recipientType;const purpose=movement.elements.purpose;const person=movement.elements.person;const reference=movement.elements.recipientReference;
@@ -4008,7 +4210,7 @@ function enhancePage(route) {
     document.querySelectorAll("[data-close-uniform-swap]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
     uniformSwapForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformSwapForm));const linked=stock.find(entry=>normalizeName(entry.name)===normalizeName(String(raw.item||"")));if(!linked)throw new Error("Selecione um item existente no estoque.");if(!(linked.variations||[]).some(size=>normalizeName(size)===normalizeName(String(raw.size||""))))throw new Error("Selecione um tamanho disponível no estoque para este item.");await request(`/api/v1/units/${currentUnit}/uniforms/${uniformSwapForm.dataset.uniform}`,{method:"PUT",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity)})});$("#uniform-swap-dialog")?.close();toast("Uniforme alternado.");await render();}catch(error){reportError(error);}};
   }
-  document.querySelectorAll("[data-uniform-delete]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir a solicitação de uniforme de ${button.dataset.name}?`))return;try{await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformDelete}`,{method:"DELETE"});toast("Solicitação de uniforme excluída.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-uniform-delete]").forEach(button=>button.onclick=async()=>{if(button.disabled||!confirm(`Excluir a solicitação de uniforme de ${button.dataset.name}?`))return;button.disabled=true;try{await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformDelete}`,{method:"DELETE"});toast("Solicitação de uniforme excluída.");await render();}catch(error){if(error.status===404){toast("A solicitação já foi removida. A lista foi atualizada.");await render();}else{button.disabled=false;reportError(error);}}});
   bindVariationFields(app);
   const categoryField=$('#person-form [name="category"]');
   if(categoryField){const update=()=>{$("#education-field").hidden=categoryField.value!=="Professor";};categoryField.onchange=update;update();}
