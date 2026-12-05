@@ -4318,7 +4318,7 @@ function enhancePage(route) {
       const control=form.querySelector('[name="variations"]');if(control)control.value=variations.join(", ");
       const accompaniment=form.querySelector(".evaluation-mode-field");const classesField=form.querySelector('[name="variations"]')?.closest("label");const editFields=document.createElement("div");editFields.className="class-edit-paired-fields";
       if(accompaniment&&classesField){accompaniment.classList.add("class-edit-accompaniment");classesField.classList.add("class-edit-variations");editFields.append(accompaniment,classesField);form.insertBefore(editFields,form.querySelector(".actions"));}
-      const heading=document.createElement("header");heading.className="class-edit-heading";heading.innerHTML=`<div><strong id="class-edit-title">Editar turma</strong><small>${esc(row.yearName||"Ano letivo")} · ${esc(row.groupName||row.name)}</small></div><span class="class-edit-mark" aria-hidden="true">${icons.edit}</span>`;heading.setAttribute("aria-labelledby","class-edit-title");dialog.setAttribute("aria-labelledby","class-edit-title");dialog.append(heading);
+      const heading=document.createElement("header");heading.className="class-edit-heading";heading.innerHTML=`<span class="class-edit-mark" aria-hidden="true">${icons.edit}</span><div><strong id="class-edit-title">Editar turma</strong><small>${esc(row.yearName||"Ano letivo")} · ${esc(row.groupName||row.name)}</small></div>`;heading.setAttribute("aria-labelledby","class-edit-title");dialog.setAttribute("aria-labelledby","class-edit-title");dialog.append(heading);
       form.classList.add("class-edit-form");
     }
     (form.querySelector('button[type="submit"]')||form.querySelector(".actions > button:not([type])"))?.replaceChildren("Salvar alterações");
