@@ -676,6 +676,9 @@ dialog .calendar-event-entry,
   #history-bulk-form .history-bulk-actions > button { width: 100%; }
 }
 #stock-movement-dialog #movement-form, #uniform-dialog #uniform-form { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+#uniform-dialog #uniform-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: 100%; }
+#uniform-dialog #uniform-form > label { grid-column: 1 / -1; width: 100%; }
+#uniform-dialog #uniform-form .uniform-form-actions { grid-column: 1 / -1; width: 100%; margin: 0; }
 form.panel > label.variation-field { grid-column: 1 / -1; }
 .print-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 18px; }
 .print-dialog-heading { display: flex; align-items: center; gap: 14px; margin: 0 !important; }
