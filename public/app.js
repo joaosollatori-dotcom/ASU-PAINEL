@@ -58,123 +58,123 @@ const bindVariationFields = scope => scope.querySelectorAll("[data-variations-to
 });
 const comboOptions = combo => [...(combo?.querySelectorAll("[data-combo-value]") || [])];
 const comboVisibleOptions = combo => comboOptions(combo).filter(option => !option.hidden);
-function enhanceModalDatalists(root = document) {
-  const dialogs = root.matches?.("dialog") ? [root] : [...(root.querySelectorAll?.("dialog") || [])];
-  for (const dialog of dialogs) {
-    for (const input of dialog.querySelectorAll('input[list]')) {
-      const datalist = document.getElementById(input.getAttribute("list"));
-      if (!datalist || input.dataset.systemListEnhanced === "true") continue;
-      input.dataset.systemListEnhanced = "true";
-      input.dataset.systemListId = datalist.id;
-      input.removeAttribute("list");
-      input.setAttribute("role", "combobox");
-      input.setAttribute("aria-autocomplete", "list");
+function enhanceDatalists(root = document) {
+  const inputs = root.matches?.('input[list]') ? [root] : [...(root.querySelectorAll?.('input[list]') || [])];
+  for (const input of inputs) {
+    const datalist = document.getElementById(input.getAttribute("list"));
+    if (!datalist || input.dataset.systemListEnhanced === "true") continue;
+    input.dataset.systemListEnhanced = "true";
+    input.dataset.systemListId = datalist.id;
+    input.removeAttribute("list");
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-expanded", "false");
+    const oldPicker = input.closest(".picker-with-list");
+    oldPicker?.querySelector("select[data-uniform-pick]")?.remove();
+    oldPicker?.classList.add("has-system-list");
+    const picker = document.createElement("div");
+    picker.className = "system-list-picker";
+    const menu = document.createElement("div");
+    menu.className = "system-list-menu";
+    menu.hidden = true;
+    menu.id = `system-list-${Math.random().toString(36).slice(2, 10)}`;
+    menu.setAttribute("role", "listbox");
+    const toggle = document.createElement("button");
+    toggle.className = "system-list-toggle";
+    toggle.type = "button";
+    toggle.setAttribute("aria-label", "Mostrar opções");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-controls", menu.id);
+    toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 6 4.5 4 4.5-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    input.setAttribute("aria-controls", menu.id);
+    input.before(picker);
+    picker.append(input, toggle, menu);
+    const close = () => {
+      menu.hidden = true;
       input.setAttribute("aria-expanded", "false");
-      const oldPicker = input.closest(".picker-with-list");
-      oldPicker?.querySelector("select[data-uniform-pick]")?.remove();
-      oldPicker?.classList.add("has-system-list");
-      const picker = document.createElement("div");
-      picker.className = "system-list-picker";
-      const menu = document.createElement("div");
-      menu.className = "system-list-menu";
-      menu.id = `system-list-${Math.random().toString(36).slice(2, 10)}`;
-      menu.setAttribute("role", "listbox");
-      const toggle = document.createElement("button");
-      toggle.className = "system-list-toggle";
-      toggle.type = "button";
-      toggle.setAttribute("aria-label", "Mostrar opções");
       toggle.setAttribute("aria-expanded", "false");
-      toggle.setAttribute("aria-controls", menu.id);
-      toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 6 4.5 4 4.5-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-      input.setAttribute("aria-controls", menu.id);
-      input.before(picker);
-      picker.append(input, toggle, menu);
-      const close = () => {
-        menu.hidden = true;
-        input.setAttribute("aria-expanded", "false");
-        toggle.setAttribute("aria-expanded", "false");
-      };
-      const refresh = (filter = true) => {
-        const term = filter ? input.value.trim().toLocaleLowerCase("pt-BR") : "";
-        const entries = [...datalist.querySelectorAll("option")]
-          .map(option => ({ value: option.value, label: option.label || option.textContent.trim() || option.value, id: option.dataset.id }))
-          .filter((entry, index, all) => entry.value && all.findIndex(candidate => candidate.value === entry.value) === index)
-          .filter(entry => !term || entry.value.toLocaleLowerCase("pt-BR").includes(term) || entry.label.toLocaleLowerCase("pt-BR").includes(term));
-        menu.replaceChildren();
-        if (!entries.length) {
-          const empty = document.createElement("div");
-          empty.className = "system-list-empty";
-          empty.textContent = "Nenhuma opção encontrada";
-          menu.append(empty);
-          return;
-        }
-        for (const entry of entries) {
-          const option = document.createElement("button");
-          option.type = "button";
-          option.className = "system-list-option";
-          option.setAttribute("role", "option");
-          option.textContent = entry.label;
-          option.dataset.value = entry.value;
-          if (entry.id) option.dataset.id = entry.id;
-          option.addEventListener("mousedown", event => event.preventDefault());
-          option.addEventListener("click", () => {
-            input.value = entry.value;
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-            input.dispatchEvent(new Event("change", { bubbles: true }));
-            close();
-            input.focus({ preventScroll: true });
-          });
-          menu.append(option);
-        }
-      };
-      const open = (filter = true) => {
-        refresh(filter);
-        menu.hidden = false;
-        input.setAttribute("aria-expanded", "true");
-        toggle.setAttribute("aria-expanded", "true");
-      };
-      input.addEventListener("focus", () => open(true));
-      input.addEventListener("input", () => open(true));
-      input.addEventListener("keydown", event => {
-        if (event.key === "Escape") { close(); return; }
-        if (event.key === "Enter" && !menu.hidden) {
-          const active = menu.querySelector("[role=option]:focus") || menu.querySelector("[role=option]");
-          if (active) { event.preventDefault(); active.click(); }
-          return;
-        }
-        if (event.key === "ArrowDown" && menu.hidden) { event.preventDefault(); open(true); return; }
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          const options = [...menu.querySelectorAll("[role=option]")];
-          if (!options.length) return;
-          event.preventDefault();
-          const active = options.indexOf(document.activeElement);
-          options[Math.max(0, Math.min(options.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)))].focus();
-        }
-      });
-      toggle.addEventListener("click", () => {
-        if (!menu.hidden) { close(); return; }
-        input.focus({ preventScroll: true });
-        open(false);
-      });
-      menu.addEventListener("keydown", event => {
-        if (event.key === "Escape") { event.preventDefault(); close(); input.focus({ preventScroll: true }); }
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          const options = [...menu.querySelectorAll("[role=option]")];
-          if (!options.length) return;
-          event.preventDefault();
-          const active = options.indexOf(document.activeElement);
-          options[Math.max(0, Math.min(options.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)))].focus();
-        }
-      });
-      picker.addEventListener("focusout", event => { if (!picker.contains(event.relatedTarget)) close(); });
-      picker._refreshSystemList = refresh;
-    }
-    for (const picker of dialog.querySelectorAll(".system-list-picker")) picker._refreshSystemList?.(true);
+    };
+    const refresh = (filter = true) => {
+      const term = filter ? input.value.trim().toLocaleLowerCase("pt-BR") : "";
+      const entries = [...datalist.querySelectorAll("option")]
+        .map(option => ({ value: option.value, label: option.label || option.textContent.trim() || option.value, id: option.dataset.id }))
+        .filter((entry, index, all) => entry.value && all.findIndex(candidate => candidate.value === entry.value) === index)
+        .filter(entry => !term || entry.value.toLocaleLowerCase("pt-BR").includes(term) || entry.label.toLocaleLowerCase("pt-BR").includes(term));
+      menu.replaceChildren();
+      if (!entries.length) {
+        const empty = document.createElement("div");
+        empty.className = "system-list-empty";
+        empty.textContent = "Nenhuma opção encontrada";
+        menu.append(empty);
+        return;
+      }
+      for (const entry of entries) {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "system-list-option";
+        option.setAttribute("role", "option");
+        option.textContent = entry.label;
+        option.dataset.value = entry.value;
+        if (entry.id) option.dataset.id = entry.id;
+        option.addEventListener("mousedown", event => event.preventDefault());
+        option.addEventListener("click", () => {
+          input.value = entry.value;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+          close();
+          input.focus({ preventScroll: true });
+        });
+        menu.append(option);
+      }
+    };
+    const open = (filter = true) => {
+      refresh(filter);
+      menu.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+      toggle.setAttribute("aria-expanded", "true");
+    };
+    input.addEventListener("click", () => open(true));
+    input.addEventListener("input", () => open(true));
+    input.addEventListener("keydown", event => {
+      if (event.key === "Escape") { close(); return; }
+      if (event.key === "Enter" && !menu.hidden) {
+        const active = menu.querySelector("[role=option]:focus") || menu.querySelector("[role=option]");
+        if (active) { event.preventDefault(); active.click(); }
+        return;
+      }
+      if (event.key === "ArrowDown" && menu.hidden) { event.preventDefault(); open(true); return; }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        const options = [...menu.querySelectorAll("[role=option]")];
+        if (!options.length) return;
+        event.preventDefault();
+        const active = options.indexOf(document.activeElement);
+        options[Math.max(0, Math.min(options.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)))].focus();
+      }
+    });
+    toggle.addEventListener("click", () => {
+      if (!menu.hidden) { close(); return; }
+      input.focus({ preventScroll: true });
+      open(false);
+    });
+    menu.addEventListener("keydown", event => {
+      if (event.key === "Escape") { event.preventDefault(); close(); input.focus({ preventScroll: true }); }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        const options = [...menu.querySelectorAll("[role=option]")];
+        if (!options.length) return;
+        event.preventDefault();
+        const active = options.indexOf(document.activeElement);
+        options[Math.max(0, Math.min(options.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)))].focus();
+      }
+    });
+    picker.addEventListener("focusout", event => { if (!picker.contains(event.relatedTarget)) close(); });
+    picker._refreshSystemList = refresh;
+    refresh(true);
   }
 }
+enhanceDatalists(document);
 const modalListObserver = new MutationObserver(records => {
   for (const record of records) {
-    for (const node of record.addedNodes) if (node.nodeType === Node.ELEMENT_NODE) enhanceModalDatalists(node);
+    for (const node of record.addedNodes) if (node.nodeType === Node.ELEMENT_NODE) enhanceDatalists(node);
     const datalist = record.target.nodeType === Node.ELEMENT_NODE
       ? (record.target.matches("datalist") ? record.target : record.target.closest("datalist"))
       : null;
