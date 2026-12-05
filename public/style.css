@@ -1439,6 +1439,18 @@ dialog.subject-edit-dialog > form.subject-edit-form { grid-template-columns: min
 .subject-edit-dialog .subject-edit-fields .combo-field input { box-sizing: border-box; min-width: 0; max-width: 100%; width: 100%; }
 .subject-edit-dialog .subject-edit-actions { grid-column: 1 / -1; width: 100%; margin: 0; }
 @media (max-width: 720px) { .subject-edit-dialog .subject-edit-fields { grid-template-columns: minmax(0, 1fr); } }
+.educator-dialog { overflow-x: hidden; }
+.educator-dialog > .educator-dialog-heading { display: flex; align-items: center; justify-content: flex-start; gap: 14px; margin: 0 0 22px; padding: 0 0 18px; border: 0; border-bottom: 1px solid var(--separator); text-align: left; }
+.educator-dialog .educator-dialog-mark { display: grid; flex: 0 0 44px; place-items: center; width: 44px; height: 44px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 13px; background: var(--accent-soft); color: var(--accent); }
+.educator-dialog .educator-dialog-mark svg { width: 20px; height: 20px; }
+.educator-dialog .educator-dialog-heading > div { display: grid; gap: 4px; min-width: 0; }
+.educator-dialog .educator-dialog-heading strong { color: var(--text); font-size: 19px; font-weight: 700; letter-spacing: -.025em; }
+.educator-dialog .educator-dialog-heading small { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.educator-dialog .educator-create-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.educator-dialog .educator-create-form > label { width: 100%; min-width: 0; }
+.educator-dialog .educator-create-form select { width: 100%; }
+.educator-dialog .educator-create-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, .55fr); width: 100%; margin: 0; }
+@media (max-width: 520px) { .educator-dialog .educator-create-actions { grid-template-columns: minmax(0, 1fr); } }
 
 /* Diário de classe: abas, filtros e salvamento automático */
 .diary-tabs { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0 0 14px; padding: 4px; overflow-x: auto; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); scrollbar-width: thin; }
