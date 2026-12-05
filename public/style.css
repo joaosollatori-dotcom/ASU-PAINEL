@@ -1431,8 +1431,9 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
 .subject-edit-dialog .subject-edit-heading strong { color: var(--text); font-size: 19px; font-weight: 700; letter-spacing: -.025em; }
 .subject-edit-dialog .subject-edit-heading small { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
 .subject-edit-dialog .subject-edit-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+dialog.subject-edit-dialog > form.subject-edit-form { grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .subject-edit-dialog .subject-edit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; width: 100%; min-width: 0; }
-.subject-edit-dialog .subject-edit-fields > * { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.subject-edit-dialog .subject-edit-fields > * { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
 .subject-edit-dialog .subject-edit-fields > .evaluation-mode-field { grid-column: 1 / -1; width: 100%; }
 .subject-edit-dialog .subject-edit-fields .combo-field,
 .subject-edit-dialog .subject-edit-fields .combo-field input { box-sizing: border-box; min-width: 0; max-width: 100%; width: 100%; }
