@@ -345,50 +345,110 @@ function applyPrintSettings(settings) {
   const rules=[`@page { size: A4 ${orientation}; margin: ${margin}mm; }`];
   if(settings.columnCount){
     const visible=new Set((settings.columns||[]).map(Number));
-    for(let index=0;index<settings.columnCount;index+=1)if(!visible.has(index))rules.push(`@media print { #app table th:nth-child(${index+1}), #app table td:nth-child(${index+1}) { display: none !important; } }`);
+    for(let index=0;index<settings.columnCount;index+=1)if(!visible.has(index))rules.push(`@media print { #app table[data-print-target] th:nth-child(${index+1}), #app table[data-print-target] td:nth-child(${index+1}) { display: none !important; } }`);
   }
   rules.push(`@media print { body { font-size: ${fontSize}px; } :root { --accent: ${accent}; --accent-soft: color-mix(in srgb, ${accent} 14%, white); } #print-meta { border-color: ${accent}; } }`);
   style.textContent=rules.join("\n");
   updatePrintMeta(settings);
 }
 function openPrintDialog(defaults={}) {
-  const table=document.querySelector("#app table");
+  const tables=[...document.querySelectorAll("#app table")];
+  const table=tables.length===1?tables[0]:null;
   const headers=table?[...table.querySelectorAll("thead th")].map(header=>header.textContent.trim()):[];
+  const tableSignature=headers.join("\u241f");
+  document.querySelectorAll("#app table[data-print-target]").forEach(item=>item.removeAttribute("data-print-target"));
+  const canChooseColumns=Boolean(table&&headers.length&&defaults.columns!==false);
+  const rows=table?[...table.querySelectorAll("tbody tr")].filter(row=>row.querySelector("td")&&!row.querySelector("td[colspan]")&&!row.classList.contains("empty-row")):[];
   const current=lastPrintSettings||{};
-  const checkedColumns=new Set(current.columns||headers.map((_,index)=>index).filter(index=>headers[index].toUpperCase()!=="AÇÕES"));
-  const title=defaults.title||current.title||document.querySelector("#app h1")?.textContent?.trim()||document.title||"Documento";
+  const checkedColumns=new Set(current.tableSignature===tableSignature?current.columns||[]:headers.map((_,index)=>index).filter(index=>headers[index].toUpperCase()!=="AÇÕES"));
+  const title=defaults.title||document.querySelector("#app h1")?.textContent?.trim()||document.title||"Documento";
   const orientation=defaults.orientation||current.orientation||"portrait";
-  const checkbox=(name,label,checked=true)=>`<label><input type="checkbox" name="${name}" ${checked?"checked":""}> ${esc(label)}</label>`;
-  const columns=headers.length?`<fieldset><legend>Colunas da tabela</legend><div class="print-checks">${headers.map((header,index)=>`<label><input type="checkbox" name="columns" value="${index}" ${checkedColumns.has(index)?"checked":""}> ${esc(header)}</label>`).join("")}</div></fieldset>`:'<p class="notice">Esta página não tem tabela para escolher colunas.</p>';
+  const includeMetadata=defaults.includeMetadata!==false;
+  const checkbox=(name,label,checked=true)=>`<label class="print-option"><input type="checkbox" name="${name}" ${checked?"checked":""}><span>${esc(label)}</span></label>`;
+  const metadata=includeMetadata?`<fieldset class="print-fieldset"><legend>Identificação</legend><div class="print-option-list">${checkbox("includeDate","Data e hora",current.includeDate!==false)}${checkbox("includeUser","Usuário logado",current.includeUser!==false)}${checkbox("includeUnit","Unidade",current.includeUnit!==false)}${checkbox("includeFilters","Filtros aplicados",current.includeFilters!==false)}</div></fieldset>`:`<p class="print-context-note">Este documento usa uma ficha própria. As opções de identificação e colunas não se aplicam.</p>`;
+  const columns=canChooseColumns?`<fieldset class="print-fieldset print-columns"><legend>Colunas incluídas</legend><div class="print-option-list print-column-list">${headers.map((header,index)=>`<label class="print-option"><input type="checkbox" name="columns" value="${index}" ${checkedColumns.has(index)?"checked":""}><span>${esc(header)}</span></label>`).join("")}</div></fieldset>`:tables.length>1?`<p class="print-context-note">Esta página reúne ${tables.length} tabelas. Todas serão impressas completas para manter a leitura de cada seção.</p>`:defaults.columns===false?"":`<p class="print-context-note">A impressão desta página não usa uma tabela de colunas.</p>`;
+  const sampleRows=table&&headers.length?`<div class="print-sheet-row print-sheet-row-head" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((header,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(header)}</span>`).join("")}</div>${rows.slice(0,2).map(row=>`<div class="print-sheet-row" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((_,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(row.cells[index]?.textContent?.trim()||"—")}</span>`).join("")}</div>`).join("")}`:"";
+  const previewMeta=[];
+  if(includeMetadata&&current.includeDate!==false)previewMeta.push("Data e hora");
+  if(includeMetadata&&current.includeUser!==false&&auth?.name)previewMeta.push("Usuário");
+  if(includeMetadata&&current.includeUnit!==false&&units.find(item=>item.id===currentUnit))previewMeta.push("Unidade");
+  if(includeMetadata&&current.includeFilters!==false&&printFilterText())previewMeta.push("Filtros");
+  const summary=canChooseColumns?`${rows.length} ${rows.length===1?"linha":"linhas"} · ${checkedColumns.size} ${checkedColumns.size===1?"coluna":"colunas"}`:defaults.columns===false?"Ficha pedagógica · layout próprio":tables.length>1?`${tables.length} tabelas · impressão completa`:"Conteúdo organizado para impressão";
   const dialog=document.createElement("dialog");
   dialog.className="print-dialog";
-  dialog.innerHTML=`<h2>Preparar impressão</h2><p>Personalize o documento antes de enviar para a impressão.</p><form id="print-config">
-    <label>Título do documento<input name="title" value="${esc(title)}"></label>
-    <div class="print-config-grid">
-      <label>Formato<select name="orientation"><option value="portrait" ${orientation!=="landscape"?"selected":""}>A4 retrato</option><option value="landscape" ${orientation==="landscape"?"selected":""}>A4 paisagem</option></select></label>
-      <label>Tamanho do texto<select name="fontSize"><option value="10" ${current.fontSize==="10"?"selected":""}>Compacto</option><option value="12" ${!current.fontSize||current.fontSize==="12"?"selected":""}>Normal</option><option value="14" ${current.fontSize==="14"?"selected":""}>Ampliado</option></select></label>
-      <label>Cor de destaque<input type="color" name="accent" value="${esc(current.accent||"#2563eb")}"></label>
-      <label>Margens<select name="margin"><option value="8" ${current.margin==="8"?"selected":""}>Estreitas</option><option value="12" ${!current.margin||current.margin==="12"?"selected":""}>Normais</option><option value="20" ${current.margin==="20"?"selected":""}>Amplas</option></select></label>
-    </div>
-    <fieldset><legend>Cabeçalho e rodapé</legend><div class="print-checks">${checkbox("includeDate","Data e hora",current.includeDate!==false)}${checkbox("includeUser","Usuário logado",current.includeUser!==false)}${checkbox("includeUnit","Unidade",current.includeUnit!==false)}${checkbox("includeFilters","Filtros aplicados",current.includeFilters!==false)}</div></fieldset>
-    ${columns}
-    <div class="actions"><button type="submit">Imprimir agora</button><button type="button" data-cancel>Cancelar</button></div>
-  </form>`;
+  dialog.setAttribute("aria-labelledby","print-dialog-title");
+  dialog.setAttribute("aria-describedby","print-dialog-description");
+  dialog.innerHTML=`<header class="print-dialog-heading"><span class="print-dialog-mark" aria-hidden="true">${icons.print}</span><div><h2 id="print-dialog-title">Preparar impressão</h2><p id="print-dialog-description">Ajuste a página e confira a composição antes de imprimir.</p></div></header>
+    <form id="print-config" class="print-config">
+      <div class="print-config-main">
+        <label class="print-title-field">Título do documento<input name="title" value="${esc(title)}" autocomplete="off"></label>
+        <fieldset class="print-fieldset"><legend>Página</legend><div class="print-config-grid">
+          <label>Formato<select name="orientation"><option value="portrait" ${orientation!=="landscape"?"selected":""}>A4 retrato</option><option value="landscape" ${orientation==="landscape"?"selected":""}>A4 paisagem</option></select></label>
+          <label>Margens<select name="margin"><option value="8" ${current.margin==="8"?"selected":""}>Estreitas</option><option value="12" ${!current.margin||current.margin==="12"?"selected":""}>Normais</option><option value="20" ${current.margin==="20"?"selected":""}>Amplas</option></select></label>
+        </div></fieldset>
+        <fieldset class="print-fieldset"><legend>Aparência</legend><div class="print-config-grid">
+          <label>Tamanho do texto<select name="fontSize"><option value="10" ${current.fontSize==="10"?"selected":""}>Compacto</option><option value="12" ${!current.fontSize||current.fontSize==="12"?"selected":""}>Normal</option><option value="14" ${current.fontSize==="14"?"selected":""}>Ampliado</option></select></label>
+          <label>Cor de destaque<input type="color" name="accent" value="${esc(current.accent||"#2563eb")}"></label>
+        </div></fieldset>
+        ${metadata}${columns}
+      </div>
+      <aside class="print-preview" aria-label="Prévia da impressão">
+        <div class="print-preview-head"><span>Prévia</span><span class="print-preview-count">${esc(summary)}</span></div>
+        <div class="print-sheet" data-orientation="${orientation}">
+          <div class="print-sheet-brand"><span></span><span></span></div>
+          <strong class="print-sheet-title">${esc(title)}</strong>
+          <div class="print-sheet-meta">${previewMeta.map(item=>`<span>${esc(item)}</span>`).join("")}</div>
+          ${sampleRows&&canChooseColumns?`<div class="print-sheet-table">${sampleRows}</div>`:`<div class="print-sheet-lines"><i></i><i></i><i></i><i></i><i></i><i></i></div>`}
+          <span class="print-sheet-page">A4 · ${orientation==="landscape"?"Paisagem":"Retrato"}</span>
+        </div>
+        <p class="print-preview-caption">A prévia representa o título, a orientação e a seleção de colunas.</p>
+      </aside>
+      <div class="actions print-config-actions"><button type="submit">Imprimir</button><button type="button" class="modal-cancel">Cancelar</button></div>
+    </form>`;
   document.body.append(dialog);
-  dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.remove();
-  dialog.querySelector("form").onsubmit=event=>{
+  const form=dialog.querySelector("form");
+  const updatePreview=()=>{
+    const preview=dialog.querySelector(".print-sheet");
+    const selected=[...form.querySelectorAll('[name="columns"]:checked')].map(input=>Number(input.value));
+    const previewTitle=dialog.querySelector(".print-sheet-title");
+    const previewOrientation=form.elements.orientation.value;
+    preview.dataset.orientation=previewOrientation;
+    preview.style.setProperty("--preview-accent",form.elements.accent.value);
+    preview.style.setProperty("--preview-font-scale",Number(form.elements.fontSize.value)/12);
+    preview.style.setProperty("--preview-margin",({"8":"14px","12":"18px","20":"23px"})[form.elements.margin.value]||"18px");
+    dialog.querySelector(".print-sheet-page").textContent=`A4 · ${previewOrientation==="landscape"?"Paisagem":"Retrato"}`;
+    previewTitle.textContent=form.elements.title.value.trim()||"Documento";
+    const metaLabels=[];
+    if(form.elements.includeDate?.checked)metaLabels.push("Data e hora");
+    if(form.elements.includeUser?.checked&&auth?.name)metaLabels.push("Usuário");
+    if(form.elements.includeUnit?.checked&&units.find(item=>item.id===currentUnit))metaLabels.push("Unidade");
+    if(form.elements.includeFilters?.checked&&printFilterText())metaLabels.push("Filtros");
+    dialog.querySelector(".print-sheet-meta").innerHTML=metaLabels.map(item=>`<span>${esc(item)}</span>`).join("");
+    if(canChooseColumns){
+      dialog.querySelectorAll(".print-sheet-row").forEach(row=>[...row.children].forEach((cell,index)=>cell.hidden=!selected.includes(index)));
+      dialog.querySelectorAll(".print-sheet-row").forEach(row=>row.style.setProperty("--preview-columns",Math.max(1,selected.length)));
+      dialog.querySelector(".print-preview-count").textContent=`${rows.length} ${rows.length===1?"linha":"linhas"} · ${selected.length} ${selected.length===1?"coluna":"colunas"}`;
+    }
+  };
+  form.addEventListener("input",updatePreview);
+  form.addEventListener("change",updatePreview);
+  form.onsubmit=event=>{
     event.preventDefault();
     const form=event.target;
     const data=Object.fromEntries(new FormData(form));
+    if(canChooseColumns)table.setAttribute("data-print-target","");
     applyPrintSettings({title:data.title,orientation:data.orientation,fontSize:data.fontSize,accent:data.accent,margin:data.margin,
-      includeDate:form.elements.includeDate.checked,includeUser:form.elements.includeUser.checked,
-      includeUnit:form.elements.includeUnit.checked,includeFilters:form.elements.includeFilters.checked,
-      columnCount:headers.length,columns:[...form.querySelectorAll('[name="columns"]:checked')].map(input=>Number(input.value))});
+      includeDate:includeMetadata?form.elements.includeDate.checked:false,includeUser:includeMetadata?form.elements.includeUser.checked:false,
+      includeUnit:includeMetadata?form.elements.includeUnit.checked:false,includeFilters:includeMetadata?form.elements.includeFilters.checked:false,
+      columnCount:canChooseColumns?headers.length:0,columns:canChooseColumns?[...form.querySelectorAll('[name="columns"]:checked')].map(input=>Number(input.value)):[],tableSignature:canChooseColumns?tableSignature:""});
     dialog.close();
-    window.print();
+    if(typeof defaults.onPrint==="function")defaults.onPrint();
+    else window.print();
   };
   dialog.showModal();
+  updatePreview();
+  form.elements.title.focus({preventScroll:true});
 }
 function printLessonPlan(plan) {
   if(!plan)return;
@@ -2782,7 +2842,7 @@ async function bind(route) {
     if(params().get("plan")||params().get("new"))openLessonPlan();
   }
   app.querySelectorAll("[data-edit-plan]").forEach(button=>button.onclick=()=>{location.hash=lessonRoute({plan:button.dataset.editPlan,date:params().get("date")});});
-  app.querySelectorAll("[data-print-plan]").forEach(button=>button.onclick=()=>printLessonPlan((window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.printPlan))));
+  app.querySelectorAll("[data-print-plan]").forEach(button=>button.onclick=()=>{const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.printPlan));if(plan)openPrintDialog({title:plan.title,orientation:"portrait",columns:false,includeMetadata:false,onPrint:()=>printLessonPlan(plan)});});
   app.querySelectorAll("[data-reuse-plan]").forEach(button=>button.onclick=()=>{
     const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.reusePlan));
     if(!plan)return;
