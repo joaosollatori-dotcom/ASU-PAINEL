@@ -1458,6 +1458,30 @@ dialog.subject-edit-dialog > form.subject-edit-form { grid-template-columns: min
 .educator-dialog .educator-create-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; margin: 0; padding-top: 16px; border-top: 1px solid var(--separator); }
 .educator-dialog .educator-create-actions > button { width: 100%; min-width: 0; }
 @media (max-width: 760px) { .educator-dialog .educator-create-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; } .educator-dialog .educator-person-preview { min-height: 96px; border-top: 1px solid var(--separator); border-left: 0; padding: 14px 0 0; } }
+.stock-item-dialog { overflow-x: hidden; }
+.stock-item-dialog > .stock-item-heading { display: flex; align-items: center; justify-content: flex-start; gap: 14px; margin: 0 0 20px; padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--separator); text-align: left; }
+.stock-item-dialog .stock-item-mark { display: grid; flex: 0 0 44px; place-items: center; width: 44px; height: 44px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 13px; background: var(--accent-soft); color: var(--accent); }
+.stock-item-dialog .stock-item-mark svg { width: 20px; height: 20px; }
+.stock-item-dialog .stock-item-heading > div { display: grid; gap: 4px; min-width: 0; }
+.stock-item-dialog .stock-item-heading strong { color: var(--text); font-size: 19px; font-weight: 700; letter-spacing: -.025em; }
+.stock-item-dialog .stock-item-heading small { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.stock-item-dialog .stock-item-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.stock-item-dialog .stock-item-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; width: 100%; min-width: 0; }
+.stock-item-dialog .stock-item-fields > label { min-width: 0; width: 100%; }
+.stock-item-dialog .stock-variation-toggle { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: center; gap: 14px; width: 100%; min-height: 76px; margin: 0; padding: 14px 18px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface-secondary); cursor: pointer; }
+.stock-item-dialog .stock-variation-toggle > input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.stock-item-dialog .stock-variation-switch { position: relative; width: 42px; height: 24px; border: 1px solid var(--separator-strong); border-radius: 999px; background: var(--surface-tertiary); transition: background var(--transition), border-color var(--transition); }
+.stock-item-dialog .stock-variation-switch::after { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-sm); content: ""; transition: transform var(--transition); }
+.stock-item-dialog .stock-variation-toggle:has(input:checked) .stock-variation-switch { border-color: var(--accent); background: var(--accent); }
+.stock-item-dialog .stock-variation-toggle:has(input:checked) .stock-variation-switch::after { transform: translateX(18px); }
+.stock-item-dialog .stock-variation-toggle:has(input:focus-visible) { outline: 3px solid var(--accent-soft); outline-offset: 2px; }
+.stock-item-dialog .stock-variation-copy { display: grid; gap: 4px; }
+.stock-item-dialog .stock-variation-copy strong { color: var(--text); font-size: 14px; font-weight: 650; }
+.stock-item-dialog .stock-variation-copy small { color: var(--text-secondary); font-size: 12px; line-height: 1.4; }
+.stock-item-dialog .stock-item-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, .55fr); width: 100%; margin: 0; }
+@media (max-width: 960px) { .stock-item-dialog .stock-item-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .stock-item-dialog .stock-item-fields { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .stock-item-dialog .stock-item-actions { grid-template-columns: minmax(0, 1fr); } }
 
 /* Diário de classe: abas, filtros e salvamento automático */
 .diary-tabs { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0 0 14px; padding: 4px; overflow-x: auto; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); scrollbar-width: thin; }
