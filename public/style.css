@@ -556,15 +556,22 @@ dialog > .enrollment-action-head strong, dialog > header strong { color: var(--t
 dialog > h2 { font-size: 20px; letter-spacing: -.025em; }
 dialog > form, dialog > .settings-inline-form, dialog > .panel { width: 100%; margin: 0; }
 dialog form.panel, dialog form.stacked-form, dialog .settings-inline-form { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-dialog form:not(.filter-panel), dialog form.panel:not(.filter-panel), dialog form.stacked-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+dialog form:not(.filter-panel), dialog form.panel:not(.filter-panel), dialog form.stacked-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; }
 dialog > form > [class$="-grid"], dialog > form > fieldset, dialog > form > .actions, dialog > form > .settings-inline-actions, dialog > form > .form-actions,
 dialog > form > .variation-toggle, dialog > form > .variation-field, dialog > form > .tag-field, dialog > form > .resource-field,
 dialog > form > p, dialog > form > .notice { grid-column: 1 / -1; }
 dialog > form > .form-grid { width: 100%; }
-dialog form label { min-width: 0; }
+dialog form label { width: 100%; min-width: 0; }
+dialog form :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea, .file-control) { box-sizing: border-box; width: 100%; max-width: 100%; }
 dialog .file-control { min-width: 0; }
 dialog form .tag-field > .field-caption { min-height: 0; }
-.person-dialog .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.person-dialog .form-grid,
+dialog .form-grid,
+dialog .settings-inline-grid,
+dialog .print-config-grid,
+dialog .application-process-grid,
+dialog .calendar-event-entry,
+#document-dialog #document-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 .role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .role-card { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
 .role-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }

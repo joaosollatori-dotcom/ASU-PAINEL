@@ -38,6 +38,7 @@ Usar os tokens CSS do tema, sem repetir valores hexadecimais nos componentes. A 
 
 - Preservar foco visível, contraste, navegação por teclado e rótulos acessíveis para ações por ícone.
 - Usar controles com os alvos e alturas definidos pelos tokens globais.
+- Em todos os modais, cada campo de informação preenche toda a largura da coluna que ocupa. As colunas se ajustam à quantidade de campos e ao espaço disponível, podendo acomodar um, dois, três ou mais campos por linha; em telas estreitas, os campos passam a uma coluna. Manter os controles dentro das margens e do padding do modal, sem rolagem horizontal.
 - Respeitar `prefers-reduced-motion`; transições só devem explicar uma mudança causada pela interação.
 - Situações em tabelas permanecem texto simples, sem pílulas, fundos ou indicadores decorativos.
 - Campos obrigatórios usam apenas `*`, e mensagens de validação seguem o padrão global do formulário.
