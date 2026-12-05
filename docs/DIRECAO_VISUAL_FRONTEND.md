@@ -51,6 +51,12 @@ Usar os tokens CSS do tema, sem repetir valores hexadecimais nos componentes. A 
 - Na edição, exibir as informações por grupos reconhecíveis: identificação, endereço, saúde e emergência e responsáveis. Campos complementares continuam visíveis em telas grandes, sem uma introdução genérica sobre campos obrigatórios.
 - A ação de salvar permanece explícita no formulário; o cabeçalho pode oferecer um atalho icon-only com `aria-label` e `title`.
 
+## Visão geral e pontos de atenção
+
+- Em desktop, distribuir os indicadores principais em uma linha de quatro colunas e manter “Pontos de atenção” como uma área própria, com cards clicáveis e descrições curtas.
+- Cada card de atenção abre o relatório dos registros que compõem aquele alerta. A preparação de impressão já começa em A4 paisagem, com a tabela do relatório e seus metadados.
+- Os cards mantêm cor e hierarquia semânticas existentes, texto de situação simples e foco visível. A composição específica para telas menores será definida em uma etapa posterior.
+
 ## Escopo responsivo
 
 O foco inicial da reformulação é desktop, a partir de 1100 px quando a composição precisar de colunas amplas. A estrutura deve continuar legível em telas estreitas, mas a reorganização visual específica para tablet e celular será feita em uma etapa própria.

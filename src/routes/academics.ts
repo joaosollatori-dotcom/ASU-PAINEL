@@ -63,7 +63,7 @@ import {
 } from '../services/academic';
 import { accessibleClassIds, canAccessResource, ownPersonId, requireResource } from '../auth/authorization';
 import { portal } from '../services/portal';
-import { insights } from '../services/intelligence';
+import { insightReport, insights } from '../services/intelligence';
 import { AccessDeniedError, BusinessError, NotFoundError } from '../lib/errors';
 
 export const academics = new Hono<AppEnv>();
@@ -209,6 +209,10 @@ academics.get('/api/v1/units/:unitId/lesson-materials/:id/files/:file/download',
 
 academics.get('/api/v1/units/:unitId/intelligence/insights', requirePermission('intelligence.read'), async (c) =>
   c.json(await insights(c.get('db'), Number(c.req.param('unitId')))),
+);
+
+academics.get('/api/v1/units/:unitId/intelligence/insights/:key', requirePermission('intelligence.read'), async (c) =>
+  c.json(await insightReport(c.get('db'), Number(c.req.param('unitId')), c.req.param('key'))),
 );
 
 academics.get('/api/v1/units/:unitId/portal', async (c) =>

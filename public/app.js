@@ -316,6 +316,7 @@ document.addEventListener("close", event => {
 const formatDate = date => /^\d{4}-\d{2}-\d{2}$/.test(date || "") ? date.split("-").reverse().join("/") : (date || "—");
 let lastPrintSettings = null;
 let lastPrintRoute = null;
+let openedAttentionReportKey = "";
 const printFilterText = () => {
   const query=location.hash.split("?")[1]||"";
   return [...new URLSearchParams(query)].filter(([key])=>!["new","edit","person"].includes(key)).map(([key,value])=>`${key}=${value}`).join(", ");
@@ -351,12 +352,13 @@ function applyPrintSettings(settings) {
   style.textContent=rules.join("\n");
   updatePrintMeta(settings);
 }
-function openPrintDialog() {
+function openPrintDialog(defaults={}) {
   const table=document.querySelector("#app table");
   const headers=table?[...table.querySelectorAll("thead th")].map(header=>header.textContent.trim()):[];
   const current=lastPrintSettings||{};
   const checkedColumns=new Set(current.columns||headers.map((_,index)=>index).filter(index=>headers[index].toUpperCase()!=="AÇÕES"));
-  const title=current.title||document.querySelector("#app h1")?.textContent?.trim()||document.title||"Documento";
+  const title=defaults.title||current.title||document.querySelector("#app h1")?.textContent?.trim()||document.title||"Documento";
+  const orientation=defaults.orientation||current.orientation||"portrait";
   const checkbox=(name,label,checked=true)=>`<label><input type="checkbox" name="${name}" ${checked?"checked":""}> ${esc(label)}</label>`;
   const columns=headers.length?`<fieldset><legend>Colunas da tabela</legend><div class="print-checks">${headers.map((header,index)=>`<label><input type="checkbox" name="columns" value="${index}" ${checkedColumns.has(index)?"checked":""}> ${esc(header)}</label>`).join("")}</div></fieldset>`:'<p class="notice">Esta página não tem tabela para escolher colunas.</p>';
   const dialog=document.createElement("dialog");
@@ -364,7 +366,7 @@ function openPrintDialog() {
   dialog.innerHTML=`<h2>Preparar impressão</h2><p>Personalize o documento antes de enviar para a impressão.</p><form id="print-config">
     <label>Título do documento<input name="title" value="${esc(title)}"></label>
     <div class="print-config-grid">
-      <label>Formato<select name="orientation"><option value="portrait" ${current.orientation!=="landscape"?"selected":""}>A4 retrato</option><option value="landscape" ${current.orientation==="landscape"?"selected":""}>A4 paisagem</option></select></label>
+      <label>Formato<select name="orientation"><option value="portrait" ${orientation!=="landscape"?"selected":""}>A4 retrato</option><option value="landscape" ${orientation==="landscape"?"selected":""}>A4 paisagem</option></select></label>
       <label>Tamanho do texto<select name="fontSize"><option value="10" ${current.fontSize==="10"?"selected":""}>Compacto</option><option value="12" ${!current.fontSize||current.fontSize==="12"?"selected":""}>Normal</option><option value="14" ${current.fontSize==="14"?"selected":""}>Ampliado</option></select></label>
       <label>Cor de destaque<input type="color" name="accent" value="${esc(current.accent||"#2563eb")}"></label>
       <label>Margens<select name="margin"><option value="8" ${current.margin==="8"?"selected":""}>Estreitas</option><option value="12" ${!current.margin||current.margin==="12"?"selected":""}>Normais</option><option value="20" ${current.margin==="20"?"selected":""}>Amplas</option></select></label>
@@ -1553,6 +1555,19 @@ async function loadUnits(force = false) {
 }
 
 async function dashboard() {
+  const attentionKey=params().get("attention");
+  if(attentionKey){
+    const report=await request(`/api/v1/units/${currentUnit}/intelligence/insights/${encodeURIComponent(attentionKey)}`);
+    const cell=value=>{
+      if(value==null||value==="")return "—";
+      if(typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value))return formatDate(value);
+      if(typeof value==="string"&&/^\d{4}-\d{2}-\d{2}T/.test(value))return formatDateTime(value);
+      return value;
+    };
+    const rows=report.rows.map(row=>`<tr>${row.map(value=>`<td>${esc(cell(value))}</td>`).join("")}</tr>`).join("");
+    const actions=`<div class="actions page-heading-actions" data-heading-actions><a class="icon-action" href="#inicio" aria-label="Voltar à visão geral" title="Voltar à visão geral">${icons.back}</a><button type="button" class="icon-action" data-print-report data-print-landscape aria-label="Imprimir ${esc(report.title)}" title="Imprimir em paisagem">${icons.print}</button></div>`;
+    return pageTitle(report.title,actions,"Relatório")+`<main class="dashboard-page attention-report-page"><p class="attention-report-description">${esc(report.description)}</p>${table(report.headers,rows)}</main>`;
+  }
   const data = await request("/api/v1/dashboard");
   const unit = data.units.find(item => Number(item.id) === currentUnit) || {};
   data.totals = {students:unit.students||0, classes:unit.classes||0, activeEnrollments:unit.active_enrollments||0, subjectsWithoutTeacher:unit.subjects_without_teacher||0};
@@ -1560,10 +1575,10 @@ async function dashboard() {
   const cards = [["Alunos cadastrados",data.totals.students,"alunos"],["Turmas",data.totals.classes,"turmas"],["Matrículas ativas",data.totals.activeEnrollments,"matriculas"],["Matérias sem professor",data.totals.subjectsWithoutTeacher,"disciplinas"]]
     .map(([label,value,route])=>`<article class="metric"><span>${label}</span><strong>${value}</strong><a href="#${route}">Consultar</a></article>`).join("");
   const rows=data.units.map(unit=>`<tr><td>${esc(unit.name)}</td><td>${unit.students}</td><td>${unit.classes}</td><td>${unit.active_enrollments}</td><td>${unit.subjects_without_teacher}</td></tr>`).join("");
-  const alerts=insights.length?`<section class="dashboard-block"><h2>Pontos de atenção</h2><div class="insight-grid">${insights.map(item=>`<a class="insight insight-${esc(item.severity)}" href="${esc(item.action)}"><span>${esc(item.title)}</span><strong>${item.count}</strong><small>${esc(item.description)}</small></a>`).join("")}</div></section>`:"";
+  const alerts=insights.length?`<section class="dashboard-block attention-block"><h2>Pontos de atenção</h2><div class="insight-grid">${insights.map(item=>`<a class="insight insight-${esc(item.severity)}" href="#inicio?attention=${encodeURIComponent(item.key)}" aria-label="Imprimir ${esc(item.title)}: ${item.count} registros"><span>${esc(item.title)}</span><strong>${item.count}</strong><small>${esc(item.description)}</small></a>`).join("")}</div></section>`:"";
   const portalData=await request(`/api/v1/units/${currentUnit}/portal`).catch(()=>null);
   const portalBlock=portalBlockFor(portalData);
-  return pageTitle("Visão geral")+`${previewMode?'<p class="notice preview-notice"><strong>Modo de visualização:</strong> os dados são demonstrativos e reiniciam ao atualizar a página.</p>':""}${portalBlock}<section class="overview">${cards}</section>${alerts}<section class="dashboard-block"><h2>Resumo por unidade</h2>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section>`;
+  return pageTitle("Visão geral")+`<main class="dashboard-page">${previewMode?'<p class="notice preview-notice"><strong>Modo de visualização:</strong> os dados são demonstrativos e reiniciam ao atualizar a página.</p>':""}${portalBlock}<section class="overview">${cards}</section>${alerts}<section class="dashboard-block"><h2>Resumo por unidade</h2>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section></main>`;
 }
 
 function portalBlockFor(data) {
@@ -3310,7 +3325,7 @@ async function bind(route) {
   }
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}
   app.querySelector("[data-refresh-status]")?.addEventListener("click",()=>render());
-  app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=openPrintDialog);
+  app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=()=>button.hasAttribute("data-print-landscape")?openPrintDialog({orientation:"landscape",title:document.querySelector("#app h1")?.textContent?.trim()}):openPrintDialog());
   document.querySelectorAll("[data-application-status]").forEach(button=>button.onclick=async()=>{try{const notes=prompt("Observação da análise:","");if(notes===null)return;await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.applicationStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,reviewNotes:notes})});const search=new URLSearchParams(location.hash.split("?")[1]||"");if(button.dataset.status==="Deferida"&&search.get("status")==="Indeferida")history.replaceState(null,"","#prematriculas");toast(button.dataset.status==="Deferida"?"Inscrição deferida.":"Inscrição atualizada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-pre-enrollment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Registrar a pré-matrícula de ${button.dataset.year} para este participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.preEnrollment}/pre-enrollment`,{method:"POST",body:"{}"});toast("Pré-matrícula registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!confirm("Encerrar o ano letivo? As matrículas ativas serão marcadas como Concluídas e continuarão no histórico."))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
@@ -3337,6 +3352,12 @@ async function bind(route) {
   document.querySelectorAll("[data-phase-active]").forEach(button=>button.onclick=async()=>{const active=button.dataset.active!=="true";try{await request(`/api/v1/units/${currentUnit}/enrollment-settings/${button.dataset.year}/phases/${button.dataset.phaseActive}`,{method:"PUT",body:JSON.stringify({name:button.dataset.name,phaseType:button.dataset.type,position:Number(button.dataset.position),required:button.dataset.required==="true",active})});toast(active?"Fase ativada.":"Fase desativada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-requirement-required],[data-requirement-active]").forEach(button=>button.onclick=async()=>{const toggleRequired=button.hasAttribute("data-requirement-required");const required=toggleRequired?button.dataset.required!=="true":button.dataset.required==="true";const active=toggleRequired?button.dataset.active==="true":button.dataset.active!=="true";try{await request(`/api/v1/units/${currentUnit}/required-documents/${button.dataset.requirementRequired||button.dataset.requirementActive}`,{method:"PUT",body:JSON.stringify({name:button.dataset.name,appliesTo:button.dataset.applies,required,active,notes:button.dataset.notes})});toast(toggleRequired?(required?"Documento marcado como obrigatório.":"Documento marcado como opcional."):(active?"Documento ativado.":"Documento desativado."));await render();}catch(error){reportError(error);}});
   if(route==="matriculas"&&params().has("new"))openEnrollmentCreateCard(params().get("student"),params().get("class"));
+  const attentionKey=route==="inicio"?params().get("attention"):"";
+  if(attentionKey&&openedAttentionReportKey!==attentionKey){
+    openedAttentionReportKey=attentionKey;
+    lastPrintSettings=null;
+    openPrintDialog({orientation:"landscape",title:document.querySelector("#app h1")?.textContent?.trim()});
+  }else if(!attentionKey)openedAttentionReportKey="";
 }
 
 function formatDateTime(value) {

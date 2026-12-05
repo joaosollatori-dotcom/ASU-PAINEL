@@ -1367,3 +1367,20 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   .student-editor-form > details > fieldset > details > .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0 13px 14px; }
   .student-editor-form > .actions { position: sticky; bottom: 14px; z-index: 12; justify-content: flex-end; margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--topbar-bg); box-shadow: var(--shadow-md); backdrop-filter: saturate(180%) blur(18px); -webkit-backdrop-filter: saturate(180%) blur(18px); }
 }
+
+@media (min-width: 1100px) {
+  .dashboard-page { display: grid; gap: 22px; }
+  .dashboard-page > .overview { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .dashboard-page > .overview .metric { min-height: 152px; padding: 22px; }
+  .dashboard-page > .dashboard-block { margin: 0; padding: 24px; }
+  .dashboard-page .attention-block { border-top: 3px solid var(--warning); }
+  .dashboard-page .attention-block h2 { margin-bottom: 18px; }
+  .dashboard-page .insight-grid { grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 14px; }
+  .dashboard-page .insight { min-height: 142px; align-content: start; gap: 8px; padding: 18px 20px; border-radius: var(--radius-md); }
+  .dashboard-page .insight strong { font-size: 30px; }
+  .dashboard-page .insight small { max-width: 34ch; font-size: 12px; }
+  .dashboard-page .insight:hover, .dashboard-page .insight:focus-visible { border-color: var(--accent); background: var(--surface-secondary); box-shadow: var(--shadow-sm); }
+  .attention-report-page { gap: 16px; }
+  .attention-report-description { margin: 0; max-width: 80ch; font-size: 14px; }
+  .attention-report-page .table-wrap { margin: 0; }
+}
