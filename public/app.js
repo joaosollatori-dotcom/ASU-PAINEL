@@ -30,12 +30,50 @@ let verifyCountdownTimer = null;
 let notificationTickerSignature = "";
 let activeNotifications = [];
 let renderVersion = 0;
-let activeHash = location.hash;
-let restoringHash = false;
+let activeUrl = `${location.pathname}${location.search}${location.hash}`;
 const dirtyForms = new Set();
 const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
 const mobileMedia = window.matchMedia("(max-width: 960px)");
-const params = () => new URLSearchParams(location.hash.split("?")[1] || "");
+const appRoutes = new Set("inicio entrar verificar solicitar-acesso unidades pessoas alunos prematriculas matriculas historico-unidade documentos-aluno uniformes config-matriculas rematricula anos turmas disciplinas calendario aulas revisao registros eventos galeria diario resultados materiais almoxarifado conexao manutencao perfil usuarios convites solicitacoes perfis permissoes auditoria".split(" "));
+const resolveRoute = (source = location) => {
+  const hash = String(source.hash || "").replace(/^#/, "");
+  const hashRoute = hash && !hash.startsWith("access_token=") && !hash.startsWith("error=") && /^[a-z][a-z0-9-]*(?:\?|$)/i.test(hash);
+  const pathParts = (hashRoute ? hash.split("?")[0] : source.pathname).split("/").filter(Boolean).map(part => decodeURIComponent(part));
+  let route = hashRoute ? pathParts[0] : (pathParts[0] || "inicio");
+  const nested = hashRoute ? [] : pathParts.slice(1);
+  const query = new URLSearchParams(hashRoute ? hash.split("?").slice(1).join("?") : source.search);
+  const stockTabs = new Set(["materiais", "movimentos", "solicitacoes", "estoque"]);
+  if (route === "almoxarifado" && stockTabs.has(nested[0]) && !query.has("tab")) query.set("tab", nested[0]);
+  const dynamicParams = { alunos:["student"], pessoas:["person"], "documentos-aluno":["student"], matriculas:["student"], uniformes:["student"], turmas:["class"], aulas:["plan"], resultados:["class","subject"], diario:["class","subject"], usuarios:["tab"], calendario:["tab"] }[route] || [];
+  dynamicParams.forEach((name,index)=>{if(nested[index]&&!query.has(name))query.set(name,nested[index]);});
+  return { route, query, nested, hashRoute, recognized: appRoutes.has(route) };
+};
+const params = () => resolveRoute().query;
+const routePath = (route, query = new URLSearchParams(), nested = []) => {
+  const parts = [route, ...nested].filter(Boolean);
+  if (route === "almoxarifado" && query.has("tab")) {
+    const tab = query.get("tab");
+    if (["materiais", "movimentos", "solicitacoes", "estoque"].includes(tab) && !parts.includes(tab)) parts.push(tab);
+    query.delete("tab");
+  }
+  const search = query.toString();
+  return `/${parts.map(encodeURIComponent).join("/")}${search ? `?${search}` : ""}`;
+};
+const currentUrl = () => `${location.pathname}${location.search}${location.hash}`;
+const canonicalizeRouteUrl = () => {
+  const state = resolveRoute();
+  if (!state.hashRoute || !state.recognized) return;
+  const next = routePath(state.route, state.query, state.nested);
+  history.replaceState(null, "", next);
+  activeUrl = next;
+};
+const navigateRoute = (route, query = new URLSearchParams(), nested = [], { replace = false } = {}) => {
+  const next = routePath(route, new URLSearchParams(query), nested);
+  if (currentUrl() === next) return;
+  history[replace ? "replaceState" : "pushState"](null, "", next);
+  activeUrl = next;
+  render();
+};
 const personLabel = person => `${person.name}${person.birth ? ` · ${formatDate(person.birth)}` : ""}`;
 const ageFromBirth = birth => {
   if(!birth)return null;
@@ -317,7 +355,7 @@ let lastPrintSettings = null;
 let lastPrintRoute = null;
 let openedAttentionReportKey = "";
 const printFilterText = () => {
-  const query=location.hash.split("?")[1]||"";
+  const query=params().toString();
   return [...new URLSearchParams(query)].filter(([key])=>!["new","edit","person"].includes(key)).map(([key,value])=>`${key}=${value}`).join(", ");
 };
 function updatePrintMeta(settings=lastPrintSettings||{}) {
@@ -576,7 +614,7 @@ const routeTitles = {
   usuarios:"Usuários", convites:"Convites", solicitacoes:"Solicitações", perfis:"Perfis", permissoes:"Permissões", auditoria:"Auditoria",
   verificar:"Verificação de acesso", "solicitar-acesso":"Solicitação de acesso"
 };
-const currentRouteKey = () => (location.hash.slice(1)||"inicio").split("?")[0];
+const currentRouteKey = () => resolveRoute().route;
 
 const routePermission = {
   inicio:null, conexao:null,
@@ -1154,8 +1192,8 @@ function openEnrollmentCreateCard(studentId, classId) {
   dialog.showModal();
   dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));await request(`/api/v1/units/${currentUnit}/enrollments`,{method:"POST",body:JSON.stringify({student:Number(raw.student),schoolClass:Number(raw.schoolClass),origin:raw.origin})});dialog.close();toast("Matrícula registrada.");await render();}catch(error){reportError(error);}};
   dialog.querySelector("select")?.focus({preventScroll:true});
-  const [routeName,query=""]=location.hash.slice(1).split("?");
-  if(query){const search=new URLSearchParams(query);if(search.has("new")){search.delete("new");const next=search.toString();history.replaceState(null,"",`#${routeName}${next?`?${next}`:""}`);}}
+  const state=resolveRoute();
+  if(state.query.has("new")){state.query.delete("new");navigateRoute(state.route,state.query,state.nested,{replace:true});}
 }
 
 function setupAdvancedSearch(route) {
@@ -1436,7 +1474,7 @@ function initShell() {
       lastFormView = null;
       return;
     }
-    pendingFormView = {hash: location.hash || "#inicio", scrollY: window.scrollY};
+    pendingFormView = {url: currentUrl(), scrollY: window.scrollY};
     clearTimeout(pendingFormTimer);
     pendingFormTimer = setTimeout(() => { pendingFormView = null; }, 30000);
   }, true);
@@ -1507,7 +1545,7 @@ function saveNavState() { try { localStorage.setItem("asu-navigation",JSON.strin
 const navIconIndex = {"Projeto":0,"Atendimento":1,"Inscrições":2,"Atividades":3,"Almoxarifado":4,"Configuração":5,"Acessos":6};
 const accessTabs = [{key:"usuarios",label:"Usuários"},{key:"convites",label:"Convites"},{key:"solicitacoes",label:"Solicitações"},{key:"perfis",label:"Perfis"},{key:"permissoes",label:"Permissões"},{key:"auditoria",label:"Auditoria"}];
 const accessRouteKeys = new Set(accessTabs.map(item=>item.key));
-const navHref = key => key.startsWith("almox-")?`#almoxarifado?tab=${key.slice(6)}`:accessRouteKeys.has(key)?`#usuarios?tab=${key}`:`#${key}${["alunos","documentos-aluno","uniformes","matriculas"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}`;
+const navHref = key => key.startsWith("almox-")?routePath("almoxarifado",new URLSearchParams({tab:key.slice(6)})):accessRouteKeys.has(key)?routePath("usuarios",new URLSearchParams({tab:key})):`/${key}${["alunos","documentos-aluno","uniformes","matriculas"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}`;
 const navKeyActive = key => key.startsWith("almox-")?currentRouteKey()==="almoxarifado"&&(params().get("tab")||"estoque")===key.slice(6):accessRouteKeys.has(key)?currentRouteKey()==="usuarios"&&(params().get("tab")||"usuarios")===key:currentRouteKey()===key;
 let navFlyoutGroups = [];
 let navFlyoutTimer = null;
@@ -2064,9 +2102,9 @@ async function unitHistoryPage() {
 }
 
 async function studentDocumentsPage() {
-  const params=new URLSearchParams(location.hash.split("?")[1]||"");
+  const queryParams=params();
   const [students,required,allDocuments]=await Promise.all([request(`/api/v1/units/${currentUnit}/students`),request(`/api/v1/units/${currentUnit}/required-documents`),request(`/api/v1/units/${currentUnit}/documents`).catch(()=>[])]);
-  const studentId=Number(params.get("student")||0);
+  const studentId=Number(queryParams.get("student")||0);
   const documents=studentId?await request(`/api/v1/units/${currentUnit}/students/${studentId}/documents`):[];
   const documentTypes=[...new Set(required.filter(item=>item.active).map(item=>item.name))];
   const rows=documents.map(doc=>`<tr><td>${esc(doc.documentType)}</td><td>${esc(doc.displayName)}</td><td>${esc(doc.fileName)}</td><td>v${doc.version}</td><td>${Math.ceil(doc.sizeBytes/1024)} KB</td><td>${esc(doc.status)}</td><td class="row-actions"><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/students/${studentId}/documents/${doc.id}/download" aria-label="Baixar ${esc(doc.fileName)}" title="Baixar">${icons.download}</a><button type="button" class="icon-action" data-edit-document="${doc.id}" data-name="${esc(doc.displayName)}" data-type="${esc(doc.documentType)}" data-status="${esc(doc.status)}" aria-label="Alterar ${esc(doc.displayName)}" title="Alterar">${icons.edit}</button><button type="button" class="icon-action" data-replace-document="${doc.id}" aria-label="Substituir arquivo de ${esc(doc.displayName)}" title="Substituir arquivo">${icons.upload}</button><button type="button" class="icon-action" data-document-history="${doc.id}" data-student="${studentId}" aria-label="Histórico de ${esc(doc.displayName)}" title="Histórico">${icons.history}</button><button type="button" class="icon-action danger" data-document-delete="${doc.id}" data-student="${studentId}" data-name="${esc(doc.displayName)}" aria-label="Excluir ${esc(doc.displayName)}" title="Excluir">${icons.trash}</button><button type="button" class="icon-action" data-document-swap="${doc.id}" data-student="${studentId}" data-type="${esc(doc.documentType)}" data-name="${esc(doc.displayName)}" data-status="${esc(doc.status)}" aria-label="Alternar ${esc(doc.displayName)}" title="Alternar">${icons.swap}</button></td></tr>`).join("");
@@ -2133,7 +2171,7 @@ async function uniformsPage() {
 
 async function enrollmentSettingsPage() {
   const years=await request(`/api/v1/units/${currentUnit}/academic/years`);
-  const params=new URLSearchParams(location.hash.split("?")[1]||""); const yearId=Number(params.get("year")||years[0]?.id||0);
+  const queryParams=params(); const yearId=Number(queryParams.get("year")||years[0]?.id||0);
   if(!yearId)return pageTitle("Configuração de matrículas")+'<section class="settings-page"><div class="settings-empty-state">Cadastre um ano letivo primeiro para configurar o processo de matrícula.</div></section>';
   const [settings,phases,required]=await Promise.all([request(`/api/v1/units/${currentUnit}/enrollment-settings/${yearId}`),request(`/api/v1/units/${currentUnit}/enrollment-settings/${yearId}/phases`),request(`/api/v1/units/${currentUnit}/required-documents`)]);
   const config=settings||{};
@@ -2149,7 +2187,7 @@ async function enrollmentSettingsPage() {
 }
 
 async function reenrollmentPortalPage() {
-  const token=new URLSearchParams(location.hash.split("?")[1]||"").get("token");
+  const token=resolveRoute().query.get("token");
   if(!token)return pageTitle("Rematrícula online")+'<p class="notice">Link de rematrícula inválido.</p>';
   const invitation=await request(`/api/v1/reenrollment/${encodeURIComponent(token)}`);
   const classes=await request(`/api/v1/units/${invitation.unit}/academic/classes`);
@@ -2289,7 +2327,7 @@ async function enrollmentsPage() {
 
 async function diaryPage({embedded=false}={}) {
   const classes=await request(`/api/v1/units/${currentUnit}/academic/classes`);
-  const params=new URLSearchParams(location.hash.split("?")[1]||"");
+  const params=resolveRoute().query;
   const classId=Number(params.get("class")||classes[0]?.id||0);
   const selectedClass=classes.find(item=>item.id===classId);
   const subjects=classId?await request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${classId}`):[];
@@ -2356,7 +2394,7 @@ async function diaryPage({embedded=false}={}) {
 
 async function resultsPanel() {
   const classes=await request(`/api/v1/units/${currentUnit}/academic/classes`);
-  const params=new URLSearchParams(location.hash.split("?")[1]||"");
+  const params=resolveRoute().query;
   const classId=Number(params.get("class")||classes[0]?.id||0);
   const subjects=classId?await request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${classId}`):[];
   const selectedClass=classes.find(item=>item.id===classId);
@@ -2469,7 +2507,7 @@ async function stockPage(forcedTab) {
   else if(tab==="solicitacoes")panel=await uniformsPanel();
   else panel=stockOverviewPanel(movements,items,people,uniforms);
   const titles=Object.fromEntries(stockTabs);
-  const href=key=>{const query=new URLSearchParams();query.set("tab",key);for(const name of ["from","to","direction"]){const value=params().get(name);if(value)query.set(name,value);}return `almoxarifado?${query.toString()}`;};
+  const href=key=>{const query=new URLSearchParams();query.set("tab",key);for(const name of ["from","to","direction"]){const value=params().get(name);if(value)query.set(name,value);}return routePath("almoxarifado",query);};
   const tabs=moduleTabs(stockTabs.map(([key,label])=>({key,label,href:href(key)})),tab,"Seções do estoque");
   return pageTitle(titles[tab],panel.actions)+tabs+panel.content+(panel.dialogs||"");
 }
@@ -2798,7 +2836,7 @@ async function bind(route) {
     if(itemForm.dataset.item)openItemDialog(true);
     else if(route==="almoxarifado"&&params().get("tab")==="materiais"&&params().has("new"))openItemDialog(false);
   }
-  if(itemForm)itemForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(itemForm));const payload={code:raw.code||"",name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const path=`/api/v1/units/${currentUnit}/stock/items${itemForm.dataset.item?`/${itemForm.dataset.item}`:""}`;await request(path,{method:itemForm.dataset.item?"PUT":"POST",body:JSON.stringify(payload)});saved(itemForm);itemDialog?.close();pendingFormView=null;lastFormView=null;toast("Material salvo.");if(location.hash.split("?")[0]==="#almoxarifado"&&params().get("tab")==="materiais")await render();else location.hash="almoxarifado?tab=materiais";}catch(error){reportError(error);}};
+  if(itemForm)itemForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(itemForm));const payload={code:raw.code||"",name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const path=`/api/v1/units/${currentUnit}/stock/items${itemForm.dataset.item?`/${itemForm.dataset.item}`:""}`;await request(path,{method:itemForm.dataset.item?"PUT":"POST",body:JSON.stringify(payload)});saved(itemForm);itemDialog?.close();pendingFormView=null;lastFormView=null;toast("Material salvo.");if(currentRouteKey()==="almoxarifado"&&params().get("tab")==="materiais")await render();else navigateRoute("almoxarifado",new URLSearchParams({tab:"materiais"}));}catch(error){reportError(error);}};
   document.querySelectorAll("[data-delete-item]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o material "${button.dataset.name}"?`))return;try{await request(`/api/v1/units/${currentUnit}/stock/items/${button.dataset.deleteItem}`,{method:"DELETE"});toast("Material excluído.");await render();}catch(error){reportError(error);}});
   const movementForm=$("#movement-form");
   if(movementForm){
@@ -3032,7 +3070,7 @@ async function bind(route) {
   const galleryFilter=$("#gallery-event-filter");
   const galleryFilterForm=$("#gallery-event-filter-form");
   const applyGalleryFilter=()=>{
-    const inCalendarTab=location.hash.startsWith("#calendario")&&params().get("tab")==="gallery";
+    const inCalendarTab=currentRouteKey()==="calendario"&&params().get("tab")==="gallery";
     const query=new URLSearchParams();
     if(inCalendarTab)query.set("tab","gallery");
     if(galleryFilter?.value)query.set("eventId",galleryFilter.value);
@@ -3400,7 +3438,7 @@ async function bind(route) {
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}
   app.querySelector("[data-refresh-status]")?.addEventListener("click",()=>render());
   app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=()=>button.hasAttribute("data-print-landscape")?openPrintDialog({orientation:"landscape",title:document.querySelector("#app h1")?.textContent?.trim()}):openPrintDialog());
-  document.querySelectorAll("[data-application-status]").forEach(button=>button.onclick=async()=>{try{const notes=prompt("Observação da análise:","");if(notes===null)return;await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.applicationStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,reviewNotes:notes})});const search=new URLSearchParams(location.hash.split("?")[1]||"");if(button.dataset.status==="Deferida"&&search.get("status")==="Indeferida")history.replaceState(null,"","#prematriculas");toast(button.dataset.status==="Deferida"?"Inscrição deferida.":"Inscrição atualizada.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-application-status]").forEach(button=>button.onclick=async()=>{try{const notes=prompt("Observação da análise:","");if(notes===null)return;await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.applicationStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,reviewNotes:notes})});const search=resolveRoute().query;if(button.dataset.status==="Deferida"&&search.get("status")==="Indeferida")navigateRoute("prematriculas",new URLSearchParams(),[],{replace:true});toast(button.dataset.status==="Deferida"?"Inscrição deferida.":"Inscrição atualizada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-pre-enrollment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Registrar a pré-matrícula de ${button.dataset.year} para este participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.preEnrollment}/pre-enrollment`,{method:"POST",body:"{}"});toast("Pré-matrícula registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!confirm("Encerrar o ano letivo? As matrículas ativas serão marcadas como Concluídas e continuarão no histórico."))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-open-history-bulk]").forEach(button=>button.onclick=()=>{const dialog=$("#history-bulk-dialog");if(!dialog)return;dialog.showModal();(dialog.querySelector("#history-bulk-search:not(:disabled)")||dialog.querySelector(".modal-cancel"))?.focus({preventScroll:true});});
@@ -3887,6 +3925,7 @@ function renderFooter() {
 
 async function render() {
   if (document.querySelector("dialog[open]")) { deferredRender = true; return; }
+  canonicalizeRouteUrl();
   deferredRender = false;
   const version=++renderVersion;
   closeEnrollmentCard();
@@ -3895,12 +3934,13 @@ async function render() {
   if (pendingFormView) lastFormView = {...pendingFormView, at: Date.now()};
   pendingFormView = null;
   clearTimeout(pendingFormTimer);
-  if (pending && location.hash !== pending.hash) history.replaceState(null, "", pending.hash);
-  const route=(location.hash.slice(1)||"inicio").split("?")[0];
+  if (pending && currentUrl() !== pending.url) { history.replaceState(null, "", pending.url); activeUrl=pending.url; }
+  const routeState=resolveRoute();
+  const route=routeState.route;
   if(lastPrintRoute!==route){lastPrintSettings=null;lastPrintRoute=route;}
   if(!auth && !loginChallenge) restoreLoginChallenge();
   if(!auth && loginChallenge && route!=="verificar" && route!=="solicitar-acesso"){
-    history.replaceState(null,"","#verificar");activeHash="#verificar";return render();
+    history.replaceState(null,"",routePath("verificar"));activeUrl=currentUrl();return render();
   }
   const app=$("#app");
   app.setAttribute("aria-busy","true");
@@ -3916,6 +3956,7 @@ async function render() {
     }
     if(!auth.selectedUnit){document.body.classList.add("auth-mode");$("#main-nav").innerHTML="";app.innerHTML=unitSelectionPage();bindAuth(route);return;}
     document.body.classList.remove("auth-mode");
+    if(!routeState.recognized){app.innerHTML=pageTitle("Página não encontrada")+'<p class="notice">Este endereço não corresponde a uma seção disponível.</p><p><a class="button-secondary" href="/inicio">Voltar à visão geral</a></p>';renderFooter();return;}
     currentUnit=Number(auth.selectedUnit)||currentUnit;
     localStorage.setItem("asu-unit",currentUnit);
     renderNav(route);
@@ -4432,17 +4473,33 @@ $("#unit-picker").onchange=async event=>{
   try {
     auth=await request("/api/v1/auth/select-unit",{method:"POST",body:JSON.stringify({unit})});
     dirtyForms.clear();currentUnit=unit;localStorage.setItem("asu-unit",currentUnit);
-    const route=(location.hash.slice(1)||"inicio").split("?")[0];
-    history.replaceState(null,"","#"+route);activeHash=location.hash;
+    const state=resolveRoute();
+    history.replaceState(null,"",routePath(state.route,new URLSearchParams(),state.nested));activeUrl=currentUrl();
     toast("Unidade alterada. Selecione o registro nesta unidade.");render();
   } catch(error) { event.target.value=currentUnit; reportError(error); }
 };
-window.addEventListener("hashchange",()=>{
+const handleRouteLocationChange = () => {
   setNavOpen(false);
   closeAccountMenu();
-  if(restoringHash){restoringHash=false;return;}
-  if(!canLeave()){restoringHash=true;location.hash=activeHash;return;}
-  activeHash=location.hash;render();
+  if(location.hash.startsWith("#access_token=")||location.hash.startsWith("#error="))return;
+  if(location.hash&&!resolveRoute().recognized)return;
+  if(!canLeave()){history.replaceState(null,"",activeUrl);return;}
+  canonicalizeRouteUrl();
+  activeUrl=currentUrl();
+  render();
+};
+window.addEventListener("hashchange",handleRouteLocationChange);
+window.addEventListener("popstate",handleRouteLocationChange);
+document.addEventListener("click",event=>{
+  const anchor=event.target.closest?.("a[href]");
+  if(!anchor||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||anchor.target||anchor.hasAttribute("download"))return;
+  const target=new URL(anchor.href,location.href);
+  if(target.origin!==location.origin)return;
+  const state=resolveRoute(target);
+  if(!state.recognized)return;
+  event.preventDefault();
+  if(!canLeave())return;
+  navigateRoute(state.route,state.query,state.nested);
 });
 window.addEventListener("beforeunload",event=>{if(dirtyForms.size){event.preventDefault();event.returnValue="";}});
 const updateClock=()=>{const clock=$("#system-clock");if(clock)clock.textContent=new Date().toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});};
@@ -4455,13 +4512,13 @@ async function consumeMagicLink() {
   if(!accessToken) {
     if(values.get("error")) {
       toast(values.get("error_description")||"Link de acesso inválido. Solicite um novo link ou entre com código.");
-      history.replaceState(null,"","#entrar");activeHash="#entrar";
+      history.replaceState(null,"",routePath("entrar"));activeUrl=currentUrl();
     }
     return false;
   }
   const refreshToken=values.get("refresh_token");
   const expiresIn=Number(values.get("expires_in")||3600);
-  history.replaceState(null,"","#inicio");activeHash="#inicio";
+  history.replaceState(null,"",routePath("inicio"));activeUrl=currentUrl();
   try {
     auth=await request("/api/v1/auth/magic",{method:"POST",body:JSON.stringify({accessToken,refreshToken,expiresIn})});
     toast("Acesso confirmado.");
