@@ -656,8 +656,22 @@ form.panel > label.variation-field { grid-column: 1 / -1; }
 .print-meta-title { margin-bottom: 8px; font-size: 18px; font-weight: 700; }
 .print-meta-grid { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 11px; }
 .application-quick-form { gap: 16px; }
-.application-process-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.application-student-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(180px, 1fr); gap: 14px; }
+.application-dialog-heading { display: flex; align-items: center; gap: 13px; margin-bottom: 18px !important; }
+.application-dialog-heading > div { display: grid; gap: 3px; min-width: 0; }
+.application-dialog-heading > div strong { color: var(--text); font-size: 19px; font-weight: 700; letter-spacing: -.025em; }
+.application-dialog-heading > div small { color: var(--text-secondary); font-size: 12px; font-weight: 400; line-height: 1.4; }
+.application-dialog-mark { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 42px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+.application-dialog-mark svg { width: 20px; height: 20px; }
+.application-dialog-context { margin-left: auto; padding: 6px 10px; border: 1px solid var(--separator); border-radius: 999px; color: var(--text-secondary); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.application-process-grid { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.2fr) minmax(0, .72fr) minmax(0, .98fr) minmax(0, 1.1fr); gap: 12px; align-items: end; }
+.application-process-grid > label { min-width: 0; }
+.application-student-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(150px, .7fr) auto; align-items: end; gap: 12px; }
+.application-student-lookup { position: relative; z-index: 2; }
+.application-student-lookup .application-results { position: absolute; inset: calc(100% + 4px) 0 auto; z-index: 30; margin: 0; box-shadow: var(--shadow-md); }
+#application-dialog .application-submit-actions { display: flex; flex-wrap: nowrap; align-items: end; gap: 8px; margin: 0; white-space: nowrap; }
+.application-submit-actions button { min-height: 44px; padding-inline: 15px; }
+.application-submit-actions button[type="submit"] { min-width: 142px; }
+.application-submit-actions .modal-cancel { min-width: 92px; }
 .application-search-status { margin: 0; color: var(--text-secondary); font-size: 12px; }
 .application-search-status:empty { display: none; }
 .application-match { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface-secondary); }
@@ -698,6 +712,12 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 @media (max-width: 760px) {
   .application-process-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .application-student-grid, .application-detail-grid, .print-config-grid, .person-dialog .form-grid, .role-grid { grid-template-columns: 1fr; }
+  .application-dialog-context { display: none; }
+  #application-dialog .application-submit-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .application-submit-actions button { width: 100%; min-width: 0; }
+}
+@media (min-width: 761px) and (max-width: 960px) {
+  #application-dialog .application-student-grid { grid-template-columns: minmax(0, 1.35fr) minmax(140px, .7fr) auto; }
 }
 @media (max-width: 960px) {
   :root { --sidebar-width: 280px; }
