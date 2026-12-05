@@ -269,7 +269,7 @@ hr { height: 1px; margin: 16px 0; border: 0; background: var(--separator); }
 .page-heading > .actions { flex: 0 0 auto; flex-wrap: nowrap; justify-content: flex-end; margin: 0; }
 .page-heading > .actions > .icon-action { flex: 0 0 34px; }
 .actions.page-heading-actions { flex-wrap: nowrap; justify-content: flex-end; margin: 0; }
-.subject-heading-actions { gap: 10px; }
+.subject-heading-actions { align-items: flex-end; gap: 10px; }
 .subject-heading-filter { display: flex; flex: 0 1 auto; align-items: flex-end; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .subject-heading-filter > label { display: grid; gap: 4px; margin: 0; color: var(--text-secondary); font-size: 10px; font-weight: 600; line-height: 1.1; white-space: nowrap; }
 .subject-heading-filter select { height: 34px; min-height: 34px; padding: 5px 26px 5px 9px; font-size: 12px; }
