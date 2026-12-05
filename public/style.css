@@ -1455,11 +1455,9 @@ dialog.subject-edit-dialog > form.subject-edit-form { grid-template-columns: min
 .educator-dialog .educator-preview-label { color: var(--text-tertiary); font-size: 11px; font-weight: 650; }
 .educator-dialog .educator-person-preview strong { color: var(--text); font-size: 19px; line-height: 1.25; overflow-wrap: anywhere; }
 .educator-dialog .educator-person-preview > span:not(.educator-preview-label), .educator-dialog .educator-person-preview small { color: var(--text-secondary); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
-.educator-dialog .educator-create-actions { display: flex; justify-content: flex-end; width: 100%; margin: 0; padding-top: 16px; border-top: 1px solid var(--separator); }
-.educator-dialog .educator-create-actions > button { min-width: 150px; }
-.educator-dialog .educator-create-actions > .modal-cancel { min-width: 120px; }
+.educator-dialog .educator-create-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; margin: 0; padding-top: 16px; border-top: 1px solid var(--separator); }
+.educator-dialog .educator-create-actions > button { width: 100%; min-width: 0; }
 @media (max-width: 760px) { .educator-dialog .educator-create-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; } .educator-dialog .educator-person-preview { min-height: 96px; border-top: 1px solid var(--separator); border-left: 0; padding: 14px 0 0; } }
-@media (max-width: 520px) { .educator-dialog .educator-create-actions { display: grid; grid-template-columns: minmax(0, 1fr); } .educator-dialog .educator-create-actions > button { width: 100%; } }
 
 /* Diário de classe: abas, filtros e salvamento automático */
 .diary-tabs { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0 0 14px; padding: 4px; overflow-x: auto; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); scrollbar-width: thin; }
