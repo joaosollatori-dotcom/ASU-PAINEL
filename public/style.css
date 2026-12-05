@@ -449,8 +449,29 @@ input[type="file"] { padding: 7px 10px; font-size: 13px; }
 .settings-dialog { overflow-y: auto; }
 #phase-dialog .settings-inline-form, #required-document-dialog .settings-inline-form { margin: 0; padding: 0; border: 0; background: transparent; }
 #document-dialog #document-form, #document-swap-dialog #document-swap-form, #uniform-swap-dialog #uniform-swap-form { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
-#document-dialog #document-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-#document-dialog #document-form > label.file-field, #document-dialog #document-form > label:has(> input[name="notes"]) { grid-column: 1 / -1; }
+#document-dialog .document-attachment-heading { display: flex; align-items: center; justify-content: flex-start; gap: 13px; margin-bottom: 20px; }
+#document-dialog .document-attachment-heading > div,
+#document-dialog .document-upload-heading > div { display: grid; gap: 4px; min-width: 0; }
+#document-dialog .document-attachment-heading strong { color: var(--text); font-size: 19px; font-weight: 700; letter-spacing: -.025em; }
+#document-dialog .document-attachment-heading small,
+#document-dialog .document-upload-heading small { color: var(--text-secondary); font-size: 12px; font-weight: 400; line-height: 1.45; white-space: normal; }
+#document-dialog .document-attachment-mark,
+#document-dialog .document-upload-mark { display: inline-grid; flex: 0 0 42px; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: var(--accent-soft); color: var(--accent); }
+#document-dialog .document-attachment-mark svg,
+#document-dialog .document-upload-mark svg { width: 20px; height: 20px; }
+#document-dialog #document-form.document-attachment-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+#document-dialog .document-attachment-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(250px, .8fr); align-items: start; gap: 20px; }
+#document-dialog .document-attachment-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px 16px; }
+#document-dialog .document-attachment-fields > label:has(> input[name="notes"]) { grid-column: 1 / -1; }
+#document-dialog .document-attachment-file { display: grid; align-content: start; gap: 18px; min-width: 0; padding: 18px; border: 1px dashed var(--separator-strong); border-radius: var(--radius-lg); background: var(--surface-secondary); }
+#document-dialog .document-upload-heading { display: flex; align-items: center; gap: 11px; min-width: 0; }
+#document-dialog .document-upload-heading strong { color: var(--text); font-size: 14px; font-weight: 650; }
+#document-dialog .document-attachment-file .file-field { min-width: 0; }
+#document-dialog .document-attachment-file .file-control { flex-wrap: wrap; }
+#document-dialog #document-form .document-attachment-actions { display: flex; grid-column: 1 / -1; justify-content: flex-end; gap: 10px; margin: 0; padding-top: 14px; border-top: 1px solid var(--separator); }
+#document-dialog #document-form .document-attachment-actions > button { width: auto; min-width: 124px; }
+#document-dialog #document-form .document-attachment-actions > .modal-cancel { width: auto; min-width: 100px; border: 1px solid var(--separator); background: var(--surface); color: var(--text-secondary); box-shadow: none; }
+#document-dialog #document-form .document-attachment-actions > .modal-cancel:hover { border-color: var(--separator-strong); background: var(--surface-secondary); color: var(--text); }
 .document-dialog::-webkit-scrollbar { display: none; }
 input[type="search"] { padding-left: 12px; }
 input:disabled, select:disabled, textarea:disabled { background: var(--fill); color: var(--text-tertiary); cursor: not-allowed; }
@@ -858,6 +879,13 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   dialog .role-grid,
   dialog .calendar-event-entry,
   #document-dialog #document-form { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  #document-dialog .document-attachment-layout,
+  #document-dialog .document-attachment-fields { grid-template-columns: minmax(0, 1fr); }
+  #document-dialog .document-attachment-fields > label:has(> input[name="notes"]) { grid-column: auto; }
+  #document-dialog .document-attachment-file { padding: 14px; }
+  #document-dialog #document-form .document-attachment-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  #document-dialog #document-form .document-attachment-actions > button,
+  #document-dialog #document-form .document-attachment-actions > .modal-cancel { width: 100%; }
   form.panel.filter-panel { width: 100%; padding: 12px 14px; gap: 10px; }
   form.panel.filter-panel > label, form.panel.filter-panel > label:first-child { flex: 1 1 120px; width: auto; }
   .advanced-filter-slot form.panel.filter-panel > label, .advanced-filter-slot form.panel.filter-panel > label:first-child { width: auto; flex: 1 1 112px; max-width: 160px; }
