@@ -2515,15 +2515,11 @@ async function stockPage(forcedTab) {
 
 function profilePage() {
   const photo = auth?.hasPhoto ? `<span class="avatar avatar-large"><img src="${esc(myPhotoUrl(Date.now()))}" alt=""></span>` : `<span class="avatar avatar-large" aria-hidden="true">${esc(initials(auth?.name))}</span>`;
-  const units=(auth?.units||[]).map(unit=>unit.name);
-  const profiles=(auth?.profiles||[]).map(profile=>profile.name);
-  const displayList=(items,fallback)=>items.length?items.map(esc).join(", "):fallback;
+  const removePhoto=auth?.hasPhoto?`<button type="button" class="icon-action danger" id="remove-profile-photo" aria-label="Remover foto do perfil" title="Remover foto do perfil">${icons.trash}</button>`:"";
   return pageTitle("Meu perfil")+`<section class="my-profile">
-    <header class="my-profile-identity">${photo}<div><h2>${esc(auth?.name||"Usuário")}</h2><p>${esc(auth?.email||"")}</p></div></header>
-    <section class="my-profile-access" aria-labelledby="my-profile-access-title"><h2 id="my-profile-access-title">Acesso à plataforma</h2><dl><div><dt>Unidades</dt><dd>${displayList(units,"Nenhuma unidade vinculada")}</dd></div><div><dt>Perfis de acesso</dt><dd>${displayList(profiles,"Acesso à rede")}</dd></div></dl></section>
+    <header class="my-profile-identity"><div class="my-profile-avatar-wrap"><button type="button" class="my-profile-avatar-button" id="profile-photo-trigger" aria-label="Alterar foto do perfil" title="Alterar foto do perfil">${photo}<span class="my-profile-avatar-edit" aria-hidden="true">${icons.edit}</span></button><input type="file" id="profile-photo-input" accept="image/png,image/jpeg,image/webp" aria-label="Selecionar foto do perfil" hidden>${removePhoto}</div><div><h2>${esc(auth?.name||"Usuário")}</h2><p>${esc(auth?.email||"")}</p></div></header>
     <div class="my-profile-edit-grid">
       <section class="my-profile-section"><h2>Dados da conta</h2><form class="my-profile-form" id="profile-form"><label>Nome exibido *<input name="name" required value="${esc(auth?.name||"")}" maxlength="120"></label><label>E-mail<input value="${esc(auth?.email||"")}" disabled></label><small class="my-profile-field-note">O e-mail é gerenciado pela autenticação.</small><button type="submit">Salvar perfil</button></form></section>
-      <section class="my-profile-section my-profile-photo-section"><h2>Foto do perfil</h2><p>Use uma imagem para facilitar sua identificação na plataforma.</p><form class="my-profile-photo-form" id="profile-photo-form"><label>Escolher foto<input type="file" name="photo" accept="image/png,image/jpeg,image/webp"><small>JPEG, PNG ou WebP · até 2 MB.</small></label><div class="my-profile-photo-actions"><button type="submit">${auth?.hasPhoto?"Atualizar foto":"Enviar foto"}</button>${auth?.hasPhoto?`<button type="button" class="icon-action danger" id="remove-profile-photo" aria-label="Remover foto do perfil" title="Remover foto do perfil">${icons.trash}</button>`:""}</div></form></section>
     </div>
   </section>`;
 }
@@ -3094,8 +3090,16 @@ async function bind(route) {
   if(resetForm){const submit=resetForm.querySelector('button[type="submit"]');const phrase=resetForm.elements.confirmation;const acknowledgement=resetForm.elements.acknowledge;const sync=()=>{submit.disabled=phrase.value!=="RESETAR"||!acknowledgement.checked;};phrase.addEventListener("input",sync);acknowledgement.addEventListener("change",sync);resetForm.onsubmit=async event=>{event.preventDefault();if(phrase.value!=="RESETAR"||!acknowledgement.checked)return;if(!confirm("ALERTA FINAL: isso apagará permanentemente os dados operacionais de TODAS as unidades. Esta ação não pode ser desfeita. Continuar?"))return;try{await request("/api/v1/access/maintenance/reset",{method:"POST",body:JSON.stringify({confirmation:phrase.value})});auth=null;location.hash="entrar";toast("Reset concluído. A sessão foi encerrada.");await render();}catch(error){reportError(error);}};}
   const profileForm=$("#profile-form");
   if(profileForm)profileForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(profileForm));auth=await request("/api/v1/auth/me",{method:"PUT",body:JSON.stringify({name:raw.name})});saved(profileForm);toast("Perfil atualizado.");await render();}catch(error){reportError(error);}};
-  const profilePhotoForm=$("#profile-photo-form");
-  if(profilePhotoForm)profilePhotoForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(profilePhotoForm));await uploadPhoto("/api/v1/auth/me/photo",raw.photo);if(auth)auth.hasPhoto=true;saved(profilePhotoForm);toast("Foto do perfil atualizada.");await render();}catch(error){reportError(error);}};
+  const profilePhotoTrigger=$("#profile-photo-trigger");
+  const profilePhotoInput=$("#profile-photo-input");
+  if(profilePhotoTrigger&&profilePhotoInput)profilePhotoTrigger.onclick=()=>profilePhotoInput.click();
+  if(profilePhotoInput)profilePhotoInput.onchange=async()=>{
+    const file=profilePhotoInput.files?.[0];
+    if(!file)return;
+    try{await uploadPhoto("/api/v1/auth/me/photo",file);if(auth)auth.hasPhoto=true;toast("Foto do perfil atualizada.");await render();}
+    catch(error){reportError(error);}
+    finally{profilePhotoInput.value="";}
+  };
   const removeProfilePhoto=$("#remove-profile-photo");
   if(removeProfilePhoto)removeProfilePhoto.onclick=async()=>{try{await request("/api/v1/auth/me/photo",{method:"DELETE"});if(auth)auth.hasPhoto=false;toast("Foto removida.");await render();}catch(error){reportError(error);}};
   const studentForm=$("#student-form");
