@@ -1575,22 +1575,37 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   .class-edit-dialog .class-edit-form > .form-grid { grid-template-columns: minmax(0, 1fr); }
   .class-edit-dialog .class-edit-paired-fields { gap: 12px; }
 }
-.subject-edit-dialog { overflow-x: hidden; overflow-y: auto; }
-.subject-edit-dialog > .subject-edit-heading { display: flex; align-items: center; justify-content: flex-start; gap: 14px; margin: 0 0 20px; padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--separator); text-align: left; }
-.subject-edit-dialog .subject-edit-mark { display: grid; flex: 0 0 44px; place-items: center; width: 44px; height: 44px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 13px; background: var(--accent-soft); color: var(--accent); }
-.subject-edit-dialog .subject-edit-mark svg { width: 20px; height: 20px; }
-.subject-edit-dialog .subject-edit-heading > div { display: grid; gap: 4px; min-width: 0; }
-.subject-edit-dialog .subject-edit-heading strong { color: var(--text); font-size: 19px; font-weight: 700; letter-spacing: -.025em; }
-.subject-edit-dialog .subject-edit-heading small { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
-.subject-edit-dialog .subject-edit-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-dialog.subject-edit-dialog > form.subject-edit-form { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-.subject-edit-dialog .subject-edit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; width: 100%; min-width: 0; }
-.subject-edit-dialog .subject-edit-fields > * { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
-.subject-edit-dialog .subject-edit-fields > .evaluation-mode-field { grid-column: auto; width: 100%; }
-.subject-edit-dialog .subject-edit-fields .combo-field,
-.subject-edit-dialog .subject-edit-fields .combo-field input { box-sizing: border-box; min-width: 0; max-width: 100%; width: 100%; }
-.subject-edit-dialog .subject-edit-actions { grid-column: 1 / -1; width: 100%; margin: 0; }
-@media (max-width: 720px) { .subject-edit-dialog .subject-edit-fields { grid-template-columns: minmax(0, 1fr); } }
+.subject-create-dialog, .subject-edit-dialog { overflow-x: hidden; overflow-y: auto; }
+.subject-create-dialog > .subject-form-heading, .subject-edit-dialog > .subject-form-heading { display: flex; align-items: center; justify-content: flex-start; gap: 14px; margin: 0 0 22px; padding: 0 0 18px; border: 0; border-bottom: 1px solid var(--separator); text-align: left; }
+.subject-form-mark { display: grid; flex: 0 0 44px; place-items: center; width: 44px; height: 44px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 13px; background: var(--accent-soft); color: var(--accent); }
+.subject-form-mark svg { width: 20px; height: 20px; }
+.subject-form-heading > div { display: grid; gap: 4px; min-width: 0; }
+.subject-form-heading strong { color: var(--text); font-size: 19px; font-weight: 700; letter-spacing: -.025em; }
+.subject-form-heading small { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.subject-create-dialog .subject-form, .subject-edit-dialog .subject-edit-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.subject-create-dialog .subject-form-fields, .subject-edit-dialog .subject-edit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px 22px; width: 100%; min-width: 0; }
+.subject-form-fields > *, .subject-edit-fields > * { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
+.subject-form-fields > .subject-name-field, .subject-form-fields > .subject-format-field,
+.subject-edit-fields > .subject-name-field, .subject-edit-fields > .subject-format-field { grid-column: 1 / -1; }
+.subject-form-fields > label, .subject-edit-fields > label { align-content: start; gap: 7px; color: var(--text-secondary); font-size: 13px; }
+.subject-form-fields input, .subject-form-fields select, .subject-edit-fields input, .subject-edit-fields select { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
+.subject-format-field { display: grid; align-content: start; gap: 6px; }
+.subject-format-field .evaluation-mode-field { grid-column: auto; width: 100%; min-width: 0; }
+.subject-format-field > small { color: var(--text-tertiary); font-size: 11px; line-height: 1.4; }
+.subject-edit-dialog .subject-edit-fields > .subject-format-field { grid-column: 1 / -1; }
+.subject-edit-dialog .subject-edit-fields .combo-field, .subject-edit-dialog .subject-edit-fields .combo-field input { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
+.subject-form-actions, .subject-edit-actions { display: flex; grid-column: 1 / -1; flex-wrap: nowrap; justify-content: flex-end; gap: 10px; width: 100%; margin: 0; padding-top: 16px; border-top: 1px solid var(--separator); }
+.subject-form-actions > button, .subject-edit-actions > button { min-height: 44px; }
+.subject-form-actions > button[type="submit"], .subject-edit-actions > button[type="submit"] { min-width: 170px; background: var(--accent); color: var(--accent-contrast); }
+.subject-form-actions > button[type="submit"]:hover, .subject-edit-actions > button[type="submit"]:hover { background: var(--accent-hover); }
+.subject-form-actions > button.button-secondary, .subject-edit-actions > button.button-secondary { min-width: 112px; border-color: var(--separator); background: var(--surface); color: var(--text-secondary); }
+.subject-form-actions > button.button-secondary:hover, .subject-edit-actions > button.button-secondary:hover { background: var(--fill); color: var(--text); }
+@media (max-width: 720px) {
+  .subject-create-dialog > .subject-form-heading, .subject-edit-dialog > .subject-form-heading { gap: 11px; margin-bottom: 18px; padding-bottom: 15px; }
+  .subject-create-dialog .subject-form-fields, .subject-edit-dialog .subject-edit-fields { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .subject-form-actions, .subject-edit-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .subject-form-actions > button, .subject-edit-actions > button { width: 100%; }
+}
 .educator-dialog { overflow-x: hidden; }
 .educator-dialog > .educator-dialog-heading { display: flex; align-items: center; justify-content: flex-start; gap: 14px; margin: 0 0 22px; padding: 0 0 18px; border: 0; border-bottom: 1px solid var(--separator); text-align: left; }
 .educator-dialog .educator-dialog-mark { display: grid; flex: 0 0 44px; place-items: center; width: 44px; height: 44px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 13px; background: var(--accent-soft); color: var(--accent); }
