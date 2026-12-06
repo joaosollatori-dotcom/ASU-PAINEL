@@ -627,6 +627,28 @@ dialog .calendar-event-entry,
 .role-card span { display: grid; gap: 3px; }
 .role-card strong { color: var(--text); font-size: 13px; }
 .role-card small { color: var(--text-secondary); font-size: 11px; font-weight: 400; line-height: 1.35; }
+.guardian-link-dialog { width: min(760px, var(--modal-width)); max-width: min(760px, var(--modal-width)); }
+.guardian-link-dialog > .guardian-link-heading { align-items: flex-start; justify-content: flex-start; gap: 15px; margin-bottom: 24px; }
+.guardian-link-heading > div { display: grid; gap: 5px; min-width: 0; }
+.guardian-link-dialog .guardian-link-heading h2 { margin: 0; color: var(--text); font-size: 24px; font-weight: 700; letter-spacing: -.03em; }
+.guardian-link-heading p { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.guardian-link-mark { display: grid; flex: 0 0 46px; place-items: center; width: 46px; height: 46px; border: 1px solid var(--separator); border-radius: 13px; background: var(--accent-soft); color: var(--accent); }
+.guardian-link-mark svg { width: 21px; height: 21px; }
+.guardian-link-form { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 22px !important; }
+.guardian-link-section { display: grid; gap: 15px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.guardian-link-section + .guardian-link-section { padding-top: 19px; border-top: 1px solid var(--separator); }
+.guardian-link-section legend { padding: 0; color: var(--text); font-size: 15px; font-weight: 650; }
+.guardian-link-fields { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(200px, .65fr); align-items: start; gap: 16px 20px; }
+.guardian-link-fields > label:first-child { grid-column: 1 / -1; }
+.guardian-link-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 24px; }
+.guardian-link-dialog .guardian-link-choice { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 10px; min-width: 0; padding: 12px 0 0; border-top: 1px solid var(--separator); cursor: pointer; }
+.guardian-link-choice input { margin: 2px 0 0; }
+.guardian-link-choice span { display: grid; gap: 4px; min-width: 0; }
+.guardian-link-choice strong { color: var(--text); font-size: 13px; font-weight: 650; }
+.guardian-link-choice small { color: var(--text-secondary); font-size: 12px; font-weight: 400; line-height: 1.45; }
+.guardian-link-actions { grid-template-columns: repeat(2, minmax(136px, auto)) !important; justify-content: end; margin-top: 0 !important; padding-top: 16px !important; border-top: 1px solid var(--separator); }
+.guardian-link-actions > .modal-cancel { grid-column: auto !important; width: auto !important; min-width: 136px; margin-top: 0 !important; border-color: var(--separator); background: var(--surface); color: var(--text-secondary); }
+.guardian-link-actions > .modal-cancel:hover { background: var(--surface-secondary); color: var(--text); }
 .print-only { display: none; }
 .history-bulk-dialog .history-bulk-heading { display: flex; align-items: center; justify-content: flex-start; gap: 13px; margin-bottom: 18px; }
 .history-bulk-heading > div { display: grid; gap: 4px; min-width: 0; }
@@ -1476,6 +1498,13 @@ dialog .modal-cancel { width: 100%; }
 dialog form > .modal-cancel { grid-column: 1 / -1; width: 100%; margin-top: 4px; }
 @media (max-width: 520px) {
   dialog .actions, dialog .settings-inline-actions, dialog .form-actions { grid-template-columns: minmax(0, 1fr); }
+  .guardian-link-dialog > .guardian-link-heading { gap: 11px; }
+  .guardian-link-dialog .guardian-link-heading h2 { font-size: 20px; }
+  .guardian-link-mark { flex-basis: 38px; width: 38px; height: 38px; border-radius: 11px; }
+  .guardian-link-fields, .guardian-link-options { grid-template-columns: minmax(0, 1fr); }
+  .guardian-link-fields > label:first-child { grid-column: auto; }
+  .guardian-link-actions { grid-template-columns: minmax(0, 1fr) !important; }
+  .guardian-link-actions > .modal-cancel { width: 100% !important; }
 }
 
 .diary-table table th:first-child,
