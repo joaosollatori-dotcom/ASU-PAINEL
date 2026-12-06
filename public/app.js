@@ -364,7 +364,7 @@ function updatePrintMeta(settings=lastPrintSettings||{}) {
   if(!meta)return;
   const unit=units.find(item=>item.id===currentUnit);
   const now=new Date();
-  const title=String(settings.title||document.querySelector("#app h1")?.textContent||document.title||"Documento").trim();
+  const title=String(settings.title||currentDocumentTitle()).trim();
   const pieces=[];
   if(settings.includeDate!==false){pieces.push(`<span><strong>Data:</strong> ${esc(now.toLocaleDateString("pt-BR"))}</span>`);pieces.push(`<span><strong>Hora:</strong> ${esc(now.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}))}</span>`);}
   if(settings.includeUser!==false&&auth?.name)pieces.push(`<span><strong>Usuário:</strong> ${esc(auth.name)}</span>`);
@@ -400,7 +400,7 @@ function openPrintDialog(defaults={}) {
   const rows=table?[...table.querySelectorAll("tbody tr")].filter(row=>row.querySelector("td")&&!row.querySelector("td[colspan]")&&!row.classList.contains("empty-row")):[];
   const current=lastPrintSettings||{};
   const checkedColumns=new Set(current.tableSignature===tableSignature?current.columns||[]:headers.map((_,index)=>index).filter(index=>headers[index].toUpperCase()!=="AÇÕES"));
-  const title=defaults.title||document.querySelector("#app h1")?.textContent?.trim()||document.title||"Documento";
+  const title=defaults.title||currentDocumentTitle();
   const orientation=defaults.orientation||current.orientation||"portrait";
   const includeMetadata=defaults.includeMetadata!==false;
   const isAttentionReport=defaults.context==="attention";
@@ -618,6 +618,11 @@ const routeTitles = {
   verificar:"Verificação de acesso", "solicitar-acesso":"Solicitação de acesso"
 };
 const currentRouteKey = () => resolveRoute().route;
+const currentDocumentTitle = () => {
+  const route=currentRouteKey();
+  const sectionTitles={matriculas:"Matrículas","historico-unidade":"Histórico"};
+  return sectionTitles[route]||$("#app h1")?.innerText?.trim()||document.title||"Documento";
+};
 
 const routePermission = {
   inicio:null, conexao:null,
@@ -1326,9 +1331,9 @@ function syncShell() {
   const footer = $("#sidebar-footer");
   if (footer) footer.hidden = !auth;
   const route=currentRouteKey();
-  setText("#module-title", routeTitles[route] || $("#app h1")?.textContent?.trim() || "Now");
+  setText("#module-title", routeTitles[route] || $("#app h1")?.innerText?.trim() || "Now");
   setupAdvancedSearch(route);
-  const title = $("#app h1")?.textContent?.trim();
+  const title = currentDocumentTitle();
   document.title = title ? `${title} · Now` : "Now — Gestão de projetos sociais";
   if (!auth?.selectedUnit) closeAccountMenu();
   syncNotifications();
@@ -3485,7 +3490,7 @@ async function bind(route) {
   }
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}
   app.querySelector("[data-refresh-status]")?.addEventListener("click",()=>render());
-  app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=()=>button.hasAttribute("data-print-landscape")?openPrintDialog({orientation:"landscape",title:document.querySelector("#app h1")?.textContent?.trim()}):openPrintDialog());
+  app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=()=>button.hasAttribute("data-print-landscape")?openPrintDialog({orientation:"landscape",title:currentDocumentTitle()}):openPrintDialog());
   document.querySelectorAll("[data-application-status]").forEach(button=>button.onclick=async()=>{try{const notes=prompt("Observação da análise:","");if(notes===null)return;await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.applicationStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,reviewNotes:notes})});const search=resolveRoute().query;if(button.dataset.status==="Deferida"&&search.get("status")==="Indeferida")navigateRoute("prematriculas",new URLSearchParams(),[],{replace:true});toast(button.dataset.status==="Deferida"?"Inscrição deferida.":"Inscrição atualizada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-pre-enrollment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Registrar a pré-matrícula de ${button.dataset.year} para este participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.preEnrollment}/pre-enrollment`,{method:"POST",body:"{}"});toast("Pré-matrícula registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!confirm("Encerrar o ano letivo? As matrículas ativas serão marcadas como Concluídas e continuarão no histórico."))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
@@ -3540,7 +3545,7 @@ async function bind(route) {
   if(attentionKey&&openedAttentionReportKey!==attentionKey){
     openedAttentionReportKey=attentionKey;
     lastPrintSettings=null;
-    openPrintDialog({context:"attention",orientation:"landscape",title:document.querySelector("#app h1")?.textContent?.trim()});
+    openPrintDialog({context:"attention",orientation:"landscape",title:currentDocumentTitle()});
   }else if(!attentionKey)openedAttentionReportKey="";
 }
 
