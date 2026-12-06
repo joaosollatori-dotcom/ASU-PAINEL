@@ -366,11 +366,12 @@ function updatePrintMeta(settings=lastPrintSettings||{}) {
   const now=new Date();
   const title=String(settings.title||currentDocumentTitle()).trim();
   const pieces=[];
-  if(settings.includeDate!==false){pieces.push(`<span><strong>Data:</strong> ${esc(now.toLocaleDateString("pt-BR"))}</span>`);pieces.push(`<span><strong>Hora:</strong> ${esc(now.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}))}</span>`);}
-  if(settings.includeUser!==false&&auth?.name)pieces.push(`<span><strong>Usuário:</strong> ${esc(auth.name)}</span>`);
-  if(settings.includeUnit!==false&&unit)pieces.push(`<span><strong>Unidade:</strong> ${esc(unit.name)}</span>`);
+  pieces.push(`<span><strong>Data:</strong> ${esc(now.toLocaleDateString("pt-BR"))}</span>`);
+  pieces.push(`<span><strong>Hora:</strong> ${esc(now.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}))}</span>`);
+  if(auth?.name)pieces.push(`<span><strong>Usuário:</strong> ${esc(auth.name)}</span>`);
+  if(unit)pieces.push(`<span><strong>Unidade:</strong> ${esc(unit.name)}</span>`);
   const filters=printFilterText();
-  if(settings.includeFilters!==false&&filters)pieces.push(`<span><strong>Filtros:</strong> ${esc(filters)}</span>`);
+  if(filters)pieces.push(`<span><strong>Filtros:</strong> ${esc(filters)}</span>`);
   meta.innerHTML=`<div class="print-meta-title">${esc(title)}</div><div class="print-meta-grid">${pieces.join("")}</div>`;
 }
 function applyPrintSettings(settings) {
@@ -402,17 +403,15 @@ function openPrintDialog(defaults={}) {
   const checkedColumns=new Set(current.tableSignature===tableSignature?current.columns||[]:headers.map((_,index)=>index).filter(index=>headers[index].toUpperCase()!=="AÇÕES"));
   const title=defaults.title||currentDocumentTitle();
   const orientation=defaults.orientation||current.orientation||"portrait";
-  const includeMetadata=defaults.includeMetadata!==false;
   const isAttentionReport=defaults.context==="attention";
   const checkbox=(name,label,checked=true)=>`<label class="print-option"><input type="checkbox" name="${name}" ${checked?"checked":""}><span>${esc(label)}</span></label>`;
-  const metadata=includeMetadata?`<fieldset class="print-fieldset"><legend>Identificação</legend><div class="print-option-list">${checkbox("includeDate","Data e hora",current.includeDate!==false)}${checkbox("includeUser","Usuário logado",current.includeUser!==false)}${checkbox("includeUnit","Unidade",current.includeUnit!==false)}${checkbox("includeFilters","Filtros aplicados",current.includeFilters!==false)}</div></fieldset>`:`<p class="print-context-note">Este documento usa uma ficha própria. As opções de identificação e colunas não se aplicam.</p>`;
   const columns=canChooseColumns?`<fieldset class="print-fieldset print-columns"><legend>Colunas incluídas</legend><div class="print-option-list print-column-list">${headers.map((header,index)=>`<label class="print-option"><input type="checkbox" name="columns" value="${index}" ${checkedColumns.has(index)?"checked":""}><span>${esc(header)}</span></label>`).join("")}</div></fieldset>`:tables.length>1?`<p class="print-context-note">Esta página reúne ${tables.length} tabelas. Todas serão impressas completas para manter a leitura de cada seção.</p>`:defaults.columns===false?"":`<p class="print-context-note">A impressão desta página não usa uma tabela de colunas.</p>`;
   const sampleRows=table&&headers.length?`<div class="print-sheet-row print-sheet-row-head" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((header,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(header)}</span>`).join("")}</div>${rows.slice(0,2).map(row=>`<div class="print-sheet-row" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((_,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(row.cells[index]?.textContent?.trim()||"—")}</span>`).join("")}</div>`).join("")}`:"";
   const previewMeta=[];
-  if(includeMetadata&&current.includeDate!==false)previewMeta.push("Data e hora");
-  if(includeMetadata&&current.includeUser!==false&&auth?.name)previewMeta.push("Usuário");
-  if(includeMetadata&&current.includeUnit!==false&&units.find(item=>item.id===currentUnit))previewMeta.push("Unidade");
-  if(includeMetadata&&current.includeFilters!==false&&printFilterText())previewMeta.push("Filtros");
+  previewMeta.push("Data e hora");
+  if(auth?.name)previewMeta.push("Usuário");
+  if(units.find(item=>item.id===currentUnit))previewMeta.push("Unidade");
+  if(printFilterText())previewMeta.push("Filtros");
   const summary=canChooseColumns?`${rows.length} ${rows.length===1?"linha":"linhas"} · ${checkedColumns.size} ${checkedColumns.size===1?"coluna":"colunas"}`:defaults.columns===false?"Ficha pedagógica · layout próprio":tables.length>1?`${tables.length} tabelas · impressão completa`:"Conteúdo organizado para impressão";
   const dialog=document.createElement("dialog");
   dialog.className=`print-dialog${isAttentionReport?" print-dialog-attention":""}`;
@@ -431,7 +430,7 @@ function openPrintDialog(defaults={}) {
           <label>Tamanho do texto<select name="fontSize"><option value="10" ${current.fontSize==="10"?"selected":""}>Compacto</option><option value="12" ${!current.fontSize||current.fontSize==="12"?"selected":""}>Normal</option><option value="14" ${current.fontSize==="14"?"selected":""}>Ampliado</option></select></label>
           <label>Cor de destaque<input type="color" name="accent" value="${esc(current.accent||"#2563eb")}"></label>
         </div></fieldset>
-        ${metadata}${columns}
+        ${columns}
       </div>
       <aside class="print-preview" aria-label="Prévia da impressão">
         <div class="print-preview-head"><span>Prévia</span><span class="print-preview-count">${esc(summary)}</span></div>
@@ -461,10 +460,10 @@ function openPrintDialog(defaults={}) {
     dialog.querySelector(".print-sheet-page").textContent=`A4 · ${previewOrientation==="landscape"?"Paisagem":"Retrato"}`;
     previewTitle.textContent=form.elements.title.value.trim()||"Documento";
     const metaLabels=[];
-    if(form.elements.includeDate?.checked)metaLabels.push("Data e hora");
-    if(form.elements.includeUser?.checked&&auth?.name)metaLabels.push("Usuário");
-    if(form.elements.includeUnit?.checked&&units.find(item=>item.id===currentUnit))metaLabels.push("Unidade");
-    if(form.elements.includeFilters?.checked&&printFilterText())metaLabels.push("Filtros");
+    metaLabels.push("Data e hora");
+    if(auth?.name)metaLabels.push("Usuário");
+    if(units.find(item=>item.id===currentUnit))metaLabels.push("Unidade");
+    if(printFilterText())metaLabels.push("Filtros");
     dialog.querySelector(".print-sheet-meta").innerHTML=metaLabels.map(item=>`<span>${esc(item)}</span>`).join("");
     if(canChooseColumns){
       dialog.querySelectorAll(".print-sheet-row").forEach(row=>[...row.children].forEach((cell,index)=>cell.hidden=!selected.includes(index)));
@@ -480,8 +479,7 @@ function openPrintDialog(defaults={}) {
     const data=Object.fromEntries(new FormData(form));
     if(canChooseColumns)table.setAttribute("data-print-target","");
     applyPrintSettings({title:data.title,orientation:data.orientation,fontSize:data.fontSize,accent:data.accent,margin:data.margin,
-      includeDate:includeMetadata?form.elements.includeDate.checked:false,includeUser:includeMetadata?form.elements.includeUser.checked:false,
-      includeUnit:includeMetadata?form.elements.includeUnit.checked:false,includeFilters:includeMetadata?form.elements.includeFilters.checked:false,
+      includeDate:true,includeUser:true,includeUnit:true,includeFilters:true,
       columnCount:canChooseColumns?headers.length:0,columns:canChooseColumns?[...form.querySelectorAll('[name="columns"]:checked')].map(input=>Number(input.value)):[],tableSignature:canChooseColumns?tableSignature:""});
     dialog.close();
     if(typeof defaults.onPrint==="function")defaults.onPrint();
@@ -2940,7 +2938,7 @@ async function bind(route) {
     if(params().get("plan")||params().get("new"))openLessonPlan();
   }
   app.querySelectorAll("[data-edit-plan]").forEach(button=>button.onclick=()=>{location.hash=lessonRoute({plan:button.dataset.editPlan,date:params().get("date")});});
-  app.querySelectorAll("[data-print-plan]").forEach(button=>button.onclick=()=>{const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.printPlan));if(plan)openPrintDialog({title:plan.title,orientation:"portrait",columns:false,includeMetadata:false,onPrint:()=>printLessonPlan(plan)});});
+  app.querySelectorAll("[data-print-plan]").forEach(button=>button.onclick=()=>{const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.printPlan));if(plan)openPrintDialog({title:plan.title,orientation:"portrait",columns:false,onPrint:()=>printLessonPlan(plan)});});
   app.querySelectorAll("[data-reuse-plan]").forEach(button=>button.onclick=()=>{
     const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.reusePlan));
     if(!plan)return;
