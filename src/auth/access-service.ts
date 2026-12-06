@@ -547,7 +547,7 @@ export async function me(
     JOIN subjects s ON s.teacher = up.person AND s.unit = up.unit
     JOIN classes c ON c.id = s.class AND c.unit = s.unit
     JOIN units u ON u.id = up.unit
-    WHERE up.app_user = ${context.appUserId} AND up.unit = ANY(${context.allowedUnits})
+    WHERE up.app_user = ${context.appUserId} AND up.unit = ANY(${context.allowedUnits}::int[])
     ORDER BY u.name, c.name
   `)).map((entry) => ({ name: string(entry.name), unitName: string(entry.unitName) }));
   return {
