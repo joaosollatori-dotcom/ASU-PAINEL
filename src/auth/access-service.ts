@@ -541,13 +541,13 @@ export async function me(
     SELECT coalesce(phone_digits, '') phone, coalesce(birth_date::text, '') birth
     FROM person_identity WHERE id = ${context.personIdentityId}
   `);
-  const classes = context.appUserId == null || context.appUserId <= 0 ? [] : (await query<Row>(db, sql`
+  const classes = context.appUserId == null || context.appUserId <= 0 || context.allowedUnits.length === 0 ? [] : (await query<Row>(db, sql`
     SELECT DISTINCT c.name, u.name "unitName"
     FROM user_people up
     JOIN subjects s ON s.teacher = up.person AND s.unit = up.unit
     JOIN classes c ON c.id = s.class AND c.unit = s.unit
     JOIN units u ON u.id = up.unit
-    WHERE up.app_user = ${context.appUserId} AND up.unit = ANY(${context.allowedUnits}::int[])
+    WHERE up.app_user = ${context.appUserId} AND up.unit IN (${sql.join(context.allowedUnits.map((unitId) => sql`${unitId}`), sql`, `)})
     ORDER BY u.name, c.name
   `)).map((entry) => ({ name: string(entry.name), unitName: string(entry.unitName) }));
   return {
