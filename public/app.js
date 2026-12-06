@@ -29,6 +29,7 @@ const DEFAULT_OTP_MS = 60 * 60 * 1000;
 let verifyCountdownTimer = null;
 let notificationTickerSignature = "";
 let activeNotifications = [];
+let notificationCloseTimer = null;
 let renderVersion = 0;
 let activeUrl = `${location.pathname}${location.search}${location.hash}`;
 const dirtyForms = new Set();
@@ -1417,7 +1418,22 @@ function openNotificationPanel() {
   panel.style.top = `${top}px`;
 }
 
+function cancelNotificationPanelClose() {
+  if (notificationCloseTimer != null) window.clearTimeout(notificationCloseTimer);
+  notificationCloseTimer = null;
+}
+
+function scheduleNotificationPanelClose() {
+  cancelNotificationPanelClose();
+  notificationCloseTimer = window.setTimeout(() => {
+    const shell = $("#notification-shell"), panel = $("#notification-panel");
+    if (!shell?.matches(":hover") && !panel?.matches(":hover")) closeNotificationPanel();
+    notificationCloseTimer = null;
+  }, 180);
+}
+
 function closeNotificationPanel() {
+  cancelNotificationPanelClose();
   const bell = $("#notification-bell"), panel = $("#notification-panel");
   if (!panel) return;
   panel.hidden = true;
@@ -1502,7 +1518,16 @@ function initShell() {
   $("#main-nav")?.addEventListener("click", event => { if (event.target.closest("a")) setNavOpen(false); });
   $("#account-button")?.addEventListener("click", event => { event.stopPropagation(); toggleAccountMenu(); });
   $("#account-logout")?.addEventListener("click", logout);
-  $("#notification-bell")?.addEventListener("click", event => { event.stopPropagation(); toggleNotificationPanel(); });
+  const notificationShell = $("#notification-shell");
+  const notificationPanel = $("#notification-panel");
+  const notificationBell = $("#notification-bell");
+  notificationShell?.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") { cancelNotificationPanelClose(); openNotificationPanel(); } });
+  notificationShell?.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") scheduleNotificationPanelClose(); });
+  notificationShell?.addEventListener("focusout", event => { if (!notificationShell.contains(event.relatedTarget)) closeNotificationPanel(); });
+  notificationPanel?.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") cancelNotificationPanelClose(); });
+  notificationPanel?.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") scheduleNotificationPanelClose(); });
+  notificationBell?.addEventListener("focus", openNotificationPanel);
+  notificationBell?.addEventListener("click", event => { event.stopPropagation(); if (window.matchMedia("(hover: hover)").matches) openNotificationPanel(); else toggleNotificationPanel(); });
   $("#notification-mark-viewed")?.addEventListener("click", event => { event.stopPropagation(); markNotificationsViewed(); });
   $("#notification-panel")?.addEventListener("click", event => { if (event.target.closest("a")) closeNotificationPanel(); });
 
