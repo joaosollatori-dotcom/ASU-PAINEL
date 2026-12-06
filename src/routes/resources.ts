@@ -7,7 +7,7 @@ import { AccessDeniedError } from '../lib/errors';
 import { fileResponse, noContent } from '../lib/http';
 import { createItem, items, move, movements, removeItem, removeMovement, updateItem, updateMovement } from '../services/stock';
 import { create as createEvent, list as listEvents, remove as removeEvent, update as updateEvent } from '../services/events';
-import { create as createGallery, file as galleryFile, list as listGallery, remove as removeGallery } from '../services/gallery';
+import { create as createGallery, file as galleryFile, list as listGallery, remove as removeGallery, update as updateGallery } from '../services/gallery';
 
 export const resources = new Hono<AppEnv>();
 
@@ -107,6 +107,25 @@ resources.post('/api/v1/units/:unitId/gallery', requirePermission('gallery.manag
   return c.json(await createGallery(
     c.get('db'),
     Number(c.req.param('unitId')),
+    {
+      title: String(form.get('title') ?? ''),
+      description: String(form.get('description') ?? ''),
+      eventDate: String(form.get('eventDate') ?? ''),
+      eventId: eventId == null || eventId === '' ? null : Number(eventId),
+      mediaType: String(form.get('mediaType') ?? 'IMAGE'),
+      url: String(form.get('url') ?? ''),
+    },
+    form.get('file') as File | null,
+  ));
+});
+
+resources.put('/api/v1/units/:unitId/gallery/:id', requirePermission('gallery.manage'), async (c) => {
+  const form = await c.req.formData();
+  const eventId = form.get('eventId');
+  return c.json(await updateGallery(
+    c.get('db'),
+    Number(c.req.param('unitId')),
+    Number(c.req.param('id')),
     {
       title: String(form.get('title') ?? ''),
       description: String(form.get('description') ?? ''),
