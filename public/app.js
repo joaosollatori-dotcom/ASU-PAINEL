@@ -402,6 +402,7 @@ function openPrintDialog(defaults={}) {
   const title=defaults.title||document.querySelector("#app h1")?.textContent?.trim()||document.title||"Documento";
   const orientation=defaults.orientation||current.orientation||"portrait";
   const includeMetadata=defaults.includeMetadata!==false;
+  const isAttentionReport=defaults.context==="attention";
   const checkbox=(name,label,checked=true)=>`<label class="print-option"><input type="checkbox" name="${name}" ${checked?"checked":""}><span>${esc(label)}</span></label>`;
   const metadata=includeMetadata?`<fieldset class="print-fieldset"><legend>Identificação</legend><div class="print-option-list">${checkbox("includeDate","Data e hora",current.includeDate!==false)}${checkbox("includeUser","Usuário logado",current.includeUser!==false)}${checkbox("includeUnit","Unidade",current.includeUnit!==false)}${checkbox("includeFilters","Filtros aplicados",current.includeFilters!==false)}</div></fieldset>`:`<p class="print-context-note">Este documento usa uma ficha própria. As opções de identificação e colunas não se aplicam.</p>`;
   const columns=canChooseColumns?`<fieldset class="print-fieldset print-columns"><legend>Colunas incluídas</legend><div class="print-option-list print-column-list">${headers.map((header,index)=>`<label class="print-option"><input type="checkbox" name="columns" value="${index}" ${checkedColumns.has(index)?"checked":""}><span>${esc(header)}</span></label>`).join("")}</div></fieldset>`:tables.length>1?`<p class="print-context-note">Esta página reúne ${tables.length} tabelas. Todas serão impressas completas para manter a leitura de cada seção.</p>`:defaults.columns===false?"":`<p class="print-context-note">A impressão desta página não usa uma tabela de colunas.</p>`;
@@ -413,12 +414,13 @@ function openPrintDialog(defaults={}) {
   if(includeMetadata&&current.includeFilters!==false&&printFilterText())previewMeta.push("Filtros");
   const summary=canChooseColumns?`${rows.length} ${rows.length===1?"linha":"linhas"} · ${checkedColumns.size} ${checkedColumns.size===1?"coluna":"colunas"}`:defaults.columns===false?"Ficha pedagógica · layout próprio":tables.length>1?`${tables.length} tabelas · impressão completa`:"Conteúdo organizado para impressão";
   const dialog=document.createElement("dialog");
-  dialog.className="print-dialog";
+  dialog.className=`print-dialog${isAttentionReport?" print-dialog-attention":""}`;
   dialog.setAttribute("aria-labelledby","print-dialog-title");
   dialog.setAttribute("aria-describedby","print-dialog-description");
-  dialog.innerHTML=`<header class="print-dialog-heading"><span class="print-dialog-mark" aria-hidden="true">${icons.print}</span><div><h2 id="print-dialog-title">Preparar impressão</h2><p id="print-dialog-description">Ajuste a página e confira a composição antes de imprimir.</p></div></header>
+  dialog.innerHTML=`<header class="print-dialog-heading"><span class="print-dialog-mark" aria-hidden="true">${icons.print}</span><div><h2 id="print-dialog-title">Preparar impressão</h2><p id="print-dialog-description">${isAttentionReport?"Configure o relatório e confira a prévia antes de imprimir.":"Ajuste a página e confira a composição antes de imprimir."}</p></div></header>
     <form id="print-config" class="print-config">
       <div class="print-config-main">
+        ${isAttentionReport?`<div class="print-report-context"><strong>Relatório de ponto de atenção</strong><span>${esc(summary)}</span></div>`:""}
         <label class="print-title-field">Título do documento<input name="title" value="${esc(title)}" autocomplete="off"></label>
         <fieldset class="print-fieldset"><legend>Página</legend><div class="print-config-grid">
           <label>Formato<select name="orientation"><option value="portrait" ${orientation!=="landscape"?"selected":""}>A4 retrato</option><option value="landscape" ${orientation==="landscape"?"selected":""}>A4 paisagem</option></select></label>
@@ -3513,7 +3515,7 @@ async function bind(route) {
   if(attentionKey&&openedAttentionReportKey!==attentionKey){
     openedAttentionReportKey=attentionKey;
     lastPrintSettings=null;
-    openPrintDialog({orientation:"landscape",title:document.querySelector("#app h1")?.textContent?.trim()});
+    openPrintDialog({context:"attention",orientation:"landscape",title:document.querySelector("#app h1")?.textContent?.trim()});
   }else if(!attentionKey)openedAttentionReportKey="";
 }
 

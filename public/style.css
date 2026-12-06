@@ -759,8 +759,21 @@ form.panel > label.variation-field { grid-column: 1 / -1; }
 .print-sheet-row-head { color: #fff; background: var(--preview-accent, var(--accent)); }
 .print-sheet-row-head span { border-color: color-mix(in srgb, var(--preview-accent, var(--accent)) 78%, white); font-weight: 700; }
 .print-sheet-row span[hidden] { display: none !important; }
+.print-dialog-attention { width: min(1120px, var(--modal-width)); max-width: min(1120px, var(--modal-width)); }
+.print-dialog-attention .print-config { grid-template-columns: minmax(0, 1.08fr) minmax(360px, .92fr); gap: 22px 36px !important; }
+.print-report-context { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 18px; padding: 0 0 13px; border-bottom: 1px solid var(--separator); }
+.print-report-context strong { color: var(--text); font-size: 14px; font-weight: 650; }
+.print-report-context span { color: var(--text-secondary); font-size: 12px; }
+.print-dialog-attention .print-fieldset { padding: 14px 0 0; border: 0; border-top: 1px solid var(--separator); border-radius: 0; background: transparent; }
+.print-dialog-attention .print-fieldset legend { padding: 0 12px 0 0; font-size: 13px; }
+.print-dialog-attention .print-config-grid { gap: 16px 20px; }
+.print-dialog-attention .print-preview { gap: 14px; padding: 18px; }
+.print-dialog-attention .print-sheet { width: min(100%, 410px); }
+.print-dialog-attention .print-sheet[data-orientation="landscape"] { width: min(100%, 470px); }
+.print-dialog-attention .print-preview-caption { font-size: 11px !important; }
 @media (max-width: 860px) {
   .print-config { grid-template-columns: minmax(0, 1fr); }
+  .print-dialog-attention .print-config { grid-template-columns: minmax(0, 1fr); }
   .print-preview { position: static; }
   .print-sheet { width: min(100%, 260px); }
   .print-sheet[data-orientation="landscape"] { width: min(100%, 320px); }
