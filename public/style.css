@@ -711,7 +711,7 @@ dialog .calendar-event-entry,
 #uniform-dialog #uniform-form .uniform-form-actions { grid-column: 1 / -1; width: 100%; margin: 0; }
 form.panel > label.variation-field { grid-column: 1 / -1; }
 .print-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 18px; }
-.print-dialog-heading { display: flex; align-items: center; gap: 14px; margin: 0 !important; }
+.print-dialog-heading { display: flex; align-items: center; justify-content: flex-start; gap: 14px; margin: 0 !important; }
 .print-dialog-heading > div { min-width: 0; }
 .print-dialog-heading h2 { margin: 0 0 4px; font-size: clamp(20px, 2vw, 25px); letter-spacing: -.035em; }
 .print-dialog-heading p { margin: 0; color: var(--text-secondary); font-size: 13px; font-weight: 400; }
