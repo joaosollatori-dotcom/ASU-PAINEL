@@ -1082,6 +1082,14 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 .student-hero p, .profile-hero p { margin: 0 0 4px; color: var(--text-secondary); }
 .profile-hero h2 { margin: 0 0 4px; font-size: 22px; }
 .my-profile { display: grid; gap: 25px; max-width: 1080px; }
+.my-profile-welcome { position: relative; overflow: hidden; padding: clamp(22px, 4vw, 36px); border: 1px solid var(--separator); border-radius: var(--radius-lg); background: linear-gradient(120deg, var(--surface), var(--surface-secondary)); box-shadow: var(--shadow-sm); }
+.my-profile-welcome::after { position: absolute; right: -48px; bottom: -88px; width: 220px; height: 220px; border: 1px solid var(--separator); border-radius: 50%; content: ""; box-shadow: 0 0 0 24px color-mix(in srgb, var(--accent) 5%, transparent), 0 0 0 48px color-mix(in srgb, var(--accent) 3%, transparent); pointer-events: none; }
+.my-profile-welcome > div { position: relative; z-index: 1; max-width: 760px; }
+.my-profile-eyebrow { margin: 0 0 10px; color: var(--accent); font-size: 11px; font-weight: 750; letter-spacing: .11em; text-transform: uppercase; }
+.my-profile-welcome h2 { margin: 0 0 8px; font-size: clamp(24px, 4vw, 34px); letter-spacing: -.035em; }
+.my-profile-welcome p:not(.my-profile-eyebrow) { margin: 0; color: var(--text-secondary); line-height: 1.65; }
+.my-profile-welcome strong { color: var(--text); }
+.my-profile-welcome .my-profile-thanks { margin-top: 18px !important; padding-top: 14px; border-top: 1px solid var(--separator); font-size: 14px; }
 .my-profile-identity { display: flex; align-items: center; gap: 18px; padding-bottom: 20px; border-bottom: 1px solid var(--separator); }
 .my-profile-identity h2 { margin: 0 0 4px; font-size: clamp(21px, 3vw, 26px); }
 .my-profile-identity p { margin: 0; color: var(--text-secondary); font-size: 14px; }
@@ -1091,6 +1099,7 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 .my-profile-avatar-edit { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 27px; height: 27px; border: 1px solid var(--separator); border-radius: 50%; background: var(--surface); color: var(--accent); }
 .my-profile-avatar-edit svg { width: 13px; height: 13px; }
 .my-profile-section h2 { margin: 0 0 14px; font-size: 17px; }
+.my-profile-section-note { margin: -6px 0 16px; color: var(--text-secondary); font-size: 13px; }
 .my-profile-edit-grid { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 760px; }
 .my-profile-section { min-width: 0; padding-top: 18px; border-top: 1px solid var(--separator); }
 .my-profile-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; }

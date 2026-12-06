@@ -2516,10 +2516,16 @@ async function stockPage(forcedTab) {
 function profilePage() {
   const photo = auth?.hasPhoto ? `<span class="avatar avatar-large"><img src="${esc(myPhotoUrl(Date.now()))}" alt=""></span>` : `<span class="avatar avatar-large" aria-hidden="true">${esc(initials(auth?.name))}</span>`;
   const removePhoto=auth?.hasPhoto?`<button type="button" class="icon-action danger" id="remove-profile-photo" aria-label="Remover foto do perfil" title="Remover foto do perfil">${icons.trash}</button>`:"";
+  const roles=[...new Set((auth?.profiles||[]).map(item=>item.name).filter(Boolean))];
+  const classes=auth?.classes||[];
+  const classCopy=classes.length?classes.map(item=>`${item.name} · ${item.unitName}`).join(", "):"sem turmas vinculadas";
+  const thanks=["Obrigado por contribuir com o cuidado e o desenvolvimento da nossa comunidade.","Seu trabalho ajuda a transformar oportunidades em conquistas. Obrigado por fazer parte.","Agradecemos por caminhar junto e fortalecer este projeto todos os dias.","Sua presença faz diferença na vida de muitas pessoas. Obrigado por estar aqui."];
+  const thankYou=thanks[Math.floor(Math.random()*thanks.length)];
   return pageTitle("Meu perfil")+`<section class="my-profile">
     <header class="my-profile-identity"><div class="my-profile-avatar-wrap"><button type="button" class="my-profile-avatar-button" id="profile-photo-trigger" aria-label="Alterar foto do perfil" title="Alterar foto do perfil">${photo}<span class="my-profile-avatar-edit" aria-hidden="true">${icons.edit}</span></button><input type="file" id="profile-photo-input" accept="image/png,image/jpeg,image/webp" aria-label="Selecionar foto do perfil" hidden>${removePhoto}</div><div><h2>${esc(auth?.name||"Usuário")}</h2><p>${esc(auth?.email||"")}</p></div></header>
+    <section class="my-profile-welcome" aria-label="Apresentação do perfil"><div><p class="my-profile-eyebrow">Acesso à plataforma</p><h2>Olá, ${esc(auth?.name||"usuário")}.</h2><p>Você é <strong>${esc(roles.join(" e ")||"usuário")}</strong>${classes.length?` das turmas <strong>${esc(classCopy)}</strong>`:` e está ${esc(classCopy)}.`}</p><p class="my-profile-thanks">${esc(thankYou)}</p></div></section>
     <div class="my-profile-edit-grid">
-      <section class="my-profile-section"><h2>Dados da conta</h2><form class="my-profile-form" id="profile-form"><label>Nome exibido *<input name="name" required value="${esc(auth?.name||"")}" maxlength="120"></label><label>E-mail<input value="${esc(auth?.email||"")}" disabled></label><small class="my-profile-field-note">O e-mail é gerenciado pela autenticação.</small><button type="submit">Salvar perfil</button></form></section>
+      <section class="my-profile-section"><h2>Suas informações</h2><p class="my-profile-section-note">Mantenha seus dados de contato atualizados.</p><form class="my-profile-form" id="profile-form"><label>Nome completo *<input name="name" required value="${esc(auth?.name||"")}" maxlength="120"></label><label>Telefone<input name="phone" type="tel" value="${esc(auth?.phone||"")}" maxlength="30" autocomplete="tel"></label><label>Data de nascimento<input name="birth" type="date" value="${esc(auth?.birth||"")}" autocomplete="bday"></label><label>E-mail<input value="${esc(auth?.email||"")}" disabled></label><small class="my-profile-field-note">O e-mail é gerenciado pela autenticação.</small><button type="submit">Salvar informações</button></form></section>
     </div>
   </section>`;
 }
@@ -3089,7 +3095,7 @@ async function bind(route) {
   const resetForm=$("#reset-form");
   if(resetForm){const submit=resetForm.querySelector('button[type="submit"]');const phrase=resetForm.elements.confirmation;const acknowledgement=resetForm.elements.acknowledge;const sync=()=>{submit.disabled=phrase.value!=="RESETAR"||!acknowledgement.checked;};phrase.addEventListener("input",sync);acknowledgement.addEventListener("change",sync);resetForm.onsubmit=async event=>{event.preventDefault();if(phrase.value!=="RESETAR"||!acknowledgement.checked)return;if(!confirm("ALERTA FINAL: isso apagará permanentemente os dados operacionais de TODAS as unidades. Esta ação não pode ser desfeita. Continuar?"))return;try{await request("/api/v1/access/maintenance/reset",{method:"POST",body:JSON.stringify({confirmation:phrase.value})});auth=null;location.hash="entrar";toast("Reset concluído. A sessão foi encerrada.");await render();}catch(error){reportError(error);}};}
   const profileForm=$("#profile-form");
-  if(profileForm)profileForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(profileForm));auth=await request("/api/v1/auth/me",{method:"PUT",body:JSON.stringify({name:raw.name})});saved(profileForm);toast("Perfil atualizado.");await render();}catch(error){reportError(error);}};
+  if(profileForm)profileForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(profileForm));auth=await request("/api/v1/auth/me",{method:"PUT",body:JSON.stringify({name:raw.name,phone:raw.phone||"",birth:raw.birth||null})});saved(profileForm);toast("Informações atualizadas.");await render();}catch(error){reportError(error);}};
   const profilePhotoTrigger=$("#profile-photo-trigger");
   const profilePhotoInput=$("#profile-photo-input");
   if(profilePhotoTrigger&&profilePhotoInput)profilePhotoTrigger.onclick=()=>profilePhotoInput.click();

@@ -68,7 +68,7 @@ auth.get('/api/v1/auth/me', async (c) => {
 
 auth.put('/api/v1/auth/me', async (c) => {
   const input = await parseBody(c, profileInputSchema);
-  return c.json(await updateProfile(c, c.get('db'), c.get('auth'), input.name));
+  return c.json(await updateProfile(c, c.get('db'), c.get('auth'), input));
 });
 
 auth.get('/api/v1/auth/me/photo', async (c) => {

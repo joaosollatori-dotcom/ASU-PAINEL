@@ -393,6 +393,8 @@ export const accessRequestInputSchema = z.object({
 
 export const profileInputSchema = z.object({
   name: z.string().min(1, 'Informe seu nome.'),
+  phone: optionalText,
+  birth: optionalDate,
 });
 
 export const invitationAdminInputSchema = z.object({

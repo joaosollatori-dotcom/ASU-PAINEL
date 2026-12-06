@@ -482,6 +482,9 @@ export interface MeView {
   name: string;
   email: string;
   hasPhoto: boolean;
+  phone: string;
+  birth: string;
+  classes: { name: string; unitName: string }[];
   units: { id: number; name: string }[];
   selectedUnit: number | null;
   permissions: string[];
@@ -534,11 +537,27 @@ export async function me(
     context.appUserId != null && context.appUserId > 0
       ? await exists(db, sql`SELECT EXISTS(SELECT 1 FROM app_users WHERE id = ${context.appUserId} AND photo IS NOT NULL)`)
       : false;
+  const personal = context.personIdentityId == null ? null : await row<Row>(db, sql`
+    SELECT coalesce(phone_digits, '') phone, coalesce(birth_date::text, '') birth
+    FROM person_identity WHERE id = ${context.personIdentityId}
+  `);
+  const classes = context.appUserId == null || context.appUserId <= 0 ? [] : (await query<Row>(db, sql`
+    SELECT DISTINCT c.name, u.name "unitName"
+    FROM user_people up
+    JOIN subjects s ON s.teacher = up.person AND s.unit = up.unit
+    JOIN classes c ON c.id = s.class AND c.unit = s.unit
+    JOIN units u ON u.id = up.unit
+    WHERE up.app_user = ${context.appUserId} AND up.unit = ANY(${context.allowedUnits})
+    ORDER BY u.name, c.name
+  `)).map((entry) => ({ name: string(entry.name), unitName: string(entry.unitName) }));
   return {
     userId: context.userId,
     name: context.displayName,
     email: context.email,
     hasPhoto,
+    phone: string(personal?.phone),
+    birth: string(personal?.birth).slice(0, 10),
+    classes,
     units,
     selectedUnit: unit,
     permissions,
@@ -800,16 +819,23 @@ export async function updateProfile(
   c: Context<AppEnv>,
   db: Database,
   context: AuthContext,
-  nameInput: string,
+  input: { name: string; phone: string; birth: string | null },
 ): Promise<MeView> {
-  const name = nameInput.trim();
+  const name = input.name.trim();
   if (name.length > 120) throw new BusinessError('O nome deve ter no máximo 120 caracteres. Reduza o texto e tente novamente.');
-  await db.execute(sql`UPDATE app_users SET display_name = ${name}, updated_at = now() WHERE id = ${context.appUserId}`);
-  if (context.personIdentityId != null) {
-    await db.execute(sql`UPDATE person_identity SET full_name = ${name}, updated_at = now() WHERE id = ${context.personIdentityId}`);
-  }
+  if (input.phone.replace(/\D/g, '').length > 20) throw new BusinessError('O telefone deve ter no máximo 20 números. Corrija o telefone e tente novamente.');
+  await transaction(db, async (tx) => {
+    await tx.execute(sql`UPDATE app_users SET display_name = ${name}, updated_at = now() WHERE id = ${context.appUserId}`);
+    if (context.personIdentityId != null) {
+      await tx.execute(sql`UPDATE person_identity SET full_name = ${name}, phone_digits = ${digits(input.phone)}, birth_date = ${input.birth}, updated_at = now() WHERE id = ${context.personIdentityId}`);
+    }
+    if (context.appUserId != null && context.appUserId > 0) {
+      await tx.execute(sql`UPDATE people p SET name = ${name}, phone = ${clean(input.phone)}, birth = ${input.birth}
+        FROM user_people up WHERE up.person = p.id AND up.unit = p.unit AND up.app_user = ${context.appUserId}`);
+    }
+  });
   invalidateAccessCache();
-  await auditFromContext(db, context, 'PROFILE_UPDATED', 'app_user', String(context.appUserId), null, { name }, {
+  await auditFromContext(db, context, 'PROFILE_UPDATED', 'app_user', String(context.appUserId), null, { name, phone: input.phone, birth: input.birth }, {
     ip: c.get('ip'),
     userAgent: c.get('userAgent'),
   });
