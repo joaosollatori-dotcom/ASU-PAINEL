@@ -1182,21 +1182,23 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 .gallery-card-actions { display: flex; justify-content: flex-end; gap: 7px; padding-top: 5px; border-top: 1px solid var(--separator); }
 .gallery-dialog { width: min(760px, var(--modal-width)); max-width: min(760px, var(--modal-width)); padding: 0; }
 .gallery-dialog > .gallery-dialog-heading { justify-content: flex-start; margin: 0; padding: 22px 26px 18px; border-bottom: 1px solid var(--separator); }
-.gallery-dialog-heading > div, .gallery-form-intro > div { display: grid; gap: 4px; min-width: 0; }
+.gallery-dialog-heading > div { display: grid; gap: 4px; min-width: 0; }
 .gallery-dialog-heading strong { font-size: 19px; }
-.gallery-dialog-heading small, .gallery-form-intro small { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.gallery-dialog-heading small { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
 .gallery-form-mark { display: grid; flex: 0 0 42px; place-items: center; width: 42px; height: 42px; border: 1px solid var(--separator); border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
 .gallery-form-mark svg { width: 20px; height: 20px; }
-.gallery-dialog .gallery-form { gap: 18px !important; padding: 22px 26px 24px !important; }
-.gallery-form-intro { display: flex; align-items: center; gap: 12px; padding-bottom: 15px; border-bottom: 1px solid var(--separator); }
-.gallery-form-intro strong, .gallery-source-heading strong { color: var(--text); font-size: 14px; font-weight: 650; }
-.gallery-form-grid { grid-template-columns: minmax(0, 1.4fr) minmax(180px, .8fr) !important; gap: 15px 18px !important; }
-.gallery-form-grid > label:first-child { grid-column: 1 / -1; }
+.gallery-dialog .gallery-form { grid-template-columns: minmax(0, 1fr) !important; gap: 18px !important; padding: 22px 26px 24px !important; }
+.gallery-form-section { display: grid; gap: 14px; min-width: 0; }
+.gallery-form-section + .gallery-form-section { padding-top: 18px; border-top: 1px solid var(--separator); }
+.gallery-form-section-heading { display: grid; gap: 3px; }
+.gallery-form-section-heading strong { color: var(--text); font-size: 14px; font-weight: 650; }
+.gallery-form-section-heading small { color: var(--text-secondary); font-size: 11px; line-height: 1.45; }
+.gallery-form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 15px 18px !important; }
+.gallery-form-grid > label:nth-child(-n+2) { grid-column: 1 / -1; }
 .gallery-dialog .gallery-form textarea { min-height: 84px; }
-.gallery-source-field { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface-secondary); }
-.gallery-source-heading { display: grid; gap: 3px; }
-.gallery-source-heading small, .gallery-edit-source { color: var(--text-secondary); font-size: 11px; line-height: 1.45; }
-.gallery-source-field .file-field { gap: 7px; }
+.gallery-media-section { gap: 13px; }
+.gallery-edit-source { color: var(--text-secondary); font-size: 11px; line-height: 1.45; }
+.gallery-media-section .file-field { gap: 7px; }
 .gallery-form-actions { justify-content: flex-end; margin: 0; padding-top: 16px; border-top: 1px solid var(--separator); }
 .gallery-form-actions > button { min-width: 150px; }
 .gallery-form-actions > .modal-cancel { border-color: var(--separator); background: var(--surface); color: var(--text-secondary); box-shadow: none; }
@@ -1205,8 +1207,7 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .gallery-dialog > .gallery-dialog-heading { padding: 18px 18px 15px; }
   .gallery-dialog .gallery-form { padding: 18px !important; }
   .gallery-form-grid { grid-template-columns: minmax(0, 1fr) !important; }
-  .gallery-form-grid > label:first-child { grid-column: auto; }
-  .gallery-source-field { padding: 13px; }
+  .gallery-form-grid > label:nth-child(-n+2) { grid-column: auto; }
   .gallery-form-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
   .gallery-form-actions > button { width: 100%; }
 }
