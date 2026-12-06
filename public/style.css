@@ -1997,3 +1997,13 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@media (max-width: 720px) {
+  .page-heading:has([data-heading-actions]).student-profile-page-heading { column-gap: 6px; }
+  .student-profile-page-heading > div { flex: 1 1 auto; min-width: 0; }
+  .student-profile-page-heading h1 { overflow: hidden; font-size: clamp(19px, 6vw, 28px); text-overflow: ellipsis; white-space: nowrap; }
+  .student-profile-heading-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .student-profile-heading-birth { display: none; }
+  .student-profile-page-heading .student-profile-actions { gap: 4px; }
+  .student-profile-page-heading .student-profile-actions .icon-action { width: 34px; height: 34px; flex-basis: 34px; }
+}

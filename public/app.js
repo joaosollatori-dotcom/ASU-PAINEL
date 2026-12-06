@@ -1902,7 +1902,8 @@ async function studentsPage() {
       ${shortcut(`#documentos-aluno?student=${studentId}`,"Documentos",documents.length,documents.length?"Arquivos vinculados ao cadastro.":"Nenhum arquivo vinculado.",icons.document)}
       ${shortcut(`#uniformes?student=${studentId}`,"Uniformes",uniforms.length,uniforms.length?"Solicitações vinculadas ao participante.":"Nenhuma solicitação registrada.",icons.layers)}
     </section>`;
-    return pageTitle(personLabel(student),actions)+`<main class="student-profile">
+    const profileHeading=`<div class="page-heading student-profile-page-heading"><div><h1><span class="student-profile-heading-name">${esc(student.name)}</span>${student.birth?`<span class="student-profile-heading-birth"> · ${esc(formatDate(student.birth))}</span>`:""}</h1></div>${actions}</div>`;
+    return profileHeading+`<main class="student-profile">
       <header class="student-profile-header">
         ${avatar(student,currentUnit,"avatar-large student-profile-avatar")}
         <div class="student-profile-identity"><p class="student-profile-kicker">Participante</p><p class="student-profile-contact">${esc(student.phone||"Contato não informado")} <span aria-hidden="true">·</span> ${esc(student.email||"E-mail não informado")}</p>${starsView(stars)}</div>
