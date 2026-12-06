@@ -2515,13 +2515,17 @@ async function stockPage(forcedTab) {
 
 function profilePage() {
   const photo = auth?.hasPhoto ? `<span class="avatar avatar-large"><img src="${esc(myPhotoUrl(Date.now()))}" alt=""></span>` : `<span class="avatar avatar-large" aria-hidden="true">${esc(initials(auth?.name))}</span>`;
-  const unitsText = (auth?.units || []).map(unit => unit.name).join(", ") || "Nenhuma unidade";
-  const profilesText = (auth?.profiles || []).map(profile => profile.name).join(", ") || "Acesso à rede";
-  return pageTitle("Meu perfil") + `<div class="profile-hero">${photo}<div><h2>${esc(auth?.name || "Usuário")}</h2><p>${esc(auth?.email || "")}</p><p class="muted">${esc(unitsText)} · ${esc(profilesText)}</p></div></div>
-    <div class="profile-grid">
-      <section class="dashboard-block"><h2>Dados do perfil</h2><form class="panel" id="profile-form"><label>Nome exibido *<input name="name" required value="${esc(auth?.name || "")}" maxlength="120"></label><label>E-mail<input value="${esc(auth?.email || "")}" disabled></label><p class="muted">O e-mail é gerenciado pela autenticação do Supabase.</p><button>Salvar perfil</button></form></section>
-      <section class="dashboard-block"><h2>Foto do perfil</h2><form class="panel" id="profile-photo-form"><label>Nova foto<input type="file" name="photo" accept="image/png,image/jpeg,image/webp"><small>JPEG, PNG ou WebP · até 2 MB.</small></label><button>Enviar foto</button>${auth?.hasPhoto?'<button type="button" class="button-secondary" id="remove-profile-photo">Remover foto</button>':""}</form></section>
-    </div>`;
+  const units=(auth?.units||[]).map(unit=>unit.name);
+  const profiles=(auth?.profiles||[]).map(profile=>profile.name);
+  const displayList=(items,fallback)=>items.length?items.map(esc).join(", "):fallback;
+  return pageTitle("Meu perfil")+`<section class="my-profile">
+    <header class="my-profile-identity">${photo}<div><h2>${esc(auth?.name||"Usuário")}</h2><p>${esc(auth?.email||"")}</p></div></header>
+    <section class="my-profile-access" aria-labelledby="my-profile-access-title"><h2 id="my-profile-access-title">Acesso à plataforma</h2><dl><div><dt>Unidades</dt><dd>${displayList(units,"Nenhuma unidade vinculada")}</dd></div><div><dt>Perfis de acesso</dt><dd>${displayList(profiles,"Acesso à rede")}</dd></div></dl></section>
+    <div class="my-profile-edit-grid">
+      <section class="my-profile-section"><h2>Dados da conta</h2><form class="my-profile-form" id="profile-form"><label>Nome exibido *<input name="name" required value="${esc(auth?.name||"")}" maxlength="120"></label><label>E-mail<input value="${esc(auth?.email||"")}" disabled></label><small class="my-profile-field-note">O e-mail é gerenciado pela autenticação.</small><button type="submit">Salvar perfil</button></form></section>
+      <section class="my-profile-section my-profile-photo-section"><h2>Foto do perfil</h2><p>Use uma imagem para facilitar sua identificação na plataforma.</p><form class="my-profile-photo-form" id="profile-photo-form"><label>Escolher foto<input type="file" name="photo" accept="image/png,image/jpeg,image/webp"><small>JPEG, PNG ou WebP · até 2 MB.</small></label><div class="my-profile-photo-actions"><button type="submit">${auth?.hasPhoto?"Atualizar foto":"Enviar foto"}</button>${auth?.hasPhoto?`<button type="button" class="icon-action danger" id="remove-profile-photo" aria-label="Remover foto do perfil" title="Remover foto do perfil">${icons.trash}</button>`:""}</div></form></section>
+    </div>
+  </section>`;
 }
 
 const localDateTime = value => {
