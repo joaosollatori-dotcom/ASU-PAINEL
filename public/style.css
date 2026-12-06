@@ -270,12 +270,9 @@ hr { height: 1px; margin: 16px 0; border: 0; background: var(--separator); }
 .page-heading > .actions > .icon-action { flex: 0 0 34px; }
 .actions.page-heading-actions { flex-wrap: nowrap; justify-content: flex-end; margin: 0; }
 .subject-heading-actions { align-items: flex-end; gap: 10px; }
-.subject-heading-filter { display: flex; flex: 0 1 auto; align-items: flex-end; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.subject-heading-filter > label { display: grid; gap: 4px; margin: 0; color: var(--text-secondary); font-size: 10px; font-weight: 600; line-height: 1.1; white-space: nowrap; }
-.subject-heading-filter select { height: 34px; min-height: 34px; padding: 5px 26px 5px 9px; font-size: 12px; }
-.subject-filter-class { width: 196px; }
-.subject-filter-teacher { width: 160px; }
-.subject-filter-format { width: 148px; }
+.subject-heading-filter { display: grid; flex: 0 0 auto; grid-template-columns: 196px 160px 148px; align-items: end; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.subject-heading-filter > label { display: grid; grid-template-rows: 11px 34px; gap: 4px; min-width: 0; margin: 0; color: var(--text-secondary); font-size: 10px; font-weight: 600; line-height: 1.1; white-space: nowrap; }
+.subject-heading-filter select { width: 100%; height: 34px; min-height: 34px; padding: 5px 26px 5px 9px; font-size: 12px; }
 .subject-heading-filter > .icon-action { width: 34px; height: 34px; min-height: 34px; flex: 0 0 34px; }
 .heading-year-filter { display: flex; align-items: center; margin: 0; }
 .heading-year-filter label { display: flex; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
