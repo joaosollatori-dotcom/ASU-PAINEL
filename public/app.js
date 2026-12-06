@@ -1855,11 +1855,13 @@ async function studentsPage() {
     return ageInRange(item.age)&&guardianMatch&&contactMatch;
   });
   const rows=visibleStudents.map(item=>{const age=item.age??ageFromBirth(item.birth);return `<tr><td>${esc(item.name)}</td><td>${age??"—"}</td><td>${esc(item.phone||"—")}</td><td>${esc(item.motherName||item.fatherName||"—")}</td><td class="row-actions"><a class="icon-action" href="#alunos?student=${item.id}" aria-label="Abrir ficha de ${esc(item.name)}" title="Abrir ficha">${icons.profile}</a><button type="button" class="icon-action" data-change-role="${item.id}" data-name="${esc(item.name)}" data-category="${esc(item.category||"Aluno")}" aria-label="Alterar papel de ${esc(item.name)}" title="Alterar papel">${icons.roles}</button></td></tr>`;}).join("");
-  if(!studentId&&!params().has("new")){
+  if(!studentId){
     const ageOptions=[["","Todas"],["0-5","0 a 5 anos"],["6-10","6 a 10 anos"],["11-14","11 a 14 anos"],["15-17","15 a 17 anos"],["18-","18 anos ou mais"]];
     const filterForm=`<form class="panel filter-panel" id="student-filter"><label>Idade<select name="age">${ageOptions.map(([value,label])=>`<option value="${value}" ${ageFilter===value?"selected":""}>${label}</option>`).join("")}</select></label><label>Responsável<input name="guardian" value="${esc(guardianFilter)}" placeholder="Nome"></label><label>Contato<select name="contact"><option value="">Todos</option><option value="com" ${contactFilter==="com"?"selected":""}>Com contato</option><option value="sem" ${contactFilter==="sem"?"selected":""}>Sem contato</option></select></label><button>Filtrar participantes</button></form>`;
-    const actions=`<div class="actions page-heading-actions participants-heading-actions"><a class="icon-action" href="#alunos?new=1" aria-label="Novo participante" title="Novo participante">${icons.plus}</a><button type="button" class="icon-action" data-print-participants aria-label="Imprimir lista de participantes" title="Imprimir">${icons.print}</button></div>`;
-    return pageTitle("Participantes", actions)+`${filterForm}${table(["Participante","Idade","Contato","Responsável","Ações"],rows)}`;
+    const canCreate=hasPermission("people.create");
+    const actions=`<div class="actions page-heading-actions participants-heading-actions">${canCreate?`<button type="button" class="icon-action" data-open-student-create aria-label="Novo participante" title="Novo participante">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-participants aria-label="Imprimir lista de participantes" title="Imprimir">${icons.print}</button></div>`;
+    const createDialog=canCreate?`<dialog id="student-create-dialog" class="enrollment-modal" aria-labelledby="student-create-title" aria-describedby="student-create-description"><header class="enrollment-create-heading"><span class="enrollment-create-mark" aria-hidden="true">${icons.profile}</span><div><strong id="student-create-title">Novo participante</strong><small id="student-create-description">Informe os dados básicos. Você poderá completar a ficha na próxima etapa.</small></div></header><form id="student-create-form" class="student-create-form"><div class="enrollment-create-fields">${input("name","Nome completo","text",true)}${input("birth","Data de nascimento","date")}${input("phone","Telefone de contato","tel")}</div><div class="actions enrollment-create-actions student-create-actions"><button type="submit">Cadastrar participante</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`:"";
+    return pageTitle("Participantes", actions)+`${filterForm}${table(["Participante","Idade","Contato","Responsável","Ações"],rows)}${createDialog}`;
   }
   if(detail&&!params().has("edit")) {
     const optional=(permission,path,fallback=[])=>hasPermission(permission)?request(path).catch(()=>fallback):Promise.resolve(fallback);
@@ -3153,8 +3155,25 @@ async function bind(route) {
       const guardian=(detail.guardians||[]).find(item=>item.relationship===relationship);
       if(guardian)await uploadPhoto(`/api/v1/units/${currentUnit}/people/${guardian.id}/photo`,file);
     }
-    saved(studentForm);toast("Ficha do aluno salva.");location.hash="alunos";await render();
+    saved(studentForm);toast("Ficha do participante atualizada.");navigateRoute("alunos",new URLSearchParams({student:String(detail.student.id)}));await render();
   }catch(error){reportError(error);}};
+  const studentCreateDialog=$("#student-create-dialog");
+  const studentCreateForm=$("#student-create-form");
+  const openStudentCreate=()=>{if(!studentCreateDialog||studentCreateDialog.open)return;studentCreateForm?.reset();studentCreateDialog.showModal();studentCreateForm?.querySelector('[name="name"]')?.focus({preventScroll:true});};
+  app.querySelector("[data-open-student-create]")?.addEventListener("click",openStudentCreate);
+  if(studentCreateDialog&&studentCreateForm){
+    studentCreateDialog.addEventListener("close",()=>dirtyForms.delete(studentCreateForm));
+    if(params().get("new")==="1"){
+      openStudentCreate();
+      const query=params();query.delete("new");navigateRoute("alunos",query,[],{replace:true});
+    }
+    studentCreateForm.onsubmit=async event=>{event.preventDefault();try{
+      const raw=Object.fromEntries(new FormData(studentCreateForm));
+      const created=await request(`/api/v1/units/${currentUnit}/students`,{method:"POST",body:JSON.stringify({name:String(raw.name||"").trim(),birth:raw.birth||null,phone:raw.phone||""})});
+      saved(studentCreateForm);studentCreateDialog.close();toast("Participante cadastrado. Complete os dados na ficha.");
+      navigateRoute("alunos",new URLSearchParams({student:String(created.student.id)}));await render();
+    }catch(error){reportError(error);}};
+  }
   const preEnrollmentForm=$("#pre-enrollment-form"); if(preEnrollmentForm)preEnrollmentForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(preEnrollmentForm));const application=await request(`/api/v1/units/${currentUnit}/students/${preEnrollmentForm.dataset.student}/pre-enrollment`,{method:"POST",body:JSON.stringify({year:Number(raw.year),desiredClass:raw.desiredClass?Number(raw.desiredClass):null,notes:raw.notes||""})});saved(preEnrollmentForm);toast(`Pré-matrícula registrada para ${application.yearName||"o próximo ano"}.`);await render();}catch(error){reportError(error);}};
   const applicationDialog=$("#application-dialog");
   const applicationForm=$("#application-form");

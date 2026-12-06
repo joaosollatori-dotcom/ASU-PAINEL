@@ -357,16 +357,19 @@ td form.panel { display: inline-block; margin: 0; padding: 0; border: 0; backgro
 .enrollment-create-mark { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 42px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
 .enrollment-create-mark svg { width: 20px; height: 20px; }
 #enrollment-create-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin: 0; }
+#student-create-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin: 0; }
 .enrollment-create-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 16px; }
 .enrollment-create-fields > label { min-width: 0; gap: 7px; color: var(--text-secondary); font-size: 13px; }
 .enrollment-create-fields :is(select, input) { min-height: 46px; font-size: 14px; }
 #enrollment-create-form .enrollment-create-actions { display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 10px; margin: 0; padding-top: 16px; border-top: 1px solid var(--separator); }
+#student-create-form .student-create-actions { display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 10px; margin: 0; padding-top: 16px; border-top: 1px solid var(--separator); }
 .enrollment-create-actions > button { min-height: 44px; }
 .enrollment-create-actions > button[type="submit"] { min-width: 180px; background: var(--accent); color: var(--accent-contrast); }
 .enrollment-create-actions > button[type="submit"]:hover { background: var(--accent-hover); }
 .enrollment-create-actions > button.button-secondary { min-width: 112px; border-color: var(--separator); background: var(--surface); color: var(--text-secondary); }
 .enrollment-create-actions > button.button-secondary:hover { background: var(--fill); color: var(--text); }
 #enrollment-create-form .enrollment-create-actions > button { width: auto; }
+#student-create-form .student-create-actions > button { width: auto; }
 @media (max-width: 960px) {
   .enrollment-create-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -374,6 +377,8 @@ td form.panel { display: inline-block; margin: 0; padding: 0; border: 0; backgro
   .enrollment-create-fields { grid-template-columns: minmax(0, 1fr); }
   #enrollment-create-form .enrollment-create-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
   #enrollment-create-form .enrollment-create-actions > button { width: 100%; }
+  #student-create-form .student-create-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  #student-create-form .student-create-actions > button { width: 100%; }
 }
 .row-actions > a, .row-actions > button { margin: 0; }
 .row-actions > details { display: inline-block; margin: 0; border: 0; background: transparent; }
