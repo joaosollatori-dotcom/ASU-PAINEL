@@ -8,6 +8,7 @@ import {
   accessUpdateInputSchema,
   approveRequestInputSchema,
   invitationAdminInputSchema,
+  profilePermissionInputSchema,
   resetInputSchema,
   reviewInputSchema,
   userPermissionInputSchema,
@@ -31,6 +32,7 @@ import {
   resetOperationalData,
   updateAccess,
   updateInvitation,
+  updateProfilePermissions,
   updateUserPermissions,
   userPermissions,
   users,
@@ -45,6 +47,11 @@ access.get('/api/v1/access/profiles', requirePermission('users.read'), async (c)
 access.get('/api/v1/access/profiles/:id/permissions', requirePermission('users.read'), async (c) =>
   c.json(await profilePermissions(c.get('db'), Number(c.req.param('id')))),
 );
+
+access.put('/api/v1/access/profiles/:id/permissions', requirePermission('users.permissions'), async (c) => {
+  const input = await parseBody(c, profilePermissionInputSchema);
+  return c.json(await updateProfilePermissions(c, c.get('db'), c.get('auth'), Number(c.req.param('id')), input.permissions));
+});
 
 access.get('/api/v1/access/permissions', requirePermission('users.read'), async (c) => c.json(await permissionCatalog(c.get('db'))));
 

@@ -918,6 +918,51 @@ export async function profilePermissions(db: Database, profileId: number): Promi
   });
 }
 
+export async function updateProfilePermissions(
+  c: Context<AppEnv>,
+  db: Database,
+  context: AuthContext,
+  profileId: number,
+  permissionCodes: string[],
+): Promise<string[]> {
+  await requirePermission(context, 'users.permissions');
+  if (!isNetworkAdmin(context)) throw new AccessDeniedError('Solicite ao administrador da rede a edição das permissões por perfil.');
+
+  const profile = await row<Row>(db, sql`
+    SELECT id, code, name FROM access_profiles
+    WHERE id = ${profileId} AND active
+      AND code IN ('NETWORK_ADMIN', 'UNIT_DIRECTOR', 'SECRETARY', 'TEACHER', 'STUDENT')
+  `);
+  if (!profile) throw new NotFoundError('Perfil de acesso não encontrado. Atualize a página e selecione um perfil disponível.');
+  if (string(profile.code) === 'NETWORK_ADMIN') {
+    throw new BusinessError('O Administrador da rede mantém acesso irrestrito. Escolha outro perfil para editar suas permissões.');
+  }
+
+  const uniqueCodes = [...new Set(permissionCodes)];
+  const permissionRows = uniqueCodes.length
+    ? await query<Row>(db, sql`SELECT id, code FROM permissions WHERE code = ANY(${uniqueCodes}::text[]) ORDER BY code`)
+    : [];
+  if (permissionRows.length !== uniqueCodes.length) {
+    throw new BusinessError('Escolha apenas permissões existentes no catálogo.');
+  }
+
+  const before = await profilePermissions(db, profileId);
+  const after = permissionRows.map((permission) => string(permission.code));
+  await transaction(db, async (tx) => {
+    await tx.execute(sql`DELETE FROM profile_permissions WHERE profile = ${profileId}`);
+    for (const permission of permissionRows) {
+      await tx.execute(sql`
+        INSERT INTO profile_permissions(profile, permission)
+        VALUES (${profileId}, ${Number(permission.id)})
+      `);
+    }
+    await auditFromContext(tx, context, 'PROFILE_PERMISSIONS_UPDATED', 'access_profile', String(profileId),
+      { permissions: before }, { permissions: after }, { ip: c.get('ip'), userAgent: c.get('userAgent') });
+  });
+  invalidateAccessCache();
+  return profilePermissions(db, profileId);
+}
+
 export async function permissionCatalog(db: Database): Promise<Row[]> {
   return cached('permission-catalog', 300_000, async () => {
     const rows = await query<Row>(db, sql`SELECT code, module_key module, description FROM permissions ORDER BY module_key, code`);

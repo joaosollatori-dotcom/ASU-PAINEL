@@ -3692,9 +3692,8 @@ async function profilesPage() {
     <td>${item.rank}</td>
     <td>${esc(item.description)}</td>
     <td>${item.manageable?"Sim":"Não"}</td>
-    <td class="row-actions"><button type="button" class="icon-action" data-profile-permissions="${item.id}" aria-label="Ver permissões de ${esc(item.name)}" title="Ver permissões">${icons.key}</button></td>
   </tr>`).join("");
-  return pageTitle("Perfis e permissões")+table(["Perfil","Escopo","Rank","Descrição","Gerenciável","Ações"],rows);
+  return pageTitle("Perfis e permissões")+table(["Perfil","Escopo","Rank","Descrição","Gerenciável"],rows);
 }
 
 async function auditPage() {
@@ -3712,9 +3711,30 @@ async function auditPage() {
 }
 
 async function permissionsPage() {
-  const permissions=await request("/api/v1/access/permissions");
-  const rows=permissions.map(item=>`<tr><td>${esc(permissionModuleLabel(item.module))}</td><td><code>${esc(item.code)}</code></td><td>${esc(item.description)}</td></tr>`).join("");
-  return table(["Módulo","Permissão","Descrição"],rows);
+  const [profiles,catalog]=await Promise.all([
+    request("/api/v1/access/profiles"),
+    request("/api/v1/access/permissions")
+  ]);
+  const requestedProfile=params().get("profile");
+  const profile=profiles.find(item=>String(item.id)===requestedProfile)
+    ||profiles.find(item=>item.code==="UNIT_DIRECTOR")
+    ||profiles[0];
+  if(!profile)return '<p class="notice">Nenhum perfil de acesso está disponível.</p>';
+  const selectedPermissions=await request(`/api/v1/access/profiles/${profile.id}/permissions`);
+  const permissionSet=new Set(selectedPermissions);
+  const modules=[...new Set(catalog.map(item=>item.module))];
+  const editable=isNetworkAdmin()&&hasPermission("users.permissions")&&profile.code!=="NETWORK_ADMIN";
+  const moduleNames=new Map(modules.map(module=>[module,permissionModuleLabel(module)]));
+  const moduleNav=modules.map((module,index)=>{const count=catalog.filter(item=>item.module===module).length;return `<button type="button" class="permission-module-link ${index===0?"is-active":""}" data-profile-permission-module="${esc(module)}" data-total="${count}" aria-current="${index===0?"true":"false"}"><span>${esc(moduleNames.get(module))}</span><small>${count}</small></button>`;}).join("");
+  const panes=modules.map((module,index)=>{
+    const items=catalog.filter(item=>item.module===module);
+    return `<section class="permission-module-pane" data-profile-permission-pane="${esc(module)}" ${index?"hidden":""}><header class="permission-module-heading"><div><h3>${esc(moduleNames.get(module))}</h3></div><span class="permission-module-count">${items.filter(item=>permissionSet.has(item.code)).length} de ${items.length} permissões ativas</span></header><div class="profile-permission-list">${items.map(item=>`<label class="profile-permission-row" data-profile-permission-row data-profile-permission-text="${esc(item.description.toLowerCase())}"><span class="profile-permission-name">${esc(item.description)}</span><span class="profile-permission-toggle"><input type="checkbox" data-profile-permission="${esc(item.code)}" aria-label="Permitir ${esc(item.description)}" ${permissionSet.has(item.code)?"checked":""} ${editable?"":"disabled"}><span class="profile-permission-track" aria-hidden="true"></span></span></label>`).join("")}</div></section>`;
+  }).join("");
+  const notice=profile.code==="NETWORK_ADMIN"
+    ? '<p class="notice profile-permission-notice">O Administrador da rede mantém acesso irrestrito e não pode ser editado.</p>'
+    : !editable?'<p class="notice profile-permission-notice">Somente o Administrador da rede pode editar permissões dos perfis.</p>':"";
+  const activeCount=selectedPermissions.length;
+  return `<section class="profile-permission-manager"><div class="profile-permission-toolbar"><label>Perfil de acesso<select id="profile-permission-profile" data-current-profile="${profile.id}">${profiles.map(item=>`<option value="${item.id}" ${item.id===profile.id?"selected":""}>${esc(item.name)}</option>`).join("")}</select></label><label class="permission-search"><span aria-hidden="true">⌕</span><input type="search" id="profile-permission-search" placeholder="Buscar permissões" aria-label="Buscar permissões"></label></div>${notice}<form id="profile-permission-form" class="profile-permission-form" data-profile="${profile.id}" data-editable="${editable}"><div class="profile-permission-editor"><nav class="permission-module-nav" aria-label="Módulos de permissão">${moduleNav||"<p>Nenhum módulo disponível.</p>"}</nav><div class="profile-permission-content">${panes||"<p>Nenhuma permissão cadastrada.</p>"}<p class="permission-search-empty" hidden>Nenhuma permissão corresponde à busca.</p></div></div><footer class="profile-permission-footer"><span data-profile-permission-count>${activeCount} permissões ativas para ${esc(profile.name)}</span>${editable?'<button type="submit" class="permission-save">Salvar alterações</button>':""}</footer></form></section>`;
 }
 
 async function accessPage(tab) {
@@ -3794,6 +3814,66 @@ function bindAuth(route) {
 }
 
 function bindAccess(route) {
+  const profilePermissionSelect=$("#profile-permission-profile");
+  const profilePermissionForm=$("#profile-permission-form");
+  if(profilePermissionSelect)profilePermissionSelect.onchange=()=>{
+    if(profilePermissionForm?.dataset.dirty==="true"&&!confirm("Descartar as alterações ainda não salvas?")){
+      profilePermissionSelect.value=profilePermissionSelect.dataset.currentProfile||profilePermissionForm.dataset.profile;
+      return;
+    }
+    location.hash=`usuarios?tab=permissoes&profile=${encodeURIComponent(profilePermissionSelect.value)}`;
+  };
+  if(profilePermissionForm){
+    const setProfileModule=module=>{
+      profilePermissionForm.querySelectorAll("[data-profile-permission-module]").forEach(button=>{
+        const active=button.dataset.profilePermissionModule===module;
+        button.classList.toggle("is-active",active);
+        button.setAttribute("aria-current",String(active));
+      });
+      profilePermissionForm.querySelectorAll("[data-profile-permission-pane]").forEach(pane=>pane.hidden=pane.dataset.profilePermissionPane!==module);
+    };
+    profilePermissionForm.querySelectorAll("[data-profile-permission-module]").forEach(button=>button.onclick=()=>setProfileModule(button.dataset.profilePermissionModule));
+    const filter=$("#profile-permission-search");
+    if(filter)filter.oninput=()=>{
+      const term=filter.value.trim().toLowerCase();let firstModule="";let total=0;
+      profilePermissionForm.querySelectorAll("[data-profile-permission-pane]").forEach(pane=>{
+        const rows=[...pane.querySelectorAll("[data-profile-permission-row]")];let visible=0;
+        rows.forEach(item=>{const show=!term||item.dataset.profilePermissionText.includes(term);item.hidden=!show;if(show)visible++;});
+        const moduleButton=profilePermissionForm.querySelector(`[data-profile-permission-module="${CSS.escape(pane.dataset.profilePermissionPane)}"]`);
+        if(moduleButton){moduleButton.hidden=Boolean(term)&&visible===0;moduleButton.querySelector("small").textContent=String(visible);}
+        if(visible){total+=visible;if(!firstModule)firstModule=pane.dataset.profilePermissionPane;}
+      });
+      profilePermissionForm.querySelector(".permission-search-empty").hidden=total>0;
+      if(term)setProfileModule(firstModule);
+      else{
+        profilePermissionForm.querySelectorAll("[data-profile-permission-module]").forEach(button=>{button.hidden=false;button.querySelector("small").textContent=button.dataset.total;});
+        const first=profilePermissionForm.querySelector("[data-profile-permission-module]");if(first)setProfileModule(first.dataset.profilePermissionModule);
+      }
+    };
+    const updateProfilePermissionSummary=()=>{
+      profilePermissionForm.dataset.dirty="true";
+      const checked=profilePermissionForm.querySelectorAll("[data-profile-permission]:checked").length;
+      const name=profilePermissionSelect?.selectedOptions[0]?.textContent||"perfil";
+      profilePermissionForm.querySelector("[data-profile-permission-count]").textContent=`${checked} permissões ativas para ${name}`;
+      profilePermissionForm.querySelectorAll("[data-profile-permission-pane]").forEach(pane=>{
+        const count=pane.querySelectorAll("[data-profile-permission]:checked").length;
+        const total=pane.querySelectorAll("[data-profile-permission]").length;
+        pane.querySelector(".permission-module-count").textContent=`${count} de ${total} permissões ativas`;
+      });
+    };
+    profilePermissionForm.querySelectorAll("[data-profile-permission]").forEach(input=>input.addEventListener("change",updateProfilePermissionSummary));
+    profilePermissionForm.onsubmit=async event=>{
+      event.preventDefault();
+      if(profilePermissionForm.dataset.editable!=="true")return;
+      const submit=profilePermissionForm.querySelector('[type="submit"]');if(submit)submit.disabled=true;
+      try{
+        const permissions=[...profilePermissionForm.querySelectorAll("[data-profile-permission]:checked")].map(input=>input.dataset.profilePermission);
+        await request(`/api/v1/access/profiles/${profilePermissionForm.dataset.profile}/permissions`,{method:"PUT",body:JSON.stringify({permissions})});
+        profilePermissionForm.dataset.dirty="false";toast("Permissões do perfil atualizadas.");await render();
+      }catch(error){reportError(error);}
+      finally{if(submit)submit.disabled=false;}
+    };
+  }
   const inviteDialog=$("#invite-dialog");
   document.querySelector("[data-open-invite]")?.addEventListener("click",()=>inviteDialog?.showModal());
   inviteDialog?.querySelectorAll("[data-close-invite]").forEach(button=>button.addEventListener("click",()=>inviteDialog.close()));
@@ -3909,7 +3989,6 @@ function bindAccess(route) {
     dialog.showModal();
   });
   document.querySelectorAll("[data-reject-request]").forEach(button=>button.onclick=async()=>{const notes=prompt("Motivo da rejeição:","");if(notes===null)return;try{await request(`/api/v1/access/requests/${button.dataset.rejectRequest}/reject`,{method:"POST",body:JSON.stringify({notes})});toast("Solicitação rejeitada.");await render();}catch(error){reportError(error);}});
-  document.querySelectorAll("[data-profile-permissions]").forEach(button=>button.onclick=async()=>{try{const permissions=await request(`/api/v1/access/profiles/${button.dataset.profilePermissions}/permissions`);const dialog=document.createElement("dialog");dialog.innerHTML=`<h2>Permissões do perfil</h2>${permissions.length?`<ul>${permissions.map(code=>`<li><code>${esc(code)}</code></li>`).join("")}</ul>`:"<p>Nenhuma permissão.</p>"}<button>Fechar</button>`;document.body.append(dialog);dialog.querySelector("button").onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();dialog.showModal();}catch(error){reportError(error);}});
 }
 
 function syncHeadingActions() {

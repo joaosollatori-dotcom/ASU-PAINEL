@@ -435,6 +435,10 @@ export const userPermissionInputSchema = z.object({
   overrides: z.array(permissionOverrideInputSchema).optional().default([]),
 });
 
+export const profilePermissionInputSchema = z.object({
+  permissions: z.array(z.string().min(1)).max(500),
+});
+
 export const resetInputSchema = z.object({
   confirmation: optionalText,
 });
