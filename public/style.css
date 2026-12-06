@@ -929,28 +929,64 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 .stock-heading-actions { gap: 14px; }
 .stock-live-filter label { display: flex; flex-direction: column; align-items: stretch; gap: 5px; width: 170px; color: var(--text-secondary); font-size: 11px; font-weight: 600; }
 .stock-live-filter input[type="date"] { width: 100%; min-height: 40px; }
-.status-page { display: grid; gap: 18px; max-width: 920px; }
-.status-overview { display: flex; align-items: center; gap: 16px; padding: 24px; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface); }
-.status-overview h2 { margin: 2px 0 4px; font-size: clamp(20px, 3vw, 26px); }
+.status-page { display: grid; gap: 22px; max-width: 1040px; }
+.status-overview { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 24px; border: 1px solid var(--separator); border-left: 4px solid var(--success); border-radius: var(--radius-md); background: var(--surface); }
+.status-overview-title { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.status-overview h2 { margin: 0 0 5px; font-size: clamp(20px, 3vw, 26px); }
 .status-overview p { margin: 0; color: var(--text-secondary); font-size: 13px; }
-.status-overview .button-secondary { margin-left: auto; flex: 0 0 auto; }
+.status-overview .icon-action { flex: 0 0 auto; }
 .status-hero-dot, .status-dot { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; background: var(--success); }
 .status-hero-dot { width: 14px; height: 14px; flex-basis: 14px; box-shadow: 0 0 0 5px var(--success-soft); }
+.status-overview.degraded { border-left-color: var(--danger); }
 .status-overview.degraded .status-hero-dot, .status-dot.is-down { background: var(--danger); }
 .status-overview.degraded .status-hero-dot { box-shadow: 0 0 0 5px var(--danger-soft); }
-.status-group { overflow: hidden; border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface); }
-.status-group > h2 { margin: 0; padding: 16px 18px; border-bottom: 1px solid var(--separator); font-size: 16px; }
-.status-component { display: flex; align-items: center; gap: 12px; min-height: 70px; padding: 14px 18px; border-bottom: 1px solid var(--separator); }
+.status-group { overflow: hidden; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); }
+.status-group-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 18px; border-bottom: 1px solid var(--separator); }
+.status-group-heading h2 { margin: 0; font-size: 16px; }
+.status-group-heading > span { color: var(--text-secondary); font-size: 12px; }
+.status-component { display: grid; grid-template-columns: minmax(190px, 1fr) minmax(180px, 1.2fr) auto auto; align-items: center; gap: 16px; min-height: 66px; padding: 13px 18px; border-bottom: 1px solid var(--separator); }
 .status-component:last-child { border-bottom: 0; }
-.status-component > div { flex: 1; min-width: 0; }
-.status-component p { margin: 2px 0 0; color: var(--text-secondary); font-size: 12px; }
+.status-component-name { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.status-component-name strong { flex: 1 1 auto; }
+.status-component > p { margin: 0; color: var(--text-secondary); font-size: 12px; }
 .status-latency { color: var(--text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.status-state { min-width: 92px; text-align: right; color: var(--success); font-size: 13px; }
+.status-state.is-down { color: var(--danger); }
+.status-group-heading > div p { margin: 4px 0 0; color: var(--text-secondary); font-size: 12px; }
+.status-group-heading > a { color: var(--accent); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.status-uptime .status-component { grid-template-columns: minmax(160px, 1fr) minmax(180px, 2fr) minmax(140px, 1fr) auto; }
+.status-history-track { display: grid; grid-template-columns: repeat(90, minmax(2px, 1fr)); align-items: stretch; gap: 2px; min-width: 0; height: 32px; }
+.status-history-day { display: block; min-width: 2px; border-radius: 2px; background: var(--separator-strong); }
+.status-history-day.is-unknown { background: var(--separator-strong); }
+.status-history-axis { display: flex; justify-content: space-between; padding: 8px 18px 0; color: var(--text-secondary); font-size: 11px; }
+.status-incidents .status-group-heading { border-bottom: 1px solid var(--separator); }
+.status-incident-mark { width: 12px; height: 12px; flex: 0 0 12px; border-radius: 50%; background: var(--danger); }
+.status-live-incident { margin: 16px 18px 0; padding: 15px; border: 1px solid var(--danger); border-left: 4px solid var(--danger); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger-soft) 40%, var(--surface)); }
+.status-live-incident-heading { display: flex; align-items: center; gap: 10px; }
+.status-live-incident-heading > div { display: grid; gap: 3px; }
+.status-live-incident-heading span:not(.status-incident-mark) { color: var(--text-secondary); font-size: 12px; }
+.status-live-incident > p { margin: 10px 0 0; font-size: 13px; }
+.status-empty-history { display: flex; align-items: flex-start; gap: 14px; padding: 22px 18px; }
+.status-empty-history > span { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%; background: var(--surface-tertiary); color: var(--text-secondary); }
+.status-empty-history strong { font-size: 14px; }
+.status-empty-history p { margin: 5px 0 0; color: var(--text-secondary); font-size: 13px; }
 .status-details { padding: 14px 18px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); }
 .status-details summary { cursor: pointer; font-weight: 650; }
 .status-details ul { display: grid; gap: 8px; padding: 12px 0 0; margin: 0; list-style: none; }
 .status-details li { display: flex; align-items: center; gap: 8px; font-size: 13px; text-transform: capitalize; }
 .status-details li strong { margin-left: auto; font-weight: 550; }
-@media (max-width: 600px) { .status-overview { align-items: flex-start; flex-wrap: wrap; padding: 18px; } .status-overview .button-secondary { margin-left: 30px; } .status-latency { font-size: 11px; } }
+.access-edit-dialog > header > div { display: grid; gap: 4px; }
+.access-edit-dialog > header h2 { margin: 0; font-size: 20px; }
+.access-edit-dialog > header p { max-width: 58ch; margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.access-edit-dialog .access-edit-form { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.access-edit-section { display: grid; gap: 14px; padding: 17px 0; border-top: 1px solid var(--separator); }
+.access-edit-section:first-child { padding-top: 0; border-top: 0; }
+.access-edit-section-heading { display: grid; gap: 4px; }
+.access-edit-section-heading h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.access-edit-section-heading p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.access-edit-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.access-edit-actions { justify-content: flex-end; margin: 3px 0 0; padding-top: 16px; border-top: 1px solid var(--separator); }
+@media (max-width: 700px) { .status-overview { padding: 17px; } .status-uptime .status-component { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px; } .status-component-name { grid-column: 1 / -1; } .status-history-track { grid-column: 1 / -1; grid-row: 2; height: 28px; } .status-component > p { grid-column: 1; padding-left: 0; } .status-latency { grid-column: 2; grid-row: 3; font-size: 11px; text-align: right; } .status-state { min-width: auto; font-size: 12px; } .status-history-axis { padding-right: 14px; padding-left: 14px; } .status-group-heading > a { max-width: 130px; text-align: right; } .access-edit-dates { grid-template-columns: 1fr; } .access-edit-actions { flex-direction: column; } .access-edit-actions > button { width: 100%; } }
 .reset-console { max-width: 780px; padding: clamp(18px, 4vw, 30px); border: 1px solid var(--danger); border-top: 6px solid var(--danger); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--danger-soft) 55%, var(--surface)); box-shadow: var(--shadow-md); }
 .reset-console > header { display: flex; align-items: center; gap: 14px; padding-bottom: 18px; border-bottom: 1px solid var(--danger); }
 .reset-warning-mark { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 42px; border: 2px solid var(--danger); border-radius: 50%; color: var(--danger); font-size: 25px; font-weight: 800; }
