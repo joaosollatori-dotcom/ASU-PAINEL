@@ -1202,8 +1202,32 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 .gallery-form-actions { justify-content: flex-end; margin: 0; padding-top: 16px; border-top: 1px solid var(--separator); }
 .gallery-form-actions > button { min-width: 150px; }
 .gallery-form-actions > .modal-cancel { border-color: var(--separator); background: var(--surface); color: var(--text-secondary); box-shadow: none; }
+.event-dialog { width: min(780px, var(--modal-width)); max-width: min(780px, var(--modal-width)); padding: 0; }
+.event-dialog > .event-dialog-heading { justify-content: flex-start; margin: 0; padding: 22px 26px 18px; border-bottom: 1px solid var(--separator); }
+.event-dialog-heading > div { display: grid; gap: 5px; min-width: 0; }
+.event-dialog-heading strong { color: var(--text); font-size: 19px; }
+.event-dialog-heading small { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.event-dialog .event-form { grid-template-columns: minmax(0, 1fr) !important; gap: 18px !important; padding: 22px 26px 24px !important; }
+.event-form-section { display: grid; gap: 13px; min-width: 0; }
+.event-form-section + .event-form-section { padding-top: 18px; border-top: 1px solid var(--separator); }
+.event-form-section-heading { display: grid; gap: 3px; }
+.event-form-section-heading strong { color: var(--text); font-size: 14px; font-weight: 650; }
+.event-form-section-heading small { color: var(--text-secondary); font-size: 11px; line-height: 1.45; }
+.event-form-grid { gap: 15px 18px !important; }
+.event-info-grid { grid-template-columns: minmax(0, 1fr) !important; }
+.event-time-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.event-info-grid > label:first-child { grid-column: 1 / -1; }
+.event-dialog .event-form textarea { min-height: 84px; }
+.event-form-actions { justify-content: flex-end; margin: 0; padding-top: 16px; border-top: 1px solid var(--separator); }
+.event-form-actions > button { min-width: 150px; }
+.event-form-actions > .modal-cancel { border-color: var(--separator); background: var(--surface); color: var(--text-secondary); box-shadow: none; }
 .video-link { display: grid; place-items: center; min-height: 180px; padding: 16px; background: var(--fill); color: var(--accent); font-weight: 600; text-align: center; text-decoration: none; }
 @media (max-width: 640px) {
+  .event-dialog > .event-dialog-heading { padding: 18px 18px 15px; }
+  .event-dialog .event-form { padding: 18px !important; }
+  .event-time-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .event-form-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .event-form-actions > button { width: 100%; }
   .gallery-dialog > .gallery-dialog-heading { padding: 18px 18px 15px; }
   .gallery-dialog .gallery-form { padding: 18px !important; }
   .gallery-form-grid { grid-template-columns: minmax(0, 1fr) !important; }
