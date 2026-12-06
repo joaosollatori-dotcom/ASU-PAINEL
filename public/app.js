@@ -1359,7 +1359,7 @@ async function syncNotifications() {
   shell.hidden = false;
   let viewed=new Set();
   try { viewed=new Set((await request(`/api/v1/units/${currentUnit}/notification-views`)).keys||[]); } catch {}
-  activeNotifications=alerts.map(alert=>({...alert,viewed:viewed.has(alert.key)}));
+  activeNotifications=alerts.filter(alert=>!viewed.has(alert.key)).map(alert=>({...alert,viewed:false}));
   const unread=activeNotifications.filter(alert=>!alert.viewed).length;
   bell.hidden = false;
   badge.hidden = !unread;
