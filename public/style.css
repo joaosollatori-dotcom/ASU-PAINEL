@@ -1064,10 +1064,37 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 }
 .plan-print { display: none; }
 .plan-objective { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.calendar-event-builder { margin-top: 18px; }
-.calendar-event-builder h3 { margin: 0 0 10px; font-size: 1rem; }
-.calendar-event-entry { align-items: end; }
-.calendar-event-entry .actions { align-self: end; }
+.calendar-dialog { width: min(900px, var(--modal-width)); max-width: min(900px, var(--modal-width)); padding: 0; }
+.calendar-dialog > .calendar-dialog-heading { justify-content: flex-start; margin: 0; padding: 22px 26px 18px; border-bottom: 1px solid var(--separator); }
+.calendar-dialog-heading > div { display: grid; gap: 5px; min-width: 0; }
+.calendar-dialog-heading strong { color: var(--text); font-size: 19px; }
+.calendar-dialog-heading small { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.calendar-dialog .calendar-form { grid-template-columns: minmax(0, 1fr) !important; gap: 18px !important; padding: 22px 26px 24px !important; }
+.calendar-form-section { display: grid; gap: 13px; min-width: 0; }
+.calendar-form-section + .calendar-form-section { padding-top: 18px; border-top: 1px solid var(--separator); }
+.calendar-form-section-heading { display: grid; gap: 3px; }
+.calendar-form-section-heading strong { color: var(--text); font-size: 14px; font-weight: 650; }
+.calendar-form-section-heading small { color: var(--text-secondary); font-size: 11px; line-height: 1.45; }
+.calendar-dialog .calendar-details-grid,
+.calendar-dialog .calendar-range-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 15px 18px !important; }
+.calendar-event-builder { gap: 14px; }
+.calendar-dialog .calendar-event-entry { grid-template-columns: repeat(3, minmax(0, 1fr)) 40px; align-items: end; gap: 12px; }
+.calendar-dialog .calendar-event-entry > button { justify-self: end; }
+.calendar-dialog .calendar-event-entry input { min-width: 0; }
+.calendar-dialog .calendar-form .table-wrap { margin: 0; }
+.calendar-form-actions { justify-content: flex-end; margin: 0; padding-top: 16px; border-top: 1px solid var(--separator); }
+.calendar-form-actions > button { min-width: 150px; }
+.calendar-form-actions > .modal-cancel { border-color: var(--separator); background: var(--surface); color: var(--text-secondary); box-shadow: none; }
+@media (max-width: 640px) {
+  .calendar-dialog > .calendar-dialog-heading { padding: 18px 18px 15px; }
+  .calendar-dialog .calendar-form { padding: 18px !important; }
+  .calendar-dialog .calendar-details-grid,
+  .calendar-dialog .calendar-range-grid,
+  .calendar-dialog .calendar-event-entry { grid-template-columns: minmax(0, 1fr) !important; }
+  .calendar-dialog .calendar-event-entry > button { justify-self: end; }
+  .calendar-form-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .calendar-form-actions > button { width: 100%; }
+}
 .academic-tabs { margin: 12px 0; }
 @media print {
   body.printing-plan #app { display: none !important; }
