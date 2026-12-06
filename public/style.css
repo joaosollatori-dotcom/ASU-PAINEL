@@ -2007,3 +2007,31 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   .student-profile-page-heading .student-profile-actions { gap: 4px; }
   .student-profile-page-heading .student-profile-actions .icon-action { width: 34px; height: 34px; flex-basis: 34px; }
 }
+
+@media (max-width: 960px) {
+  .student-editor { width: 100%; min-width: 0; }
+  .student-editor-form { display: grid; gap: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .student-editor-form > details { min-width: 0; margin: 0; overflow: visible; border: 0; border-bottom: 1px solid var(--separator); border-radius: 0; background: transparent; box-shadow: none; }
+  .student-editor-form > details > summary { min-height: 52px; padding: 13px 2px; background: transparent; color: var(--text); font-size: 15px; font-weight: 650; }
+  .student-editor-form > details[open] > summary { border-bottom: 1px solid var(--separator); }
+  .student-editor-form > details > fieldset { margin: 0; padding: 15px 2px 18px; border: 0; border-radius: 0; background: transparent; }
+  .student-editor-form > details > fieldset > .form-grid { gap: 12px; }
+  .student-editor-form > details > fieldset > .photo-field { display: grid; grid-template-columns: 54px minmax(0, 1fr); align-items: center; gap: 12px; min-width: 0; margin: 0 0 14px; padding: 0 0 14px; border-bottom: 1px solid var(--separator); }
+  .student-editor-form > details > fieldset > .photo-field .photo-preview .avatar { width: 52px; height: 52px; flex-basis: 52px; font-size: 16px; }
+  .student-editor-form > details > fieldset > .photo-field label { display: grid; gap: 5px; min-width: 0; }
+  .student-editor-form > details > fieldset > .photo-field input[type="file"] { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding: 7px; font-size: 12px; }
+  .student-editor-form > details > fieldset > details { margin: 12px 0 0; overflow: hidden; border: 1px solid var(--separator); border-radius: var(--radius-sm); background: var(--surface-secondary); }
+  .student-editor-form > details > fieldset > details > summary { min-height: 44px; padding: 10px 12px; background: transparent; font-size: 12px; }
+  .student-editor-form > details > fieldset > details > .form-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 0 12px 14px; }
+  .student-editor-form > .actions { margin: 12px 0 0; }
+  .student-autosave-status { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 30px; margin: 0 2px 8px; color: var(--text-secondary); font-size: 11px; }
+  .student-autosave-status svg { width: 14px; height: 14px; color: var(--accent); }
+  .student-autosave-status[data-state="error"] { color: var(--danger); }
+  .student-autosave-status[data-state="error"] svg { color: var(--danger); }
+}
+
+@media (max-width: 720px) {
+  .student-editor-form > details > fieldset > .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .student-editor-form > .actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .student-editor-form > .actions > button { width: 100%; }
+}

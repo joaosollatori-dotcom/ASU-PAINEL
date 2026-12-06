@@ -1930,10 +1930,11 @@ async function studentsPage() {
     </main><dialog id="student-guardian-dialog" class="settings-dialog guardian-link-dialog" aria-labelledby="student-guardian-title"><header class="guardian-link-heading"><span class="guardian-link-mark" aria-hidden="true">${icons.profile}</span><div><h2 id="student-guardian-title">Vincular responsável</h2><p>Registre a relação com ${esc(student.name)} e defina os vínculos aplicáveis.</p></div></header><form class="panel guardian-link-form" id="guardian-link-form" data-student="${studentId}"><fieldset class="guardian-link-section"><legend>Pessoa e relação</legend><div class="guardian-link-fields"><label>Pessoa *<select name="person" required>${personOptions(people.filter(item=>item.id!==studentId))}</select></label>${input("relationship","Vínculo (ex.: avó, tutor, mãe)")}${input("priority","Prioridade de contato","number",true,'min="1" value="1"')}</div></fieldset><fieldset class="guardian-link-section"><legend>Permissões e convivência</legend><div class="guardian-link-options"><label class="guardian-link-choice"><input type="checkbox" name="legalResponsible"><span><strong>Responsável legal</strong><small>Registre se esta pessoa responde legalmente pelo participante.</small></span></label><label class="guardian-link-choice"><input type="checkbox" name="authorizedPickup"><span><strong>Autorizado a buscar</strong><small>Permita que esta pessoa busque o participante.</small></span></label><label class="guardian-link-choice"><input type="checkbox" name="livesWithStudent"><span><strong>Mora com o participante</strong><small>Indique convivência no mesmo domicílio.</small></span></label></div></fieldset><div class="actions guardian-link-actions"><button type="submit">Salvar vínculo</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`;
   }
   const editActions=`<div class="actions page-heading-actions student-editor-actions" data-heading-actions>
-    <a class="icon-action" href="#alunos${studentId?`?student=${studentId}`:""}" aria-label="Cancelar edição" title="Cancelar edição">${icons.back}</a>
-    <button type="button" class="icon-action" data-save-student aria-label="Salvar participante" title="Salvar participante">${icons.save}</button>
+    ${studentId?`<button type="button" class="icon-action" data-print-report aria-label="Imprimir ficha do participante" title="Imprimir ficha">${icons.print}</button>`:`<a class="icon-action" href="#alunos" aria-label="Voltar aos participantes" title="Voltar aos participantes">${icons.back}</a><button type="button" class="icon-action" data-save-student aria-label="Salvar participante" title="Salvar participante">${icons.save}</button>`}
   </div>`;
-  return pageTitle(studentId?`Editar participante · ${personLabel(detail.student)}`:"Novo participante",editActions,studentId?"Editar participante":"Novo participante")+`<main class="student-editor"><form class="stacked-form student-editor-form" id="student-form" data-student="${studentId||""}">${studentFields(detail)}<div class="actions"><button type="submit">Salvar participante</button></div></form></main>`;
+  const autosaveStatus=studentId?`<p class="student-autosave-status" id="student-autosave-status" role="status" aria-live="polite">${icons.save}<span>Salvo automaticamente</span></p>`:"";
+  const formActions=studentId?"":`<div class="actions"><button type="submit">Salvar participante</button></div>`;
+  return pageTitle(studentId?`Editar participante · ${personLabel(detail.student)}`:"Novo participante",editActions,studentId?"Editar participante":"Novo participante")+`<main class="student-editor">${autosaveStatus}<form class="stacked-form student-editor-form" id="student-form" data-student="${studentId||""}">${studentFields(detail)}${formActions}</form></main>`;
 }
 
 
@@ -3149,21 +3150,105 @@ async function bind(route) {
   const removeProfilePhoto=$("#remove-profile-photo");
   if(removeProfilePhoto)removeProfilePhoto.onclick=async()=>{try{await request("/api/v1/auth/me/photo",{method:"DELETE"});if(auth)auth.hasPhoto=false;toast("Foto removida.");await render();}catch(error){reportError(error);}};
   const studentForm=$("#student-form");
-  app.querySelector("[data-save-student]")?.addEventListener("click",()=>studentForm?.requestSubmit());
-  if(studentForm)studentForm.onsubmit=async event=>{event.preventDefault();try{
-    const raw=Object.fromEntries(new FormData(studentForm));
-    const photo=raw.photo;const guardianPhotos={Mãe:raw.motherPhoto,Pai:raw.fatherPhoto,Outro:raw.otherPhoto};
-    delete raw.photo;delete raw.motherPhoto;delete raw.fatherPhoto;delete raw.otherPhoto;
-    const id=studentForm.dataset.student;
-    const detail=await request(`/api/v1/units/${currentUnit}/students${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(buildStudentPayload(raw))});
-    await uploadPhoto(`/api/v1/units/${currentUnit}/students/${detail.student.id}/photo`,photo);
-    for(const [relationship,file] of Object.entries(guardianPhotos)){
+  const editingStudentForm=Boolean(studentForm?.dataset.student);
+  const studentAutosaveStatus=$("#student-autosave-status");
+  let studentAutosaveTimer=null;
+  let studentAutosaveRevision=0;
+  let studentAutosaveInFlight=false;
+  let studentAutosaveQueued=false;
+  const setStudentAutosaveStatus=(message,state="saved")=>{
+    if(!studentAutosaveStatus)return;
+    studentAutosaveStatus.dataset.state=state;
+    const label=studentAutosaveStatus.querySelector("span");
+    if(label)label.textContent=message;
+  };
+  const uploadStudentPhotoChanges=async(detail,photos)=>{
+    for(const [field,path] of [["photo",`/api/v1/units/${currentUnit}/students/${detail.student.id}/photo`]]){
+      const file=photos[field];
+      if(!file?.size)continue;
+      await uploadPhoto(path,file);
+      const input=studentForm.querySelector(`[name="${field}"]`);
+      if(input?.files?.[0]===file)input.value="";
+    }
+    for(const [relationship,field] of [["Mãe","motherPhoto"],["Pai","fatherPhoto"],["Outro","otherPhoto"]]){
+      const file=photos[field];
       if(!file?.size)continue;
       const guardian=(detail.guardians||[]).find(item=>item.relationship===relationship);
-      if(guardian)await uploadPhoto(`/api/v1/units/${currentUnit}/people/${guardian.id}/photo`,file);
+      if(!guardian)continue;
+      await uploadPhoto(`/api/v1/units/${currentUnit}/people/${guardian.id}/photo`,file);
+      const input=studentForm.querySelector(`[name="${field}"]`);
+      if(input?.files?.[0]===file)input.value="";
     }
-    saved(studentForm);toast("Ficha do participante atualizada.");navigateRoute("alunos",new URLSearchParams({student:String(detail.student.id)}));await render();
-  }catch(error){reportError(error);}};
+  };
+  const persistStudentForm=async()=>{
+    if(!studentForm||!editingStudentForm)return false;
+    clearTimeout(studentAutosaveTimer);
+    if(studentAutosaveInFlight){studentAutosaveQueued=true;return false;}
+    if(!String(studentForm.elements.name.value||"").trim()){
+      setStudentAutosaveStatus("Informe o nome do aluno para salvar.","pending");
+      return false;
+    }
+    const revision=studentAutosaveRevision;
+    const raw=Object.fromEntries(new FormData(studentForm));
+    const photos={photo:raw.photo,motherPhoto:raw.motherPhoto,fatherPhoto:raw.fatherPhoto,otherPhoto:raw.otherPhoto};
+    for(const field of Object.keys(photos))delete raw[field];
+    studentAutosaveInFlight=true;
+    setStudentAutosaveStatus("Salvando alterações…","saving");
+    try{
+      const id=studentForm.dataset.student;
+      const detail=await request(`/api/v1/units/${currentUnit}/students/${id}`,{method:"PUT",body:JSON.stringify(buildStudentPayload(raw))});
+      await uploadStudentPhotoChanges(detail,photos);
+      if(revision===studentAutosaveRevision){
+        saved(studentForm);
+        document.querySelectorAll(".operation-error").forEach(node=>node.remove());
+        setStudentAutosaveStatus("Salvo automaticamente","saved");
+      }
+      return true;
+    }catch(error){
+      reportError(error);
+      setStudentAutosaveStatus("Não foi possível salvar. Edite para tentar novamente.","error");
+      return false;
+    }finally{
+      studentAutosaveInFlight=false;
+      if(studentAutosaveQueued||revision!==studentAutosaveRevision){
+        studentAutosaveQueued=false;
+        clearTimeout(studentAutosaveTimer);
+        studentAutosaveTimer=setTimeout(persistStudentForm,250);
+      }
+    }
+  };
+  const scheduleStudentAutosave=()=>{
+    if(!editingStudentForm)return;
+    studentAutosaveRevision+=1;
+    dirtyForms.add(studentForm);
+    setStudentAutosaveStatus("Alterações pendentes","pending");
+    clearTimeout(studentAutosaveTimer);
+    studentAutosaveTimer=setTimeout(persistStudentForm,700);
+  };
+  const flushStudentAutosave=async()=>{
+    if(!editingStudentForm||!dirtyForms.has(studentForm))return true;
+    clearTimeout(studentAutosaveTimer);
+    while(studentAutosaveInFlight)await new Promise(resolve=>setTimeout(resolve,40));
+    return dirtyForms.has(studentForm)?persistStudentForm():true;
+  };
+  app.querySelector("[data-save-student]")?.addEventListener("click",()=>studentForm?.requestSubmit());
+  if(studentForm){
+    if(editingStudentForm){
+      studentForm.addEventListener("input",scheduleStudentAutosave);
+      studentForm.addEventListener("change",scheduleStudentAutosave);
+    }
+    studentForm.onsubmit=async event=>{event.preventDefault();
+      if(editingStudentForm){await persistStudentForm();return;}
+      try{
+        const raw=Object.fromEntries(new FormData(studentForm));
+        const photos={photo:raw.photo,motherPhoto:raw.motherPhoto,fatherPhoto:raw.fatherPhoto,otherPhoto:raw.otherPhoto};
+        for(const field of Object.keys(photos))delete raw[field];
+        const detail=await request(`/api/v1/units/${currentUnit}/students`,{method:"POST",body:JSON.stringify(buildStudentPayload(raw))});
+        await uploadStudentPhotoChanges(detail,photos);
+        saved(studentForm);toast("Participante cadastrado.");navigateRoute("alunos",new URLSearchParams({student:String(detail.student.id)}));await render();
+      }catch(error){reportError(error);}
+    };
+  }
   const studentCreateDialog=$("#student-create-dialog");
   const studentCreateForm=$("#student-create-form");
   const openStudentCreate=()=>{if(!studentCreateDialog||studentCreateDialog.open)return;studentCreateForm?.reset();studentCreateDialog.showModal();studentCreateForm?.querySelector('[name="name"]')?.focus({preventScroll:true});};
@@ -3530,7 +3615,7 @@ async function bind(route) {
   }
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}
   app.querySelector("[data-refresh-status]")?.addEventListener("click",()=>render());
-  app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=()=>button.hasAttribute("data-print-landscape")?openPrintDialog({orientation:"landscape",title:currentDocumentTitle()}):openPrintDialog());
+  app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=async()=>{if(!await flushStudentAutosave())return;button.hasAttribute("data-print-landscape")?openPrintDialog({orientation:"landscape",title:currentDocumentTitle()}):openPrintDialog();});
   document.querySelectorAll("[data-application-status]").forEach(button=>button.onclick=async()=>{try{const notes=prompt("Observação da análise:","");if(notes===null)return;await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.applicationStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,reviewNotes:notes})});const search=resolveRoute().query;if(button.dataset.status==="Deferida"&&search.get("status")==="Indeferida")navigateRoute("prematriculas",new URLSearchParams(),[],{replace:true});toast(button.dataset.status==="Deferida"?"Inscrição deferida.":"Inscrição atualizada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-pre-enrollment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Registrar a pré-matrícula de ${button.dataset.year} para este participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.preEnrollment}/pre-enrollment`,{method:"POST",body:"{}"});toast("Pré-matrícula registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!confirm("Encerrar o ano letivo? As matrículas ativas serão marcadas como Concluídas e continuarão no histórico."))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
