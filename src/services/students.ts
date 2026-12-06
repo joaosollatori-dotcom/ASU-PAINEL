@@ -151,7 +151,17 @@ export interface StarRating {
 
 export async function search(db: Database, unit: number, queryText: string): Promise<StudentSummary[]> {
   await requireUnit(db, unit);
-  const term = `%${clean(queryText).toLowerCase()}%`;
+  const normalizedQuery = clean(queryText).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const terms = normalizedQuery.split(/\s+/).filter(Boolean);
+  const accentChars = 'áàãâäéèêëíìîïóòõôöúùûüç';
+  const plainChars = 'aaaaaeeeeiiiiooooouuuuc';
+  const nameMatch = terms.length
+    ? sql`(${sql.join(terms.map((term) => sql`(
+        translate(lower(coalesce(p.name, '')), ${accentChars}, ${plainChars}) LIKE ${`%${term}%`}
+        OR translate(lower(coalesce(m.name, '')), ${accentChars}, ${plainChars}) LIKE ${`%${term}%`}
+        OR translate(lower(coalesce(f.name, '')), ${accentChars}, ${plainChars}) LIKE ${`%${term}%`}
+      )`), sql` AND `)})`
+    : sql`true`;
   const queryDigits = digits(queryText);
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT p.id, p.unit, p.name, p.category, coalesce(p.birth, '') birth,
@@ -173,9 +183,8 @@ export async function search(db: Database, unit: number, queryText: string): Pro
       WHERE g.student = p.id AND g.relationship = 'Pai' ORDER BY g.priority LIMIT 1
     ) f ON true
     WHERE p.unit = ${unit} AND (p.category = 'Aluno' OR EXISTS(SELECT 1 FROM person_roles pr WHERE pr.person = p.id AND pr.role = 'Aluno'))
-      AND (${term} = '%%' OR lower(p.name) LIKE ${term}
-           OR (${queryDigits} <> '' AND regexp_replace(coalesce(sp.cpf, ''), '[^0-9]', '', 'g') LIKE ${`%${queryDigits}%`})
-           OR lower(coalesce(m.name, '')) LIKE ${term} OR lower(coalesce(f.name, '')) LIKE ${term})
+      AND (${clean(queryText) === ''} OR ${nameMatch}
+           OR (${queryDigits} <> '' AND regexp_replace(coalesce(sp.cpf, ''), '[^0-9]', '', 'g') LIKE ${`%${queryDigits}%`}))
     ORDER BY p.name
   `);
   return rows.map((entry) => ({

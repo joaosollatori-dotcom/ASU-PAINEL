@@ -1995,7 +1995,7 @@ function renderApplicationStudentOptions(results,field="name") {
 
 async function searchApplicationStudents(term) {
   if(!String(term??"").trim())return [];
-  try{return await request(`/api/v1/units/${currentUnit}/students?query=${encodeURIComponent(term)}`);}catch{return [];}
+  return request(`/api/v1/units/${currentUnit}/students?query=${encodeURIComponent(term)}`);
 }
 
 async function loadApplicationStudent(form,id,token,term,field,submit=false) {
@@ -2091,7 +2091,7 @@ async function applicationsPage() {
   const defaultGroups=[...new Set(defaultClasses.map(applicationGroupName).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const dialog=canCreate?`<dialog id="application-dialog" class="application-dialog" aria-labelledby="application-dialog-title"><header class="application-dialog-heading"><span class="application-dialog-mark" aria-hidden="true">${icons.reenroll}</span><div><strong id="application-dialog-title">Nova inscrição</strong><small>Informe os dados iniciais para acompanhar a pré-matrícula.</small></div><span class="application-dialog-context">Pré-matrícula</span></header><form class="stacked-form application-quick-form" id="application-form">
       <div class="application-process-grid"><label>Ano letivo *<select name="year" required>${options(years,defaultYearId)}</select></label><label>Turma pretendida *<select name="desiredGroup" required>${defaultGroups.map(group=>`<option value="${esc(group)}">${esc(group)}</option>`).join("")}</select></label><label>Classe<select name="desiredSection"><option value="">Selecione</option></select></label><label>Tipo *<select name="kind" required><option>Nova matrícula</option><option>Rematrícula</option></select></label>${input("origin","Origem","text",false,'value="Portal de pré-matrícula"')}</div>
-      <div class="application-student-grid"><label class="application-student-lookup">Nome do aluno *<input name="name" required autocomplete="off" placeholder="Digite o nome ou parte dele" aria-describedby="application-search-status"><div class="application-results" id="application-student-results-name" role="listbox" aria-label="Alunos encontrados pelo nome" hidden></div></label><label class="application-student-lookup">CPF<input name="cpf" inputmode="numeric" autocomplete="off" placeholder="Digite parte do CPF" aria-describedby="application-search-status"><div class="application-results" id="application-student-results-cpf" role="listbox" aria-label="Alunos encontrados pelo CPF" hidden></div></label><input type="hidden" name="studentId"><p class="application-search-status sr-only" id="application-search-status" role="status" aria-live="polite"></p><div class="actions application-submit-actions"><button type="submit">Enviar inscrição</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></div>
+      <div class="application-student-grid"><label class="application-student-lookup">Nome do aluno *<input name="name" required autocomplete="off" placeholder="Digite o nome ou parte dele" aria-describedby="application-search-status"><div class="application-results" id="application-student-results-name" role="listbox" aria-label="Alunos encontrados pelo nome" hidden></div></label><label class="application-student-lookup">CPF<input name="cpf" inputmode="numeric" autocomplete="off" placeholder="Digite parte do CPF" aria-describedby="application-search-status"><div class="application-results" id="application-student-results-cpf" role="listbox" aria-label="Alunos encontrados pelo CPF" hidden></div></label><input type="hidden" name="studentId"><p class="application-search-status" id="application-search-status" role="status" aria-live="polite"></p><div class="actions application-submit-actions"><button type="submit">Enviar inscrição</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></div>
     </form></dialog>`:"";
   return pageTitle(studentFilter?"Pré-matrículas do aluno":"Pré-matrículas online", actions, "Pré-matrículas")+filterForm+table(["Aluno","Tipo","Ano","Responsável","Telefone","Origem","Situação","Ações"],rows,{sortable:["Aluno","Tipo","Ano","Responsável","Situação"]})+dialog;
 }
@@ -3193,7 +3193,19 @@ async function bind(route) {
       const token=++applicationLookupToken;
       const enough=field==="cpf"?term.length>=3:term.length>=2;
       if(!enough){applicationStudentResults=[];renderApplicationStudentOptions([],field);const status=applicationForm.querySelector("#application-search-status");if(status)status.textContent=term?field==="cpf"?"Digite ao menos 3 números do CPF para buscar.":"Digite ao menos 2 letras para buscar.":"";return;}
-      applicationSearchTimer=setTimeout(async()=>{const results=await searchApplicationStudents(term);if(token!==applicationLookupToken||!applicationDialog?.open)return;applicationStudentResults=results.slice(0,12);renderApplicationStudentOptions(applicationStudentResults,field);if(!applicationStudentResults.length){const status=applicationForm.querySelector("#application-search-status");if(status)status.textContent="Nenhum aluno encontrado com esse dado.";}},220);
+      applicationSearchTimer=setTimeout(async()=>{
+        try{
+          const results=await searchApplicationStudents(term);
+          if(token!==applicationLookupToken||!applicationDialog?.open)return;
+          applicationStudentResults=results.slice(0,12);renderApplicationStudentOptions(applicationStudentResults,field);
+          if(!applicationStudentResults.length){const status=applicationForm.querySelector("#application-search-status");if(status)status.textContent="Nenhum aluno encontrado com esse dado.";}
+        }catch{
+          if(token!==applicationLookupToken||!applicationDialog?.open)return;
+          applicationStudentResults=[];renderApplicationStudentOptions([],field);
+          const status=applicationForm.querySelector("#application-search-status");
+          if(status)status.textContent="Não foi possível consultar os alunos. Verifique sua conexão ou permissão de acesso.";
+        }
+      },220);
     };
     nameInput.addEventListener("input",()=>refresh("name"));
     cpfInput.addEventListener("input",()=>refresh("cpf"));
