@@ -4488,8 +4488,9 @@ function enhancePage(route) {
   enhanceSubjectPicker(app);
   enhanceTagFields(app);
   enhanceResourceFields(app);
-  app.oninput = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
-  app.onchange = event=>{if(event.target.form&&!event.target.form.classList.contains("filter-panel"))dirtyForms.add(event.target.form);};
+  const trackDirtyForm=event=>{const form=event.target.form;if(form&&!form.classList.contains("filter-panel")&&!form.hasAttribute("data-secondary-action"))dirtyForms.add(form);};
+  app.oninput=trackDirtyForm;
+  app.onchange=trackDirtyForm;
   if(route==="matriculas"){
     const {active,classes,allDestinationClasses}=window.enrollmentContext;
     for(const id of ["class-transfer-form","reenrollment-form","unit-transfer-form","invitation-form"]){
