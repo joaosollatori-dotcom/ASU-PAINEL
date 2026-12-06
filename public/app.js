@@ -2115,7 +2115,7 @@ async function unitHistoryPage() {
   const concluded=visibleEnrollments.filter(item=>item.status==="Concluída");
   const others=visibleEnrollments.filter(item=>!["Ativa","Concluída"].includes(item.status));
   const enrolledStudents=new Set(yearEnrollments.map(item=>item.student));
-  const availableStudents=students.filter(item=>!enrolledStudents.has(item.id));
+  const availableStudents=students.filter(item=>item.category==="Aluno"&&!enrolledStudents.has(item.id));
   const yearClasses=classes.filter(item=>item.year===yearId);
   const cards=[["Matrículas",visibleEnrollments.length],["Ativas",active.length],["Concluídas",concluded.length],["Outras situações",others.length]].map(([label,value])=>`<article class="metric"><span>${label}</span><strong>${value}</strong></article>`).join("");
   const rows=visibleEnrollments.map(item=>`<tr><td><a href="#alunos?student=${item.student}">${esc(item.studentName)}</a></td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.status)}</td><td>${esc(formatDate(item.enrolledOn))}</td></tr>`).join("");
