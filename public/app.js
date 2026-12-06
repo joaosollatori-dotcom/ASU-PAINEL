@@ -1392,7 +1392,7 @@ function startNotificationTicker(alerts) {
   const oldDuration=Math.max(3200,Math.min(9000,(firstItem?.textContent.length||1)*68));
   const oldDistance=Math.max(1,firstItem?.getBoundingClientRect().width||0)*2;
   const halfSpeed=oldDistance/oldDuration/2;
-  const duration=Math.max(1,sequences[0].getBoundingClientRect().width/halfSpeed);
+  const duration=Math.max(1,sequences[0].getBoundingClientRect().width/halfSpeed*2);
   track.animate([{transform:"translateX(0)"},{transform:"translateX(-50%)"}],{duration,easing:"linear",iterations:Infinity});
 }
 
