@@ -1981,7 +1981,10 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
 @media (max-width: 1099px) {
   .overview,
   .overview.history-overview,
-  .overview.stock-summary,
+  .overview.stock-summary {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
   .insight-grid,
   .gallery-grid,
   .student-profile-links,
