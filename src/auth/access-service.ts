@@ -3,7 +3,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AppConfig } from '../env';
 import type { AppEnv } from '../types';
 import { exists, query, row, scalar, sql, transaction, type Database } from '../db/client';
-import type { AuthContext } from './context';
+import { developmentContext, type AuthContext } from './context';
 import { hasPermission, isNetworkAdmin } from './context';
 import { AccessDeniedError, BusinessError, NotFoundError, UnauthorizedError } from '../lib/errors';
 import { markDiagnosticStage } from '../lib/telemetry';
@@ -59,6 +59,7 @@ const PROFILE_BY_ROLE: Record<string, string> = {
 };
 
 const cache = new Map<string, { value: unknown; expiresAt: number }>();
+const developmentChallenges = new Map<string, { email: string; expiresAt: number }>();
 
 async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
   const now = Date.now();
@@ -573,6 +574,19 @@ export async function login(
   password: string,
 ): Promise<MeView | Record<string, unknown>> {
   const email = emailInput.trim().toLowerCase();
+  if (!config.authEnabled) {
+    const challengeId = crypto.randomUUID();
+    const issuedAt = new Date();
+    const expiresAt = new Date(issuedAt.getTime() + config.otpExpiryMinutes * 60_000);
+    developmentChallenges.set(challengeId, { email, expiresAt: expiresAt.getTime() });
+    return {
+      challengeId,
+      email: maskEmail(email),
+      message: 'Código de desenvolvimento aceito.',
+      issuedAt: issuedAt.toISOString(),
+      expiresAt: expiresAt.toISOString(),
+    };
+  }
   markDiagnosticStage(c, 'auth.login.supabase');
   const session = await supabase.login(config, email, password);
   markDiagnosticStage(c, 'auth.login.context_lookup');
@@ -622,6 +636,16 @@ export async function verify(
   challengeId: string,
   code: string,
 ): Promise<MeView> {
+  if (!config.authEnabled) {
+    const challenge = developmentChallenges.get(challengeId);
+    developmentChallenges.delete(challengeId);
+    if (!challenge || challenge.expiresAt <= Date.now() || !code.trim()) {
+      throw new UnauthorizedError('Código inválido ou desafio expirado. Solicite um novo código.');
+    }
+    const context = developmentContext(challenge.email);
+    setCookie(c, 'asu_dev_email', challenge.email, cookieOptions(config, '/', 30 * 24 * 3600));
+    return me(db, context, null);
+  }
   let id: string;
   try {
     id = challengeId;
@@ -757,6 +781,11 @@ export async function logout(
   config: AppConfig,
   context: AuthContext,
 ): Promise<{ message: string }> {
+  if (!config.authEnabled) {
+    deleteCookie(c, 'asu_dev_email', { path: '/' });
+    deleteCookie(c, 'asu_unit', { path: '/' });
+    return { message: 'Sessão de desenvolvimento encerrada.' };
+  }
   const token = c.get('token') ?? getCookie(c, 'asu_session');
   await supabase.logout(config, token ?? null);
   if (!blank(token)) {

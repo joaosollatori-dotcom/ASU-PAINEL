@@ -35,7 +35,7 @@ let activeUrl = `${location.pathname}${location.search}${location.hash}`;
 const dirtyForms = new Set();
 const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
 const mobileMedia = window.matchMedia("(max-width: 960px)");
-const appRoutes = new Set("inicio entrar verificar solicitar-acesso unidades pessoas alunos prematriculas matriculas historico-unidade documentos-aluno uniformes config-matriculas rematricula anos turmas disciplinas calendario aulas revisao registros eventos galeria diario resultados materiais almoxarifado conexao manutencao perfil usuarios convites solicitacoes perfis permissoes auditoria".split(" "));
+const appRoutes = new Set("inicio entrar verificar solicitar-acesso unidades pessoas alunos prematriculas matriculas status historico-unidade documentos-aluno uniformes config-matriculas rematricula anos turmas disciplinas calendario aulas revisao registros eventos galeria diario resultados materiais almoxarifado conexao manutencao perfil usuarios convites solicitacoes perfis permissoes auditoria".split(" "));
 const resolveRoute = (source = location) => {
   const hash = String(source.hash || "").replace(/^#/, "");
   const hashRoute = hash && !hash.startsWith("access_token=") && !hash.startsWith("error=") && /^[a-z][a-z0-9-]*(?:\?|$)/i.test(hash);
@@ -403,33 +403,33 @@ function openPrintDialog(defaults={}) {
   const checkedColumns=new Set(current.tableSignature===tableSignature?current.columns||[]:headers.map((_,index)=>index).filter(index=>headers[index].toUpperCase()!=="AÇÕES"));
   const title=defaults.title||currentDocumentTitle();
   const orientation=defaults.orientation||current.orientation||"portrait";
-  const isAttentionReport=defaults.context==="attention";
+  const printStyle=current.style==="mono"?"mono":"accent";
+  const printAccent=style=>style==="mono"?"#3f3f46":"#2563eb";
   const checkbox=(name,label,checked=true)=>`<label class="print-option"><input type="checkbox" name="${name}" ${checked?"checked":""}><span>${esc(label)}</span></label>`;
-  const columns=canChooseColumns?`<fieldset class="print-fieldset print-columns"><legend>Colunas incluídas</legend><div class="print-option-list print-column-list">${headers.map((header,index)=>`<label class="print-option"><input type="checkbox" name="columns" value="${index}" ${checkedColumns.has(index)?"checked":""}><span>${esc(header)}</span></label>`).join("")}</div></fieldset>`:tables.length>1?`<p class="print-context-note">Esta página reúne ${tables.length} tabelas. Todas serão impressas completas para manter a leitura de cada seção.</p>`:defaults.columns===false?"":`<p class="print-context-note">A impressão desta página não usa uma tabela de colunas.</p>`;
+  const columns=canChooseColumns?`<fieldset class="print-fieldset print-columns"><legend>Colunas incluídas</legend><div class="print-option-list print-column-list">${headers.map((header,index)=>`<label class="print-option"><input type="checkbox" name="columns" value="${index}" ${checkedColumns.has(index)?"checked":""}><span>${esc(header)}</span></label>`).join("")}</div></fieldset>`:"";
   const sampleRows=table&&headers.length?`<div class="print-sheet-row print-sheet-row-head" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((header,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(header)}</span>`).join("")}</div>${rows.slice(0,2).map(row=>`<div class="print-sheet-row" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((_,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(row.cells[index]?.textContent?.trim()||"—")}</span>`).join("")}</div>`).join("")}`:"";
   const previewMeta=[];
   previewMeta.push("Data e hora");
   if(auth?.name)previewMeta.push("Usuário");
   if(units.find(item=>item.id===currentUnit))previewMeta.push("Unidade");
   if(printFilterText())previewMeta.push("Filtros");
-  const summary=canChooseColumns?`${rows.length} ${rows.length===1?"linha":"linhas"} · ${checkedColumns.size} ${checkedColumns.size===1?"coluna":"colunas"}`:defaults.columns===false?"Ficha pedagógica · layout próprio":tables.length>1?`${tables.length} tabelas · impressão completa`:"Conteúdo organizado para impressão";
+  const summary=canChooseColumns?`${rows.length} ${rows.length===1?"linha":"linhas"} · ${checkedColumns.size} ${checkedColumns.size===1?"coluna":"colunas"}`:"";
   const dialog=document.createElement("dialog");
-  dialog.className=`print-dialog${isAttentionReport?" print-dialog-attention":""}`;
+  dialog.className="print-dialog";
   dialog.setAttribute("aria-labelledby","print-dialog-title");
   dialog.setAttribute("aria-describedby","print-dialog-description");
-  dialog.innerHTML=`<header class="print-dialog-heading"><span class="print-dialog-mark" aria-hidden="true">${icons.print}</span><div><h2 id="print-dialog-title">Preparar impressão</h2><p id="print-dialog-description">${isAttentionReport?"Configure o relatório e confira a prévia antes de imprimir.":"Ajuste a página e confira a composição antes de imprimir."}</p></div></header>
+  dialog.innerHTML=`<header class="print-dialog-heading"><div><h2 id="print-dialog-title">Preparar impressão</h2><p id="print-dialog-description">NOW · ${esc(units.find(item=>item.id===currentUnit)?.name||"")}</p></div><button type="button" class="icon-action" data-close-print aria-label="Fechar">${icons.close}</button></header>
     <form id="print-config" class="print-config">
       <div class="print-config-main">
-        ${isAttentionReport?`<div class="print-report-context"><strong>Relatório de ponto de atenção</strong><span>${esc(summary)}</span></div>`:""}
         <label class="print-title-field">Título do documento<input name="title" value="${esc(title)}" autocomplete="off"></label>
-        <fieldset class="print-fieldset"><legend>Página</legend><div class="print-config-grid">
+        <div class="print-config-grid">
           <label>Formato<select name="orientation"><option value="portrait" ${orientation!=="landscape"?"selected":""}>A4 retrato</option><option value="landscape" ${orientation==="landscape"?"selected":""}>A4 paisagem</option></select></label>
           <label>Margens<select name="margin"><option value="8" ${current.margin==="8"?"selected":""}>Estreitas</option><option value="12" ${!current.margin||current.margin==="12"?"selected":""}>Normais</option><option value="20" ${current.margin==="20"?"selected":""}>Amplas</option></select></label>
-        </div></fieldset>
-        <fieldset class="print-fieldset"><legend>Aparência</legend><div class="print-config-grid">
+        </div>
+        <div class="print-config-grid">
           <label>Tamanho do texto<select name="fontSize"><option value="10" ${current.fontSize==="10"?"selected":""}>Compacto</option><option value="12" ${!current.fontSize||current.fontSize==="12"?"selected":""}>Normal</option><option value="14" ${current.fontSize==="14"?"selected":""}>Ampliado</option></select></label>
-          <label>Cor de destaque<input type="color" name="accent" value="${esc(current.accent||"#2563eb")}"></label>
-        </div></fieldset>
+          <fieldset class="print-style-fieldset"><legend>Estilo</legend><div class="print-style-options"><label><input type="radio" name="style" value="accent" ${printStyle==="accent"?"checked":""}><span>Acento</span></label><label><input type="radio" name="style" value="mono" ${printStyle==="mono"?"checked":""}><span>Mono</span></label></div></fieldset>
+        </div>
         ${columns}
       </div>
       <aside class="print-preview" aria-label="Prévia da impressão">
@@ -441,12 +441,12 @@ function openPrintDialog(defaults={}) {
           ${sampleRows&&canChooseColumns?`<div class="print-sheet-table">${sampleRows}</div>`:`<div class="print-sheet-lines"><i></i><i></i><i></i><i></i><i></i><i></i></div>`}
           <span class="print-sheet-page">A4 · ${orientation==="landscape"?"Paisagem":"Retrato"}</span>
         </div>
-        <p class="print-preview-caption">A prévia representa o título, a orientação e a seleção de colunas.</p>
       </aside>
-      <div class="actions print-config-actions"><button type="submit">Imprimir</button><button type="button" class="modal-cancel">Cancelar</button></div>
+      <div class="actions print-config-actions"><span class="print-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> imprimir <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Imprimir</button></div>
     </form>`;
   document.body.append(dialog);
   dialog.onclose=()=>dialog.remove();
+  dialog.querySelector("[data-close-print]")?.addEventListener("click",()=>dialog.close());
   const form=dialog.querySelector("form");
   const updatePreview=()=>{
     const preview=dialog.querySelector(".print-sheet");
@@ -454,7 +454,9 @@ function openPrintDialog(defaults={}) {
     const previewTitle=dialog.querySelector(".print-sheet-title");
     const previewOrientation=form.elements.orientation.value;
     preview.dataset.orientation=previewOrientation;
-    preview.style.setProperty("--preview-accent",form.elements.accent.value);
+    const style=form.elements.style.value;
+    preview.dataset.style=style;
+    preview.style.setProperty("--preview-accent",printAccent(style));
     preview.style.setProperty("--preview-font-scale",Number(form.elements.fontSize.value)/12);
     preview.style.setProperty("--preview-margin",({"8":"14px","12":"18px","20":"23px"})[form.elements.margin.value]||"18px");
     dialog.querySelector(".print-sheet-page").textContent=`A4 · ${previewOrientation==="landscape"?"Paisagem":"Retrato"}`;
@@ -478,7 +480,7 @@ function openPrintDialog(defaults={}) {
     const form=event.target;
     const data=Object.fromEntries(new FormData(form));
     if(canChooseColumns)table.setAttribute("data-print-target","");
-    applyPrintSettings({title:data.title,orientation:data.orientation,fontSize:data.fontSize,accent:data.accent,margin:data.margin,
+    applyPrintSettings({title:data.title,orientation:data.orientation,fontSize:data.fontSize,style:data.style,accent:printAccent(data.style),margin:data.margin,
       includeDate:true,includeUser:true,includeUnit:true,includeFilters:true,
       columnCount:canChooseColumns?headers.length:0,columns:canChooseColumns?[...form.querySelectorAll('[name="columns"]:checked')].map(input=>Number(input.value)):[],tableSignature:canChooseColumns?tableSignature:""});
     dialog.close();
@@ -594,13 +596,13 @@ function connectionState(text, ok) {
 }
 
 const navGroups = {
-  "Projeto": [["inicio","Visão geral"],["unidades","Unidades"]],
-  "Atendimento": [["alunos","Participantes"],["pessoas","Pessoas e responsáveis"]],
+  "Início": [["inicio","Visão geral"],["unidades","Resumo da unidade"]],
+  "Pessoas e turmas": [["anos?tab=educadores","Educadores"],["alunos","Participantes"],["pessoas","Responsáveis"],["turmas","Turmas e Oficinas"]],
   "Inscrições": [["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
-  "Atividades": [["anos","Anos letivos"],["calendario","Calendário"],["aulas","Planejamento de aulas"]],
+  "Pedagógico": [["calendario","Calendário Letivo"],["calendario?tab=schedules","Horários"],["aulas","Planejamento de Aulas"],["revisao","Revisão Pedagógica"],["diario","Diário de Classe"],["resultados","Resultados"],["galeria","Galeria de Mídias"]],
   "Almoxarifado": [["almox-materiais","Materiais"],["almox-movimentos","Movimentos"],["almox-solicitacoes","Solicitações"],["almox-estoque","Estoque"]],
-  "Configuração": [["conexao","Conexão com a API"],["manutencao","RESETE"]],
-  "Acessos": [["usuarios","Usuários"],["convites","Convites"],["solicitacoes","Solicitações"],["perfis","Perfis"],["permissoes","Permissões"],["auditoria","Auditoria"]]
+  "Sistema e API": [["status","Status da Plataforma"],["conexao","Conexão com a API"],["manutencao","Resete Operacional"]],
+  "Administração": [["usuarios","Usuários"],["convites","Convites"],["solicitacoes","Solicitações de Acesso"],["perfis","Perfis"],["permissoes","Permissões"],["auditoria","Auditoria"]]
 };
 
 const routeTitles = {
@@ -611,7 +613,7 @@ const routeTitles = {
   anos:"Anos letivos", turmas:"Turmas", disciplinas:"Matérias", calendario:"Calendário", aulas:"Planejamento de aulas", revisao:"Revisão pedagógica", registros:"Diário realizado",
   eventos:"Eventos", galeria:"Galeria", diario:"Diário de classe", resultados:"Resultados",
   materiais:"Materiais", almoxarifado:"Almoxarifado",
-  conexao:"Conexão com a API", manutencao:"RESETE", perfil:"Meu perfil",
+  conexao:"Conexão com a API", status:"Status da Plataforma", manutencao:"RESETE", perfil:"Meu perfil",
   usuarios:"Usuários", convites:"Convites", solicitacoes:"Solicitações", perfis:"Perfis", permissoes:"Permissões", auditoria:"Auditoria",
   verificar:"Verificação de acesso", "solicitar-acesso":"Solicitação de acesso"
 };
@@ -623,7 +625,7 @@ const currentDocumentTitle = () => {
 };
 
 const routePermission = {
-  inicio:null, conexao:null,
+  inicio:null, conexao:null, status:null,
   unidades:"network.read",
   alunos:"people.read", pessoas:"people.read",
   prematriculas:"enrollment.read", matriculas:"enrollment.read", "historico-unidade":"enrollment.read",
@@ -742,15 +744,15 @@ const icons = {
   chevron: actionIcon('<path d="m6 9 6 6 6-6"/>'),
   warning: actionIcon('<path d="m12 3 9 18H3L12 3Z"/><path d="M12 9v4m0 4h.01"/>')
 };
-const authBrand = `<div class="auth-brand"><span class="brand-emblem"><img class="brand-logo" src="now-logo.png" alt=""><span class="brand-initial" aria-hidden="true">N</span></span><span class="auth-brand-copy"><strong class="auth-brand-name">Now</strong><small>Gestão de projetos sociais</small></span></div>`;
+const authBrand = `<div class="auth-brand"><span class="auth-brand-tile" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.1" fill="currentColor"/><rect x="9" y="2.2" width="4.8" height="4.8" rx="1.1" fill="currentColor" opacity=".28"/><rect x="2.2" y="9" width="4.8" height="4.8" rx="1.1" fill="currentColor"/><rect x="9" y="9" width="4.8" height="4.8" rx="1.1" fill="#0070f3"/></svg></span><strong class="auth-brand-name">NOW</strong><span class="auth-brand-sep" aria-hidden="true">/</span><span class="auth-brand-sub">Gestão de Projetos Sociais</span></div>`;
 const options = (items, selected, placeholder = "Selecione") => `<option value="">${placeholder}</option>${items.map(item => `<option value="${item.id}" ${Number(selected)===item.id?"selected":""}${item.groupName!==undefined?` data-group="${esc(item.groupName)}" data-section="${esc(item.section||"")}" data-year="${esc(item.yearName||"")}"`:""}>${esc(item.name)}</option>`).join("")}`;
 const evaluationModes = ["Notas","Frequência","Descritivo","Sem classificação"];
 const personRoleOptions = ["Aluno","Responsável","Professor","Voluntário","Funcionário","Fornecedor","Outro"];
 const evaluationModeValues = value => Array.isArray(value) ? value : String(value||"").split(",").map(item=>item.trim()).filter(Boolean);
-const evaluationModeField = (selected, label="Acompanhamento", text=false) => {
+const evaluationModeField = (selected, label="Acompanhamento", text=false, availableModes=evaluationModes) => {
   const values=evaluationModeValues(selected);
   if(text)return `<label class="evaluation-mode-field">${esc(label)} *${label==="Acompanhamento padrão"?" (escolha 2 ou mais)":""}<span class="combo-field" data-combo-field><input name="evaluationModes" data-evaluation-text value="${esc(values.join(", "))}" autocomplete="off" placeholder="Digite ou selecione" required role="combobox" aria-autocomplete="list" aria-expanded="false"><button type="button" class="combo-toggle" data-combo-toggle aria-label="Abrir opções de acompanhamento" aria-expanded="false" title="Abrir opções">${icons.chevron}</button><span class="combo-menu" data-combo-menu hidden role="listbox">${evaluationModes.map(mode=>`<button type="button" class="combo-option" data-combo-value="${esc(mode)}" role="option">${esc(mode)}</button>`).join("")}</span></span></label>`;
-  return `<fieldset class="mode-picker" data-evaluation-modes><legend>${esc(label)} *${label==="Acompanhamento padrão"?" (escolha 2 ou mais)":""}</legend><div class="mode-picker-options">${evaluationModes.map(mode=>`<label class="mode-chip"><input type="checkbox" name="evaluationModes" value="${esc(mode)}" ${values.includes(mode)?"checked":""}><span>${esc(mode)}</span></label>`).join("")}</div></fieldset>`;
+  return `<fieldset class="mode-picker" data-evaluation-modes><legend>${esc(label)} *${label==="Acompanhamento padrão"?" (escolha 2 ou mais)":""}</legend><div class="mode-picker-options">${availableModes.map(mode=>`<label class="mode-chip"><input type="checkbox" name="evaluationModes" value="${esc(mode)}" ${values.includes(mode)?"checked":""}><span>${esc(mode)}</span></label>`).join("")}</div></fieldset>`;
 };
 const formEvaluationModes = (form,data) => {
   const text=form.querySelector("[data-evaluation-text]");
@@ -1059,7 +1061,7 @@ document.addEventListener("click",event=>{
   if(button.hasAttribute("data-toggle-person-form")){
     const dialog=$("#person-dialog");
     if(!dialog)return;
-    dialog.showModal();button.setAttribute("aria-expanded","true");dialog.querySelector("input,select")?.focus({preventScroll:true});return;
+    dialog.showModal();button.setAttribute("aria-expanded","true");dialog.querySelector('[name="category"]')?.focus({preventScroll:true});return;
   }
   const form=$("#subject-form");
   if(!form)return;
@@ -1149,13 +1151,13 @@ function openRoleDialog(button) {
   const id=Number(button.dataset.changeRole);
   const name=button.dataset.name||"Participante";
   const current=button.dataset.category||"Aluno";
-  const descriptions={"Aluno":"Participa das turmas, matrículas, documentos e acompanhamento.","Responsável":"Responde pelo participante e pode ser vinculado à ficha.","Professor":"Atua nas turmas e aparece como educador nas matérias.","Voluntário":"Apoia atividades e projetos da unidade.","Funcionário":"Integra a equipe de trabalho da unidade.","Fornecedor":"Presta serviços ou fornece materiais.","Outro":"Vínculo não classificado nas opções anteriores."};
+  const descriptions={"Aluno":"Turmas, matrículas e documentos","Responsável":"Vínculo e autorização do aluno","Professor":"Educador nas matérias","Voluntário":"Apoio em atividades","Funcionário":"Equipe da unidade","Fornecedor":"Serviços e materiais","Outro":"Demais vínculos"};
   const dialog=document.createElement("dialog");
   dialog.className="role-dialog";
-  dialog.innerHTML=`<div class="enrollment-action-head"><div><strong>Alterar papel</strong><small>${esc(name)} · papel atual: ${esc(current==="Aluno"?"Participante (aluno)":current)}</small></div></div><form data-no-return="true"><fieldset class="role-picker"><legend>Novo papel principal *</legend><div class="role-grid">${personRoleOptions.map(role=>`<label class="role-card"><input type="radio" name="role" value="${role}" ${role===current?"checked":""} required><span><strong>${esc(role==="Aluno"?"Participante (aluno)":role)}</strong><small>${esc(descriptions[role]||"")}</small></span></label>`).join("")}</div></fieldset><p class="notice">A ficha, as matrículas e os documentos existentes são preservados. Ao deixar de ser aluno, o cadastro sai da lista de participantes e passa a aparecer em Pessoas e responsáveis.</p><div class="actions"><button>Salvar papel</button><button type="button" class="button-secondary" data-cancel>Cancelar</button></div></form>`;
+  dialog.innerHTML=`<header class="role-dialog-heading"><div><strong>Alterar papel</strong><small>${esc(name)} — ${esc(current==="Aluno"?"Participante (aluno)":current)}</small></div><button type="button" class="icon-action" data-close aria-label="Fechar">${icons.close}</button></header><form data-no-return="true"><fieldset class="role-picker"><legend>Novo papel principal *</legend><div class="role-grid">${personRoleOptions.map(role=>`<label class="role-card"><input type="radio" name="role" value="${role}" ${role===current?"checked":""} required><span><strong>${esc(role==="Aluno"?"Participante (aluno)":role)}</strong><small>${esc(descriptions[role]||"")}</small></span></label>`).join("")}</div></fieldset><p class="role-dialog-note">Histórico, matrículas e documentos são preservados.</p><div class="actions role-dialog-actions"><span class="role-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary" data-cancel>Cancelar</button><button>Salvar papel</button></div></form>`;
   document.body.append(dialog);
   dialog.onclose=()=>dialog.remove();
-  dialog.querySelectorAll("[data-cancel]").forEach(cancel=>cancel.onclick=()=>dialog.close());
+  dialog.querySelectorAll("[data-cancel], [data-close]").forEach(cancel=>cancel.onclick=()=>dialog.close());
   dialog.querySelector("form").onsubmit=async event=>{
     event.preventDefault();
     try {
@@ -1169,6 +1171,55 @@ function openRoleDialog(button) {
   };
   dialog.showModal();
   dialog.querySelector('input[name="role"]:checked')?.focus({preventScroll:true});
+}
+
+function confirmActionDialog({title,message,confirmLabel="Excluir",cancelLabel="Cancelar",closable=true,compact=false,details="",stock=false}) {
+  return new Promise(resolve=>{
+    const dialog=document.createElement("dialog");
+    dialog.className=`confirm-action-dialog${compact?" confirm-action-dialog--compact":""}${stock?" confirm-action-dialog--stock":""}`;
+    dialog.setAttribute("aria-labelledby","confirm-action-title");
+    dialog.innerHTML=`<header><strong id="confirm-action-title">${esc(title)}</strong>${closable?`<button type="button" class="icon-action" data-close aria-label="Fechar">${icons.close}</button>`:""}</header><p>${message}</p>${details}<form><button type="button" class="button-secondary" data-cancel>${esc(cancelLabel)}</button><button type="submit" class="confirm-action-danger">${esc(confirmLabel)}</button></form>`;
+    document.body.append(dialog);
+    let answer=false;
+    dialog.onclose=()=>{dialog.remove();resolve(answer);};
+    dialog.querySelectorAll("[data-close],[data-cancel]").forEach(control=>control.addEventListener("click",()=>dialog.close()));
+    dialog.querySelector("form").onsubmit=event=>{event.preventDefault();answer=true;dialog.close();};
+    dialog.showModal();
+  });
+}
+
+function openApplicationReviewDialog(button) {
+  const id=Number(button.dataset.openApplicationReview);
+  const dialog=document.createElement("dialog");
+  dialog.className="application-review-dialog";
+  dialog.setAttribute("aria-labelledby","application-review-title");
+  dialog.setAttribute("aria-describedby","application-review-description");
+  const current=button.dataset.status||"Recebida";
+  const selected=current==="Deferida"?"Deferida":current==="Indeferida"?"Indeferida":"Em análise";
+  const statuses=[["Em análise","Em análise"],["Deferida","Aprovar"],["Indeferida","Recusar"]];
+  dialog.innerHTML=`<header class="application-review-heading"><div><strong id="application-review-title">Observação da análise</strong><small id="application-review-description">${esc(button.dataset.name||"Inscrição")} · ${esc([button.dataset.kind,button.dataset.origin].filter(Boolean).join(" · "))}</small></div><button type="button" class="icon-action" data-close-application-review aria-label="Fechar">${icons.close}</button></header><form id="application-review-form"><fieldset class="application-review-status"><legend>Resultado</legend><div>${statuses.map(([value,label])=>`<label><input type="radio" name="status" value="${value}" ${value===selected?"checked":""} required><span>${label}</span></label>`).join("")}</div></fieldset><label class="application-review-note">Observação<span class="application-review-count"><span id="application-review-count">${String(button.dataset.notes||"").length}</span> / 280</span><textarea name="reviewNotes" maxlength="280" rows="4" placeholder="Registre o parecer ou pendência da análise...">${esc(button.dataset.notes||"")}</textarea></label><div class="actions application-review-actions"><span class="application-review-hints" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> salvar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary" data-cancel-application-review>Cancelar</button><button type="submit">Salvar análise</button></div></form>`;
+  document.body.append(dialog);
+  dialog.onclose=()=>dialog.remove();
+  dialog.querySelectorAll("[data-close-application-review],[data-cancel-application-review]").forEach(control=>control.addEventListener("click",()=>dialog.close()));
+  const form=dialog.querySelector("#application-review-form");
+  const note=form.elements.reviewNotes;
+  const count=dialog.querySelector("#application-review-count");
+  note.addEventListener("input",()=>{if(count)count.textContent=String(note.value.length);});
+  form.addEventListener("keydown",event=>{if(event.key==="Enter"&&event.ctrlKey){event.preventDefault();form.requestSubmit();}});
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    try{
+      const raw=Object.fromEntries(new FormData(form));
+      await request(`/api/v1/units/${currentUnit}/enrollment-applications/${id}/status`,{method:"PUT",body:JSON.stringify({status:raw.status,reviewNotes:raw.reviewNotes})});
+      dialog.close();
+      const search=resolveRoute().query;
+      if(raw.status==="Deferida"&&search.get("status")==="Indeferida")navigateRoute("prematriculas",new URLSearchParams(),[],{replace:true});
+      toast(raw.status==="Deferida"?"Inscrição deferida.":raw.status==="Indeferida"?"Inscrição recusada.":"Análise salva.");
+      await render();
+    }catch(error){reportError(error);}
+  };
+  dialog.showModal();
+  dialog.querySelector('input[name="status"]:checked')?.focus({preventScroll:true});
 }
 
 function openEnrollmentCard(button, focusOperations=false) {
@@ -1187,14 +1238,16 @@ function openEnrollmentCreateCard(studentId, classId) {
   const ctx=window.enrollmentContext||{};
   const dialog=document.createElement("dialog");
   dialog.id="enrollment-create-card";
-  dialog.className="enrollment-modal";
+  dialog.className="enrollment-modal enrollment-create-dialog";
   dialog.setAttribute("aria-labelledby","enrollment-create-title");
+  dialog.setAttribute("aria-describedby","enrollment-create-description");
   const available=(ctx.classes||[]).filter(item=>item.available>0);
   const eligibleStudents=(ctx.students||[]).filter(person=>person.category==="Aluno");
-  dialog.innerHTML=`<header class="enrollment-create-heading"><span class="enrollment-create-mark" aria-hidden="true">${icons.reenroll}</span><div><strong id="enrollment-create-title">Nova matrícula</strong><small>Vincule um participante a uma turma</small></div></header><form class="enrollment-action-form enrollment-create-form" id="enrollment-create-form"><div class="enrollment-create-fields"><label>Aluno<select name="student" required>${personOptions(eligibleStudents,Number(studentId))}</select></label><label>Turma<select name="schoolClass" required>${options(available.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(classId))}</select></label><label>Origem<input name="origin" value="Matrícula presencial" required></label></div><div class="actions enrollment-modal-actions enrollment-create-actions"><button type="submit">Registrar matrícula</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form>`;
+  dialog.innerHTML=`<header class="enrollment-dialog-heading"><div><strong id="enrollment-create-title">Nova matrícula</strong><small id="enrollment-create-description">Vincule um participante a uma turma</small></div><button type="button" class="icon-action" data-close-enrollment-create aria-label="Fechar">${icons.close}</button></header><form class="enrollment-action-form enrollment-create-form" id="enrollment-create-form"><div class="enrollment-create-fields"><label>Aluno<select name="student" required>${personOptions(eligibleStudents,Number(studentId))}</select></label><label>Turma<select name="schoolClass" required>${options(available.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(classId))}</select></label><label>Origem<input name="origin" value="Matrícula presencial" required></label></div><div class="actions enrollment-modal-actions enrollment-create-actions"><span class="enrollment-create-hints" aria-hidden="true"><kbd>Enter</kbd> registrar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Registrar matrícula</button></div></form>`;
   document.body.append(dialog);
   enhanceClassPickers(dialog);
   dialog.onclick=event=>{if(event.target===dialog)dialog.close();};
+  dialog.querySelector("[data-close-enrollment-create]")?.addEventListener("click",()=>dialog.close());
   dialog.onclose=()=>dialog.remove();
   dialog.showModal();
   dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));await request(`/api/v1/units/${currentUnit}/enrollments`,{method:"POST",body:JSON.stringify({student:Number(raw.student),schoolClass:Number(raw.schoolClass),origin:raw.origin})});dialog.close();toast("Matrícula registrada.");await render();}catch(error){reportError(error);}};
@@ -1573,11 +1626,13 @@ const navIcons = [
 let navState = null;
 try { navState=JSON.parse(localStorage.getItem("asu-navigation")||"null"); } catch {}
 function saveNavState() { try { localStorage.setItem("asu-navigation",JSON.stringify(navState)); } catch {} }
-const navIconIndex = {"Projeto":0,"Atendimento":1,"Inscrições":2,"Atividades":3,"Almoxarifado":4,"Configuração":5,"Acessos":6};
+const navIconIndex = {"Início":0,"Pessoas e turmas":1,"Inscrições":2,"Pedagógico":3,"Almoxarifado":4,"Sistema e API":5,"Administração":6};
+const navKeyRoute = key => key.split("?")[0];
+const navTabDefaults = {calendario:"calendar",anos:"anos"};
 const accessTabs = [{key:"usuarios",label:"Usuários"},{key:"convites",label:"Convites"},{key:"solicitacoes",label:"Solicitações"},{key:"perfis",label:"Perfis"},{key:"permissoes",label:"Permissões"},{key:"auditoria",label:"Auditoria"}];
 const accessRouteKeys = new Set(accessTabs.map(item=>item.key));
-const navHref = key => key.startsWith("almox-")?routePath("almoxarifado",new URLSearchParams({tab:key.slice(6)})):accessRouteKeys.has(key)?routePath("usuarios",new URLSearchParams({tab:key})):`/${key}${["alunos","documentos-aluno","uniformes","matriculas"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}`;
-const navKeyActive = key => key.startsWith("almox-")?currentRouteKey()==="almoxarifado"&&(params().get("tab")||"estoque")===key.slice(6):accessRouteKeys.has(key)?currentRouteKey()==="usuarios"&&(params().get("tab")||"usuarios")===key:currentRouteKey()===key;
+const navHref = key => key.includes("?")?`/${navKeyRoute(key)}?${key.split("?")[1]}`:key.startsWith("almox-")?routePath("almoxarifado",new URLSearchParams({tab:key.slice(6)})):accessRouteKeys.has(key)?routePath("usuarios",new URLSearchParams({tab:key})):`/${key}${["alunos","documentos-aluno","uniformes","matriculas"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}`;
+const navKeyActive = key => (key.includes("?")||navTabDefaults[key])?(currentRouteKey()===navKeyRoute(key)&&(new URLSearchParams(key.split("?")[1]||"").get("tab")||navTabDefaults[navKeyRoute(key)])===(params().get("tab")||navTabDefaults[navKeyRoute(key)])):key.startsWith("almox-")?currentRouteKey()==="almoxarifado"&&(params().get("tab")||"estoque")===key.slice(6):accessRouteKeys.has(key)?currentRouteKey()==="usuarios"&&(params().get("tab")||"usuarios")===key:currentRouteKey()===key;
 let navFlyoutGroups = [];
 let navFlyoutTimer = null;
 let navFlyoutGroup = null;
@@ -1599,7 +1654,7 @@ function showNavFlyout(button, index) {
   const [group, links]=data;
   clearTimeout(navFlyoutTimer);
   if (navFlyoutGroup !== index) {
-    flyout.innerHTML=`${group==="Almoxarifado"?"":`<div class="nav-flyout-head">${esc(group)}</div>`}${links.map(([key,label])=>`<a href="${navHref(key)}" role="menuitem" ${navKeyActive(key)?'aria-current="page"':""}><span>${esc(label)}</span>${navKeyActive(key)?'<span class="nav-current-dot" aria-hidden="true"></span>':""}</a>`).join("")}`;
+    flyout.innerHTML=`<div class="nav-flyout-head">${esc(group)}</div>${links.map(([key,label])=>`<a href="${navHref(key)}" role="menuitem" ${navKeyActive(key)?'aria-current="page"':""}><span>${esc(label)}</span>${navKeyActive(key)?'<span class="nav-current-dot" aria-hidden="true"></span>':""}</a>`).join("")}`;
     navFlyoutGroup=index;
   }
   flyout.hidden=false;
@@ -1615,9 +1670,9 @@ function showNavFlyout(button, index) {
 }
 function renderNav(route) {
   const groups=Object.entries(navGroups)
-    .map(([group,links])=>[group,links.filter(([key])=>hasPermission(routePermission[key])&&(key!=="manutencao"||isNetworkAdmin()))])
+    .map(([group,links])=>[group,links.filter(([key])=>hasPermission(routePermission[navKeyRoute(key)])&&(key!=="manutencao"||isNetworkAdmin()))])
     .filter(([,links])=>links.length);
-  const activeGroup=groups.findIndex(([,links])=>links.some(([key])=>key===route||key.startsWith("almox-")&&route==="almoxarifado"));
+  const activeGroup=groups.findIndex(([,links])=>links.some(([key])=>navKeyActive(key)));
   if(!navState || navState.route!==route)navState={route,expanded:activeGroup<0?0:activeGroup};
   const accordion=!mobileMedia.matches?false:true;
   const nav=$("#main-nav");
@@ -1700,12 +1755,12 @@ async function dashboard() {
   data.totals = {students:unit.students||0, classes:unit.classes||0, activeEnrollments:unit.active_enrollments||0, subjectsWithoutTeacher:unit.subjects_without_teacher||0};
   const insights = hasPermission("intelligence.read") ? await request(`/api/v1/units/${currentUnit}/intelligence/insights`).catch(()=>[]) : [];
   const cards = [["Alunos cadastrados",data.totals.students,"alunos"],["Turmas",data.totals.classes,"turmas"],["Matrículas ativas",data.totals.activeEnrollments,"matriculas"],["Matérias sem professor",data.totals.subjectsWithoutTeacher,"disciplinas"]]
-    .map(([label,value,route])=>`<article class="metric"><span>${label}</span><strong>${value}</strong><a href="#${route}">Consultar</a></article>`).join("");
-  const rows=data.units.map(unit=>`<tr><td>${esc(unit.name)}</td><td>${unit.students}</td><td>${unit.classes}</td><td>${unit.active_enrollments}</td><td>${unit.subjects_without_teacher}</td></tr>`).join("");
-  const alerts=insights.length?`<section class="dashboard-block attention-block"><h2>Pontos de atenção</h2><div class="insight-grid">${insights.map(item=>`<a class="insight insight-${esc(item.severity)}" href="#inicio?attention=${encodeURIComponent(item.key)}" aria-label="Imprimir ${esc(item.title)}: ${item.count} registros"><span>${esc(item.title)}</span><strong>${item.count}</strong><small>${esc(item.description)}</small></a>`).join("")}</div></section>`:"";
+    .map(([label,value,route])=>`<a class="dash-card" href="#${route}" aria-label="${label}: ${value}. Consultar"><span class="dash-card-label">${label}</span><strong>${value}</strong><svg class="dash-card-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></a>`).join("");
+  const rows=data.units.map(unit=>`<tr class="dash-unit-row ${Number(unit.id)===currentUnit?"is-current":""}" data-switch-unit="${unit.id}" tabindex="0" role="button" aria-label="Alternar para ${esc(unit.name)}"><td>${esc(unit.name)}</td><td>${unit.students}</td><td>${unit.classes}</td><td>${unit.active_enrollments}</td><td>${unit.subjects_without_teacher}</td></tr>`).join("");
+  const alerts=insights.length?`<section class="dash-section attention-block"><header class="dash-section-head"><h2>Pontos de atenção</h2><span>Pendências operacionais</span></header><div class="dash-grid">${insights.map(item=>`<a class="dash-card dash-insight insight-${esc(item.severity)}" href="#inicio?attention=${encodeURIComponent(item.key)}" aria-label="Imprimir ${esc(item.title)}: ${item.count} registros"><span class="dash-card-label">${esc(item.title)}</span><strong>${item.count}</strong><small>${esc(item.description)}</small></a>`).join("")}</div></section>`:"";
   const portalData=await request(`/api/v1/units/${currentUnit}/portal`).catch(()=>null);
   const portalBlock=portalBlockFor(portalData);
-  return pageTitle("Visão geral")+`<main class="dashboard-page">${previewMode?'<p class="notice preview-notice"><strong>Modo de visualização:</strong> os dados são demonstrativos e reiniciam ao atualizar a página.</p>':""}${portalBlock}<section class="overview">${cards}</section>${alerts}<section class="dashboard-block"><h2>Resumo por unidade</h2>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section></main>`;
+  return pageTitle("Visão geral",`<span class="heading-unit">${esc(unit.name||"")}</span>`)+`<main class="dashboard-page dash">${previewMode?'<p class="notice preview-notice"><strong>Modo de visualização:</strong> os dados são demonstrativos e reiniciam ao atualizar a página.</p>':""}${portalBlock}<section class="dash-grid">${cards}</section>${alerts}<section class="dash-section dash-units"><header class="dash-section-head"><h2>Resumo por unidade</h2><span>Clique para alternar</span></header>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section></main>`;
 }
 
 function portalBlockFor(data) {
@@ -1748,7 +1803,7 @@ async function peoplePage() {
   const rows=visible.map(person=>`<tr><td>${esc(person.category)}</td><td>${esc(person.name)}</td><td>${esc(person.phone||"—")}</td><td class="row-actions"><a class="icon-action" href="#${person.category==="Aluno"?`alunos?student=${person.id}`:`pessoas?person=${person.id}&edit=1`}" aria-label="Abrir ficha de ${esc(person.name)}" title="Abrir ficha">${icons.profile}</a><button type="button" class="icon-action" data-change-role="${person.id}" data-name="${esc(person.name)}" data-category="${esc(person.category||"Outro")}" aria-label="Alterar papel de ${esc(person.name)}" title="Alterar papel">${icons.roles}</button></td></tr>`).join("");
   const actions=`<div class="actions page-heading-actions people-heading-actions"><button type="button" class="icon-action" data-toggle-person-form aria-label="Cadastrar ou complementar pessoa" title="Cadastrar ou complementar" aria-expanded="false" aria-controls="person-form">${icons.plus}</button><button type="button" class="icon-action" data-print-people aria-label="Imprimir lista de pessoas e responsáveis" title="Imprimir">${icons.print}</button></div>`;
   const filterForm=`<form class="panel filter-panel" id="people-filter"><label>Categoria<select name="category"><option value="">Todas</option>${personRoleOptions.map(item=>`<option ${category===item?"selected":""}>${item}</option>`).join("")}</select></label><label>Contato<select name="contact"><option value="">Todos</option><option value="com" ${contact==="com"?"selected":""}>Com contato</option><option value="sem" ${contact==="sem"?"selected":""}>Sem contato</option></select></label><label>Nascimento<select name="birth"><option value="">Todos</option><option value="com" ${birth==="com"?"selected":""}>Informado</option><option value="sem" ${birth==="sem"?"selected":""}>Pendente</option></select></label><label>E-mail<select name="email"><option value="">Todos</option><option value="com" ${email==="com"?"selected":""}>Com e-mail</option><option value="sem" ${email==="sem"?"selected":""}>Sem e-mail</option></select></label><label>Foto<select name="photo"><option value="">Todas</option><option value="com" ${photo==="com"?"selected":""}>Com foto</option><option value="sem" ${photo==="sem"?"selected":""}>Sem foto</option></select></label><button>Aplicar filtros</button></form>`;
-  const dialog=`<dialog id="person-dialog" class="person-dialog"><div class="enrollment-action-head"><div><strong>${selected?"Editar pessoa":"Cadastrar pessoa"}</strong><small>${selected?"Atualize os dados do vínculo.":"Cadastre um responsável, educador ou outro vínculo."}</small></div></div><form class="stacked-form application-quick-form" id="person-form" data-person="${selected?.id||""}"><div class="form-grid"><label>Categoria *<select name="category" required>${personRoleOptions.filter(item=>item!=="Aluno").map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,value(selected?.name))}${input("phone","Contato","tel",true,value(selected?.phone))}${input("birth","Nascimento","date",true,value(selected?.birth))}${input("email","E-mail","email",false,value(selected?.email))}<span id="education-field">${input("education","Formação do educador","text",false,value(selected?.education))}</span></div>${fileField("photo","Foto da pessoa",{required:false,accept:"image/*",help:selected?.hasPhoto?"Envie um arquivo apenas para substituir a foto atual.":"Opcional. Formatos de imagem."})}<div class="actions"><button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button><button type="button" class="button-secondary modal-cancel" data-close-person>Cancelar</button></div></form></dialog>`;
+  const dialog=`<dialog id="person-dialog" class="person-dialog${selected?"":" person-create-dialog"}" aria-labelledby="person-dialog-title"><header class="person-dialog-heading"><div><strong id="person-dialog-title">${selected?"Editar pessoa":"Cadastrar pessoa"}</strong><small>${selected?"Atualize os dados do vínculo.":"Responsável, educador ou outro vínculo"}</small></div><button type="button" class="icon-action" data-close-person aria-label="Fechar">${icons.close}</button></header><form class="stacked-form application-quick-form" id="person-form" data-person="${selected?.id||""}"><div class="person-photo-upload"><span class="person-photo-avatar" aria-hidden="true">${selected?icons.profile:"—"}</span><span class="person-photo-copy"><strong>Foto da pessoa</strong><small>${selected?.hasPhoto?"Envie uma foto para substituir a atual.":"Opcional"}</small></span><label class="person-photo-button">Enviar foto<input name="photo" type="file" accept="image/*"></label></div><div class="form-grid"><label>Categoria *<select name="category" required>${personRoleOptions.filter(item=>item!=="Aluno").map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,`${value(selected?.name)} placeholder="Nome completo"`)}${input("phone","Contato","tel",true,`${value(selected?.phone)} placeholder="(00) 90000-0000"`)}${input("birth","Nascimento","date",true,`${value(selected?.birth)} placeholder="dd/mm/aaaa"`)}${input("email","E-mail","email",false,`${value(selected?.email)} placeholder="nome@exemplo.org"`)}<span id="education-field">${input("education","Formação do educador","text",false,value(selected?.education))}</span></div><div class="actions person-dialog-actions"><span class="person-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> ${selected?"salvar":"cadastrar"} <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel" data-close-person>Cancelar</button><button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button></div></form></dialog>`;
   return pageTitle("Pessoas e responsáveis", actions, "Pessoas")+filterForm+table(["Categoria","Pessoa","Contato","Ações"],rows)+dialog;
 }
 
@@ -1859,9 +1914,10 @@ async function studentsPage() {
     const ageOptions=[["","Todas"],["0-5","0 a 5 anos"],["6-10","6 a 10 anos"],["11-14","11 a 14 anos"],["15-17","15 a 17 anos"],["18-","18 anos ou mais"]];
     const filterForm=`<form class="panel filter-panel" id="student-filter"><label>Idade<select name="age">${ageOptions.map(([value,label])=>`<option value="${value}" ${ageFilter===value?"selected":""}>${label}</option>`).join("")}</select></label><label>Responsável<input name="guardian" value="${esc(guardianFilter)}" placeholder="Nome"></label><label>Contato<select name="contact"><option value="">Todos</option><option value="com" ${contactFilter==="com"?"selected":""}>Com contato</option><option value="sem" ${contactFilter==="sem"?"selected":""}>Sem contato</option></select></label><button>Filtrar participantes</button></form>`;
     const canCreate=hasPermission("people.create");
-    const actions=`<div class="actions page-heading-actions participants-heading-actions">${canCreate?`<button type="button" class="icon-action" data-open-student-create aria-label="Novo participante" title="Novo participante">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-participants aria-label="Imprimir lista de participantes" title="Imprimir">${icons.print}</button></div>`;
-    const createDialog=canCreate?`<dialog id="student-create-dialog" class="enrollment-modal" aria-labelledby="student-create-title" aria-describedby="student-create-description"><header class="enrollment-create-heading"><span class="enrollment-create-mark" aria-hidden="true">${icons.profile}</span><div><strong id="student-create-title">Novo participante</strong><small id="student-create-description">Informe os dados básicos. Você poderá completar a ficha na próxima etapa.</small></div></header><form id="student-create-form" class="student-create-form"><div class="enrollment-create-fields">${input("name","Nome completo","text",true)}${input("birth","Data de nascimento","date")}${input("phone","Telefone de contato","tel")}</div><div class="actions enrollment-create-actions student-create-actions"><button type="submit">Cadastrar participante</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`:"";
-    return pageTitle("Participantes", actions)+`${filterForm}${table(["Participante","Idade","Contato","Responsável","Ações"],rows)}${createDialog}`;
+    const actions=`<div class="actions page-heading-actions participants-heading-actions"><button type="button" class="icon-action" data-print-participants aria-label="Imprimir lista de participantes" title="Imprimir">${icons.print}</button>${canCreate?`<button type="button" class="participant-new-button" data-open-student-create aria-label="Novo participante" title="Novo participante">${icons.plus}<span>Novo</span></button>`:""}</div>`;
+    const createDialog=canCreate?`<dialog id="student-create-dialog" class="enrollment-modal participant-create-dialog" aria-labelledby="student-create-title" aria-describedby="student-create-description"><header class="participant-create-heading"><div><strong id="student-create-title">Novo participante</strong><small id="student-create-description">Dados iniciais da ficha</small></div><button type="button" class="icon-action" data-close-student-create aria-label="Fechar cadastro">${icons.close}</button></header><form id="student-create-form" class="student-create-form"><div class="enrollment-create-fields"><label>Nome completo *<input name="name" type="text" placeholder="Ex.: Ana Kelly Silva" required></label>${input("birth","Data de nascimento","date",false,'placeholder="dd/mm/aaaa"')}${input("phone","Telefone","tel",false,'placeholder="(00) 90000-0000"')}</div><div class="actions enrollment-create-actions student-create-actions"><span class="participant-create-hints" aria-hidden="true"><kbd>Enter</kbd> cadastrar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Cadastrar participante</button></div></form></dialog>`:"";
+    const heading=`<div class="page-heading participants-page-heading"><div><h1>Participantes <span class="page-heading-count">${students.length}</span></h1></div>${actions}</div>`;
+    return heading+`${filterForm}${table(["Participante","Idade","Contato","Responsável","Ações"],rows)}${createDialog}`;
   }
   if(detail&&!params().has("edit")) {
     const optional=(permission,path,fallback=[])=>hasPermission(permission)?request(path).catch(()=>fallback):Promise.resolve(fallback);
@@ -1927,7 +1983,7 @@ async function studentsPage() {
         ${dataBlock("Educação",[["Escola atual",student.currentSchool],["Escola anterior",student.previousSchool]])}
         ${dataBlock("Saúde e apoio",[["Tipo sanguíneo",student.bloodType],["Alergias",student.allergies],["Medicamentos",student.medications],["Deficiências",student.disabilities],["Necessidades e adaptações",student.specialNeeds],["Transporte escolar",student.transportRequired?"Necessita":"Não necessita"],["Observações",student.notes]])}
       </div></section>
-    </main><dialog id="student-guardian-dialog" class="settings-dialog guardian-link-dialog" aria-labelledby="student-guardian-title"><header class="guardian-link-heading"><span class="guardian-link-mark" aria-hidden="true">${icons.profile}</span><div><h2 id="student-guardian-title">Vincular responsável</h2><p>Registre a relação com ${esc(student.name)} e defina os vínculos aplicáveis.</p></div></header><form class="panel guardian-link-form" id="guardian-link-form" data-student="${studentId}"><fieldset class="guardian-link-section"><legend>Pessoa e relação</legend><div class="guardian-link-fields"><label>Pessoa *<select name="person" required>${personOptions(people.filter(item=>item.id!==studentId))}</select></label>${input("relationship","Vínculo (ex.: avó, tutor, mãe)")}${input("priority","Prioridade de contato","number",true,'min="1" value="1"')}</div></fieldset><fieldset class="guardian-link-section"><legend>Permissões e convivência</legend><div class="guardian-link-options"><label class="guardian-link-choice"><input type="checkbox" name="legalResponsible"><span><strong>Responsável legal</strong><small>Registre se esta pessoa responde legalmente pelo participante.</small></span></label><label class="guardian-link-choice"><input type="checkbox" name="authorizedPickup"><span><strong>Autorizado a buscar</strong><small>Permita que esta pessoa busque o participante.</small></span></label><label class="guardian-link-choice"><input type="checkbox" name="livesWithStudent"><span><strong>Mora com o participante</strong><small>Indique convivência no mesmo domicílio.</small></span></label></div></fieldset><div class="actions guardian-link-actions"><button type="submit">Salvar vínculo</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`;
+    </main><dialog id="student-guardian-dialog" class="settings-dialog guardian-link-dialog" aria-labelledby="student-guardian-title"><header class="guardian-link-heading"><div><h2 id="student-guardian-title">Vincular responsável</h2><p>Relação com ${esc(student.name)}</p></div><button type="button" class="icon-action" data-close-guardian aria-label="Fechar">${icons.close}</button></header><form class="panel guardian-link-form" id="guardian-link-form" data-student="${studentId}"><fieldset class="guardian-link-section" aria-label="Pessoa, vínculo e prioridade"><div class="guardian-link-fields"><label class="guardian-link-person">Pessoa<select name="person" required>${personOptions(people.filter(item=>item.id!==studentId))}</select></label><label>Vínculo<input name="relationship" placeholder="Ex.: mãe, avó, tutor" required></label><label>Prioridade de contato<input name="priority" type="number" min="1" value="1" required></label></div></fieldset><fieldset class="guardian-link-section"><legend>Permissões e convivência</legend><div class="guardian-link-options"><label class="guardian-link-choice"><span><strong>Responsável legal</strong><small>Representação e autorização formal</small></span><input type="checkbox" name="legalResponsible"></label><label class="guardian-link-choice"><span><strong>Autorizado a buscar</strong><small>Retirada na unidade</small></span><input type="checkbox" name="authorizedPickup"></label><label class="guardian-link-choice"><span><strong>Mesmo domicílio</strong><small>Reside com o participante</small></span><input type="checkbox" name="livesWithStudent"></label></div></fieldset><div class="actions guardian-link-actions"><span class="guardian-link-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Salvar vínculo</button></div></form></dialog>`;
   }
   const editActions=`<div class="actions page-heading-actions student-editor-actions" data-heading-actions>
     ${studentId?`<button type="button" class="icon-action" data-print-report aria-label="Imprimir ficha do participante" title="Imprimir ficha">${icons.print}</button>`:`<a class="icon-action" href="#alunos" aria-label="Voltar aos participantes" title="Voltar aos participantes">${icons.back}</a><button type="button" class="icon-action" data-save-student aria-label="Salvar participante" title="Salvar participante">${icons.save}</button>`}
@@ -2072,12 +2128,9 @@ async function applicationsPage() {
   const applicationStatus=item=>item.status==="Indeferida"?"Arquivada":item.status;
   const applicationActions=item=>{
     const name=esc(item.studentName);
-    const actions=[`<button type="button" class="icon-action" data-application-documents="${item.id}" aria-label="Documentos da inscrição de ${name}" title="Documentos">${icons.document}</button>`];
-    const decided=["Deferida","Indeferida","Convertida","Cancelada"].includes(item.status);
-    if(!item.createdEnrollment&&hasPermission("enrollment.approve")&&!decided){
-      actions.push(`<button type="button" class="icon-action" data-application-status="${item.id}" data-status="Deferida" aria-label="Deferir inscrição de ${name}" title="Deferir">${icons.check}</button>`);
-      actions.push(`<button type="button" class="icon-action danger" data-application-status="${item.id}" data-status="Indeferida" aria-label="Indeferir inscrição de ${name}" title="Indeferir">${icons.close}</button>`);
-    }
+    const actions=hasPermission("documents.read")?[`<button type="button" class="icon-action" data-application-documents="${item.id}" aria-label="Documentos da inscrição de ${name}" title="Documentos">${icons.document}</button>`]:[];
+    const canReview=!item.createdEnrollment&&hasPermission("enrollment.approve")&&!['Convertida','Cancelada'].includes(item.status);
+    if(canReview)actions.push(`<button type="button" class="icon-action" data-open-application-review="${item.id}" data-status="${esc(item.status)}" data-name="${esc(item.studentName)}" data-kind="${esc(item.kind)}" data-origin="${esc(item.origin)}" data-notes="${esc(item.reviewNotes||"")}" aria-label="Analisar inscrição de ${name}" title="Analisar inscrição">${icons.notes}</button>`);
     if(item.status==="Deferida"&&!item.createdEnrollment&&hasPermission("enrollment.approve"))actions.push(`<button type="button" class="icon-action" data-convert-application="${item.id}" data-year="${item.year}" data-class="${item.desiredClass||""}" aria-label="Escolher turma e inscrever ${name}" title="Escolher turma e inscrever">${icons.reenroll}</button>`);
     if(item.status==="Indeferida"&&!item.createdEnrollment&&hasPermission("enrollment.approve"))actions.push(`<button type="button" class="icon-action" data-application-status="${item.id}" data-status="Deferida" aria-label="Tornar inscrição de ${name} deferida" title="Tornar deferida">${icons.undo}</button>`);
     return actions.join("");
@@ -2187,16 +2240,16 @@ async function studentDocumentsPage() {
 async function uniformsPanel() {
   const [students,requests,allItems]=await Promise.all([request(`/api/v1/units/${currentUnit}/students`),request(`/api/v1/units/${currentUnit}/uniforms`),request(`/api/v1/units/${currentUnit}/stock/items`)]);
   const items=allItems.filter(item=>(item.audience||"Para alunos")==="Para alunos");
-  const rows=requests.filter(item=>!params().get("student")||item.student===Number(params().get("student"))).map(item=>`<tr><td>${esc(item.studentName)}</td><td>${esc(item.item)}</td><td>${esc(item.size)}</td><td>${item.quantity}</td><td>${esc(item.requestedOn)}</td><td>${esc(item.deliveredOn||"Pendente")}</td><td>${esc(item.returnedOn||"Não devolvido")}</td><td>${esc(item.status==="Solicitado"?"Aguardando autorização":item.status)}</td><td class="row-actions">${item.status!=="Entregue"&&item.status!=="Devolvido"?`<button type="button" class="icon-action" data-uniform-status="${item.id}" data-status="Entregue" aria-label="Entregar uniforme de ${esc(item.studentName)}" title="Entregar">${icons.check}</button>`:""}${item.status==="Entregue"?`<button type="button" class="icon-action" data-uniform-status="${item.id}" data-status="Devolvido" aria-label="Registrar devolução do uniforme de ${esc(item.studentName)}" title="Devolver">${icons.undo}</button>`:""}<button type="button" class="icon-action danger" data-uniform-delete="${item.id}" data-name="${esc(item.studentName)}" aria-label="Excluir uniforme de ${esc(item.studentName)}" title="Excluir">${icons.trash}</button><button type="button" class="icon-action" data-uniform-swap="${item.id}" data-name="${esc(item.studentName)}" data-item="${esc(item.item)}" data-size="${esc(item.size)}" data-quantity="${item.quantity}" aria-label="Alternar uniforme de ${esc(item.studentName)}" title="Alternar" ${['Devolvido','Cancelado'].includes(item.status)?'disabled':''}>${icons.swap}</button></td></tr>`).join("");
+  const rows=requests.filter(item=>!params().get("student")||item.student===Number(params().get("student"))).map(item=>`<tr><td>${esc(item.studentName)}</td><td>${esc(item.item)}</td><td>${esc(item.size)}</td><td>${item.quantity}</td><td>${esc(item.requestedOn)}</td><td>${esc(item.deliveredOn||"Pendente")}</td><td>${esc(item.returnedOn||"Não devolvido")}</td><td>${esc(item.status==="Solicitado"?"Aguardando autorização":item.status)}</td><td class="row-actions">${item.status!=="Entregue"&&item.status!=="Devolvido"?`<button type="button" class="icon-action" data-uniform-status="${item.id}" data-status="Entregue" aria-label="Entregar uniforme de ${esc(item.studentName)}" title="Entregar">${icons.check}</button>`:""}${item.status==="Entregue"?`<button type="button" class="icon-action" data-uniform-status="${item.id}" data-status="Devolvido" aria-label="Registrar devolução do uniforme de ${esc(item.studentName)}" title="Devolver">${icons.undo}</button>`:""}<button type="button" class="icon-action danger" data-uniform-delete="${item.id}" data-name="${esc(item.studentName)}" data-item="${esc(item.item)}" data-size="${esc(item.size)}" data-quantity="${item.quantity}" aria-label="Excluir uniforme de ${esc(item.studentName)}" title="Excluir">${icons.trash}</button><button type="button" class="icon-action" data-uniform-swap="${item.id}" data-name="${esc(item.studentName)}" data-item="${esc(item.item)}" data-size="${esc(item.size)}" data-quantity="${item.quantity}" aria-label="Alternar uniforme de ${esc(item.studentName)}" title="Alternar" ${['Devolvido','Cancelado'].includes(item.status)?'disabled':''}>${icons.swap}</button></td></tr>`).join("");
   const itemNames=[...new Set(items.map(item=>item.name).filter(Boolean))];
   const initialSizes=[...new Set(items.flatMap(item=>item.variations||[]))];
   const selectedStudent=students.find(student=>student.id===Number(params().get("student")));
   const stockData=items.map(({name,variations})=>({name,variations:variations||[]}));
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-uniform aria-label="Registrar solicitação" title="Registrar solicitação">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir uniformes" title="Imprimir uniformes">${icons.print}</button></div>`;
   const headers=["Aluno","Item","Tamanho","Qtd.","Solicitado","Entregue","Devolvido","Situação","Ações"];
-  const form=`<form class="panel" id="uniform-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Aluno *<div class="picker-with-list"><input name="student" list="uniform-student-options" required autocomplete="off" placeholder="Digite ou selecione o aluno" value="${esc(selectedStudent?.name||"")}"><select data-uniform-pick="student" aria-label="Selecionar aluno"><option value="">...</option>${students.map(student=>`<option value="${esc(student.name)}">${esc(student.name)}</option>`).join("")}</select></div><datalist id="uniform-student-options">${students.map(student=>`<option value="${esc(student.name)}" data-id="${student.id}"></option>`).join("")}</datalist></label><label>Item *<div class="picker-with-list"><input name="item" list="uniform-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><select data-uniform-pick="item" aria-label="Selecionar item"><option value="">...</option>${itemNames.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join("")}</select></div><datalist id="uniform-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<div class="picker-with-list"><input name="size" list="uniform-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><select data-uniform-pick="size" aria-label="Selecionar tamanho"><option value="">...</option>${initialSizes.map(size=>`<option value="${esc(size)}">${esc(size)}</option>`).join("")}</select></div><datalist id="uniform-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}${input("notes","Observações","text",false)}<div class="actions uniform-form-actions"><button type="submit" class="uniform-submit" aria-label="Solicitar">${icons.check}<span>Solicitar</span></button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form>`;
-  const dialog=`<dialog id="uniform-dialog" class="uniform-dialog" aria-labelledby="uniform-dialog-title"><div class="enrollment-action-head"><div><strong id="uniform-dialog-title">Registrar solicitação</strong></div></div>${form}</dialog>`;
-  const swapDialog=`<dialog id="uniform-swap-dialog" class="uniform-dialog" aria-labelledby="uniform-swap-title"><div class="enrollment-action-head"><div><strong id="uniform-swap-title">Alternar uniforme</strong></div></div><form class="panel" id="uniform-swap-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Item *<input name="item" list="uniform-swap-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><datalist id="uniform-swap-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<input name="size" list="uniform-swap-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><datalist id="uniform-swap-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}<button type="submit" class="uniform-submit" aria-label="Alterar">Alterar</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></form></dialog>`;
+  const form=`<form class="panel" id="uniform-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Aluno *<div class="picker-with-list"><input name="student" list="uniform-student-options" required autocomplete="off" placeholder="Digite ou selecione o aluno" value="${esc(selectedStudent?.name||"")}"><select data-uniform-pick="student" aria-label="Selecionar aluno"><option value="">...</option>${students.map(student=>`<option value="${esc(student.name)}">${esc(student.name)}</option>`).join("")}</select></div><datalist id="uniform-student-options">${students.map(student=>`<option value="${esc(student.name)}" data-id="${student.id}"></option>`).join("")}</datalist></label><label>Item *<div class="picker-with-list"><input name="item" list="uniform-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><select data-uniform-pick="item" aria-label="Selecionar item"><option value="">...</option>${itemNames.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join("")}</select></div><datalist id="uniform-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<div class="picker-with-list"><input name="size" list="uniform-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><select data-uniform-pick="size" aria-label="Selecionar tamanho"><option value="">...</option>${initialSizes.map(size=>`<option value="${esc(size)}">${esc(size)}</option>`).join("")}</select></div><datalist id="uniform-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}<label>Observações<input name="notes" placeholder="Observações adicionais (opcional)"></label><div class="actions uniform-form-actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit" class="uniform-submit" aria-label="Solicitar"><span>Solicitar</span></button></div></form>`;
+  const dialog=`<dialog id="uniform-dialog" class="uniform-dialog" aria-labelledby="uniform-dialog-title"><header class="uniform-dialog-heading"><div><strong id="uniform-dialog-title">Registrar solicitação</strong><small>Solicite uniforme ou item para um participante da unidade.</small></div><button type="button" class="icon-action" data-close-uniform aria-label="Fechar">${icons.close}</button></header>${form}</dialog>`;
+  const swapDialog=`<dialog id="uniform-swap-dialog" class="uniform-dialog" aria-labelledby="uniform-swap-title"><header class="uniform-dialog-heading"><div><strong id="uniform-swap-title">Alternar uniforme</strong><small>Ajuste o item, tamanho ou quantidade da solicitação.</small></div><button type="button" class="icon-action" data-close-uniform-swap aria-label="Fechar">${icons.close}</button></header><form class="panel" id="uniform-swap-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Item *<input name="item" list="uniform-swap-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><datalist id="uniform-swap-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<input name="size" list="uniform-swap-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><datalist id="uniform-swap-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}<div class="actions uniform-form-actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit" class="uniform-submit" aria-label="Alterar">Alterar</button></div></form></dialog>`;
   return {content:rows?table(headers,rows):'<div class="success-card">Tudo certo por aqui!</div>',actions:headingActions,dialogs:`${dialog}${swapDialog}`};
 }
 
@@ -2269,7 +2322,7 @@ function yearsPanel(years) {
   window.academicRows=years;
   const rows=years.map(year=>`<tr><td>${esc(year.name)}</td><td>${year.minGrade.toFixed(1)}</td><td>${year.minAttendance.toFixed(1)}%</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-academic="${year.id}" data-resource="years" aria-label="Editar período ${esc(year.name)}" title="Editar período">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-year="${year.id}" data-name="${esc(year.name)}" aria-label="Excluir ano letivo ${esc(year.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   const actions=`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-year aria-label="Cadastrar ano letivo" title="Cadastrar ano letivo">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir anos letivos" title="Imprimir anos letivos">${icons.print}</button></div>`;
-  const dialog=canManage?`<dialog id="year-dialog" class="settings-dialog" aria-labelledby="year-dialog-title"><div class="enrollment-action-head"><div><strong id="year-dialog-title">Cadastrar ano letivo</strong></div></div><form class="stacked-form application-quick-form" id="year-form"><div class="form-grid">${input("name","Ano letivo","text",true)}${input("minGrade","Média mínima","number",true,'min="0" max="10" step="0.1"')}${input("minAttendance","Frequência mínima (%)","number",true,'min="0" max="100" step="0.1"')}</div><div class="actions"><button type="submit">Cadastrar ano letivo</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`:"";
+  const dialog=canManage?`<dialog id="year-dialog" class="settings-dialog year-create-dialog" aria-labelledby="year-dialog-title"><header class="year-dialog-heading"><div><strong id="year-dialog-title">Cadastrar ano letivo</strong><small>Parâmetros de aprovação</small></div><button type="button" class="icon-action" data-close-year-dialog aria-label="Fechar">${icons.close}</button></header><form class="stacked-form application-quick-form" id="year-form"><div class="form-grid">${input("name","Ano letivo","text",true)}${input("minGrade","Média mínima","number",true,'min="0" max="10" step="0.1"')}${input("minAttendance","Frequência mínima (%)","number",true,'min="0" max="100" step="0.1"')}</div><div class="actions year-dialog-actions"><span class="year-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Cadastrar ano letivo</button></div></form></dialog>`:"";
   return {content:table(["Ano","Média mínima","Frequência mínima","Ações"],rows),actions,dialog};
 }
 
@@ -2282,9 +2335,9 @@ function subjectsPanel(subjects,classes,teachers) {
   const visible=subjects.filter(item=>(!classFilter||String(item.schoolClass)===classFilter)&&(!teacherFilter||(teacherFilter==="none"?!item.teacher:String(item.teacher)===teacherFilter))&&(!formatFilter||evaluationModeValues(item.evaluationModes||item.evaluationMode).includes(formatFilter)));
   const formats=[...new Set([...evaluationModes,...subjects.flatMap(item=>evaluationModeValues(item.evaluationModes||item.evaluationMode))])];
   const filterForm=`<form class="subject-heading-filter" id="subject-filter" data-secondary-action><label class="subject-filter-class">Turma<select name="class" aria-label="Turma">${options(classes.map(item=>({...item,name:`${item.yearName} / ${item.name}`})),classFilter,"Todas")}</select></label><label class="subject-filter-teacher">Educador<select name="teacher" aria-label="Educador"><option value="">Todos</option><option value="none" ${teacherFilter==="none"?"selected":""}>Sem educador</option>${teachers.map(item=>`<option value="${item.id}" ${teacherFilter===String(item.id)?"selected":""}>${esc(item.name)}</option>`).join("")}</select></label><label class="subject-filter-format">Formato<select name="format" aria-label="Formato"><option value="">Todos</option>${formats.map(item=>`<option ${formatFilter===item?"selected":""}>${esc(item)}</option>`).join("")}</select></label></form>`;
-  const rows=visible.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.className)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Não definido")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${item.schoolClass}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#resultados?class=${item.schoolClass}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-subject="${item.id}" data-name="${esc(item.name)}" aria-label="Excluir ${esc(item.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
-  const form=canManage?`<form class="subject-form" id="subject-form"><div class="subject-form-fields"><label class="subject-name-field">Matéria / aula *<input name="name" required placeholder="Ex.: Matemática"></label><label class="subject-class-field">Turma *<select name="schoolClass" required>${options(classes)}</select></label><label class="subject-teacher-field">Educador<select name="teacher">${options(teachers)}</select></label><div class="subject-format-field">${evaluationModeField("","Formato de acompanhamento",true)}<small>Escolha ao menos duas formas de acompanhamento.</small></div></div><div class="actions subject-form-actions"><button type="submit">Cadastrar matéria</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form>`:"";
-  const dialog=canManage?`<dialog id="subject-dialog" class="settings-dialog subject-create-dialog" aria-labelledby="subject-dialog-title" aria-describedby="subject-dialog-description"><header class="subject-form-heading"><span class="subject-form-mark" aria-hidden="true">${icons.notes}</span><div><strong id="subject-dialog-title">Nova matéria</strong><small id="subject-dialog-description">Defina a turma, o educador e as formas de acompanhamento.</small></div></header>${form}</dialog>`:"";
+  const rows=visible.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.className)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Não definido")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${item.schoolClass}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#resultados?class=${item.schoolClass}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-subject="${item.id}" data-name="${esc(`${item.name} (${item.className})`)}" aria-label="Excluir ${esc(item.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const form=canManage?`<form class="subject-form" id="subject-form"><div class="subject-form-fields"><label class="subject-name-field">Matéria / aula *<input name="name" required placeholder="Ex.: Matemática"></label><label class="subject-class-field">Turma *<select name="schoolClass" required>${options(classes)}</select></label><label class="subject-teacher-field">Educador<select name="teacher">${options(teachers)}</select></label><div class="subject-format-field">${evaluationModeField("","Formato de acompanhamento",false,evaluationModes.slice(0,3))}</div></div><div class="actions subject-form-actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Cadastrar matéria</button></div></form>`:"";
+  const dialog=canManage?`<dialog id="subject-dialog" class="settings-dialog subject-create-dialog" aria-labelledby="subject-dialog-title" aria-describedby="subject-dialog-description"><header class="subject-form-heading"><div><strong id="subject-dialog-title">Nova matéria</strong><small id="subject-dialog-description">Defina a turma, o educador e o acompanhamento.</small></div><button type="button" class="icon-action" data-close-subject-dialog aria-label="Fechar">${icons.close}</button></header>${form}</dialog>`:"";
   const actions=`<div class="actions page-heading-actions subject-heading-actions" data-heading-actions>${filterForm}${canManage?`<button type="button" class="icon-action" data-open-subject-dialog aria-label="Cadastrar matéria" title="Cadastrar matéria">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir matérias" title="Imprimir matérias">${icons.print}</button></div>`;
   return {content:table(["Matéria","Turma","Educador","Formato","Ações"],rows),actions,dialog};
 }
@@ -2299,8 +2352,8 @@ function educatorsPanel(people) {
   const educators=people.filter(item=>["Professor","Voluntário","Outro"].includes(item.category));
   const eligible=people.filter(item=>!["Aluno","Fornecedor"].includes(item.category));
   const rows=educators.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.category)}</td><td>${esc(item.phone||item.email||"—")}</td><td class="row-actions"><a class="icon-action" href="#pessoas?person=${item.id}" aria-label="Abrir ficha de ${esc(item.name)}" title="Abrir ficha">${icons.open}</a></td></tr>`).join("");
-  const form=canManage?`<form class="stacked-form application-quick-form educator-create-form" id="educator-form"><div class="educator-create-layout"><label>Pessoa existente *<select name="person" required ${eligible.length?"":"disabled"}><option value="">Selecione uma pessoa</option>${eligible.map(item=>`<option value="${item.id}" data-name="${esc(item.name)}" data-category="${esc(item.category)}" data-contact="${esc(item.phone||item.email||"")}">${esc(item.name)}</option>`).join("")}</select><small>Aluno e Fornecedor não podem ser vinculados como educadores.</small></label><section class="educator-person-preview" aria-live="polite"><span class="educator-preview-label">Dados da pessoa</span><strong data-educator-name>Nenhuma pessoa selecionada</strong><span data-educator-category>Os dados aparecem após a seleção.</span><small data-educator-contact></small></section></div><div class="actions educator-create-actions"><button type="submit" ${eligible.length?"":"disabled"}>Tornar educador</button><button type="button" class="button-secondary modal-cancel" data-close-educator>Cancelar</button></div></form>`:"";
-  const dialog=canManage?`<dialog id="educator-dialog" class="settings-dialog educator-dialog" aria-labelledby="educator-dialog-title" aria-describedby="educator-dialog-description"><header class="educator-dialog-heading"><span class="educator-dialog-mark" aria-hidden="true">${icons.profile}</span><div><strong id="educator-dialog-title">Novo educador</strong><small id="educator-dialog-description">Vincule uma pessoa cadastrada para que ela possa atuar nas matérias.</small></div></header>${form}</dialog>`:"";
+  const form=canManage?`<form class="stacked-form application-quick-form educator-create-form" id="educator-form"><div class="educator-create-layout"><label>Pessoa existente *<select name="person" required ${eligible.length?"":"disabled"}><option value="">Selecione uma pessoa</option>${eligible.map(item=>`<option value="${item.id}" data-name="${esc(item.name)}" data-category="${esc(item.category)}" data-contact="${esc(item.phone||item.email||"")}">${esc(item.name)}</option>`).join("")}</select><small>Aluno e Fornecedor não podem ser vinculados como educadores.</small></label><section class="educator-person-preview" aria-live="polite"><span class="educator-preview-label">Dados da pessoa</span><strong data-educator-name>Nenhuma pessoa selecionada</strong><span data-educator-category>Os dados aparecem após a seleção.</span><small data-educator-contact></small></section></div><div class="actions educator-create-actions"><button type="button" class="button-secondary modal-cancel" data-close-educator>Cancelar</button><button type="submit" ${eligible.length?"":"disabled"}>Tornar educador</button></div></form>`:"";
+  const dialog=canManage?`<dialog id="educator-dialog" class="settings-dialog educator-dialog" aria-labelledby="educator-dialog-title" aria-describedby="educator-dialog-description"><header class="educator-dialog-heading"><div><strong id="educator-dialog-title">Novo educador</strong><small id="educator-dialog-description">Vincule uma pessoa cadastrada para atuar nas matérias.</small></div><button type="button" class="icon-action" data-close-educator aria-label="Fechar">${icons.close}</button></header>${form}</dialog>`:"";
   return {content:table(["Educador","Categoria","Contato","Ações"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-educator aria-label="Cadastrar educador" title="Cadastrar educador">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir educadores" title="Imprimir educadores">${icons.print}</button></div>`,dialog};
 }
 
@@ -2408,7 +2461,7 @@ async function diaryPage({embedded=false}={}) {
   const recordForm=`<form id="diary-record-form" data-record="${record?.id||""}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-teacher="${record?.teacherId||""}"><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.filter(item=>Number(item.subjectId)===subjectId).map(item=>`<option value="${item.id}" ${Number(record?.planId)===item.id?"selected":""}>${esc(item.title)}</option>`).join("")}</select></label>${textarea("content","Conteúdo realizado",record?.content||"")}${textarea("activities","Atividades",record?.activities||"")}${textarea("homework","Tarefa de casa",record?.homeworkText||"")}${textarea("notes","Observações",record?.notes||"")}</div><div class="actions"><button type="submit">Salvar registro</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form>`;
   const recordDialog=`<dialog id="diary-record-dialog" class="settings-dialog" aria-labelledby="diary-record-title"><div class="enrollment-action-head"><div><strong id="diary-record-title">Registro da aula</strong><small>Preencha o que aconteceu nesta aula.</small></div></div>${recordForm}</dialog>`;
   const entryDialog=`<dialog id="diary-entry-dialog" class="settings-dialog" aria-labelledby="diary-entry-title"><div class="enrollment-action-head"><div><strong id="diary-entry-title">Editar nota e presença</strong><small id="diary-entry-name"></small></div></div><form id="diary-entry-form" data-enrollment=""><label>Nota<input name="grade" type="number" min="0" max="10" step="0.1" placeholder="Não exigida em caso de falta"></label><label>Presença<select name="attendance" required><option value="P">Presente</option><option value="F">Falta</option></select></label><div class="actions"><button type="submit">Salvar</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`;
-  const occurrenceDialog=`<dialog id="diary-occurrence-dialog" class="settings-dialog" aria-labelledby="diary-occurrence-title"><div class="enrollment-action-head"><div><strong id="diary-occurrence-title">Lançar ocorrência</strong><small>Registre uma ocorrência vinculada à aula.</small></div></div><form id="diary-occurrence-form" data-occurrence="" data-record="" data-kind="OCORRENCIA"><input type="hidden" name="kind" value="OCORRENCIA"><label>Participante<select name="studentId"><option value="">Sem participante</option>${enrollments.filter(item=>Number(item.schoolClass)===classId&&item.status==="Ativa").map(item=>`<option value="${item.student}">${esc(item.studentName)}</option>`).join("")}</select></label><label>Gravidade<select name="severity"><option value="BAIXA">Baixa</option><option value="MEDIA">Média</option><option value="ALTA">Alta</option></select></label>${textarea("description","Descrição","",true)}<div class="actions"><button type="submit">Salvar</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`;
+  const occurrenceDialog=`<dialog id="diary-occurrence-dialog" class="diary-occurrence-dialog" aria-labelledby="diary-occurrence-title"><header class="diary-occurrence-heading"><div><strong id="diary-occurrence-title">Lançar ocorrência</strong><small>Registre uma ocorrência vinculada à aula.</small></div><button type="button" class="icon-action" data-close-diary-occurrence aria-label="Fechar">${icons.close}</button></header><form id="diary-occurrence-form" data-occurrence="" data-record="" data-kind="OCORRENCIA"><input type="hidden" name="kind" value="OCORRENCIA"><div class="diary-occurrence-fields"><label>Participante<select name="studentId"><option value="">Sem participante</option>${enrollments.filter(item=>Number(item.schoolClass)===classId&&item.status==="Ativa").map(item=>`<option value="${item.student}">${esc(item.studentName)}</option>`).join("")}</select></label><label>Gravidade<select name="severity"><option value="BAIXA">Baixa</option><option value="MEDIA">Média</option><option value="ALTA">Alta</option></select></label><label class="diary-occurrence-description">Descrição<textarea name="description" required placeholder="Descreva a ocorrência..."></textarea></label></div><div class="actions diary-occurrence-actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Salvar</button></div></form></dialog>`;
   const plusKind=tab==="advertencia"?"ADVERTENCIA":"OCORRENCIA";
   const plusLabel=tab==="advertencia"?"Nova advertência":tab==="registro"?"Novo registro da aula":tab==="ocorrencias"?"Nova ocorrência":"Lançar ocorrência";
   const plusAction=tab==="registro"
@@ -2464,12 +2517,12 @@ function stockItemDialog(items) {
   const variations=selected?.variations||[];
   const audience=selected?.audience||"Para alunos";
   const measures=[...new Set([...measureUnits,selected?.measure].filter(Boolean))];
-  const form=`<form class="stacked-form application-quick-form stock-item-form" id="item-form" data-item="${selected?.id||""}"><div class="form-grid stock-item-fields">${input("code","Código","text",false,`readonly placeholder="Gerado automaticamente" value="${esc(selected?.code||"")}"`)}${input("name","Material","text",true,value(selected?.name))}<label>Unidade de medida *<select name="measure" required>${measures.map(unit=>`<option ${selected?.measure===unit?"selected":""}>${esc(unit)}</option>`).join("")}</select></label><label>Destinação<select name="audience">${["Para alunos","Uso interno","Geral"].map(option=>`<option ${audience===option?"selected":""}>${option}</option>`).join("")}</select></label></div><label class="stock-variation-toggle"><input type="checkbox" name="hasVariations" data-variations-toggle ${variations.length?"checked":""}><span class="stock-variation-switch" aria-hidden="true"></span><span class="stock-variation-copy"><strong>Este material possui variações</strong><small>Ative para cadastrar tamanhos ou modelos disponíveis no estoque.</small></span></label>${stockVariationsEditor(variations,!variations.length)}<div class="actions stock-item-actions"><button type="submit">${selected?"Salvar material":"Cadastrar material"}</button><button type="button" class="button-secondary modal-cancel" data-close-item>Cancelar</button></div></form>`;
-  return `<dialog id="item-dialog" class="settings-dialog stock-item-dialog" aria-labelledby="item-dialog-title"><header class="stock-item-heading"><span class="stock-item-mark" aria-hidden="true">${selected?icons.edit:icons.plus}</span><div><strong id="item-dialog-title">${selected?"Editar material":"Cadastrar material"}</strong><small>${selected?esc(selected.name):"Registre um item para controlar o estoque e as solicitações."}</small></div></header>${form}</dialog>`;
+  const form=`<form class="stacked-form application-quick-form stock-item-form" id="item-form" data-item="${selected?.id||""}"><div class="form-grid stock-item-fields">${input("code","Código","text",false,`readonly placeholder="Gerado automaticamente" value="${esc(selected?.code||"")}"`)}${input("name","Material","text",true,value(selected?.name))}<label>Unidade de medida *<select name="measure" required>${measures.map(unit=>`<option ${selected?.measure===unit?"selected":""}>${esc(unit)}</option>`).join("")}</select></label><label>Destinação<select name="audience">${["Para alunos","Uso interno","Geral"].map(option=>`<option ${audience===option?"selected":""}>${option}</option>`).join("")}</select></label></div><label class="stock-variation-toggle"><input type="checkbox" name="hasVariations" data-variations-toggle ${variations.length?"checked":""}><span class="stock-variation-switch" aria-hidden="true"></span><span class="stock-variation-copy"><strong>Este material possui variações</strong><small>Ative para cadastrar tamanhos ou modelos disponíveis no estoque.</small></span></label>${stockVariationsEditor(variations,!variations.length)}<div class="actions stock-item-actions"><button type="button" class="button-secondary modal-cancel" data-close-item>Cancelar</button><button type="submit">${selected?"Salvar material":"Cadastrar material"}</button></div></form>`;
+  return `<dialog id="item-dialog" class="settings-dialog stock-item-dialog" aria-labelledby="item-dialog-title"><header class="stock-item-heading"><div><strong id="item-dialog-title">${selected?"Editar material":"Cadastrar material"}</strong><small>${selected?esc(selected.name):"Adicione um novo item ao catálogo da unidade."}</small></div><button type="button" class="icon-action" data-close-item aria-label="Fechar">${icons.close}</button></header>${form}</dialog>`;
 }
 
 function stockMaterialsPanel(items) {
-  const rows=items.map(item=>`<tr><td>${esc(item.code)}</td><td>${esc(item.name)}</td><td>${esc(item.measure)}</td><td>${esc(item.audience||"Para alunos")}</td><td>${esc((item.variations||[]).join(", ")||"—")}</td><td>${item.balance}</td><td class="row-actions"><a class="icon-action" href="#almoxarifado?tab=materiais&item=${item.id}" aria-label="Editar material ${esc(item.name)}" title="Editar">${icons.edit}</a><button type="button" class="icon-action danger" data-delete-item="${item.id}" data-name="${esc(item.name)}" aria-label="Excluir material ${esc(item.name)}" title="Excluir">${icons.trash}</button></td></tr>`).join("");
+  const rows=items.map(item=>`<tr><td>${esc(item.code)}</td><td>${esc(item.name)}</td><td>${esc(item.measure)}</td><td>${esc(item.audience||"Para alunos")}</td><td>${esc((item.variations||[]).join(", ")||"—")}</td><td>${item.balance}</td><td class="row-actions"><a class="icon-action" href="#almoxarifado?tab=materiais&item=${item.id}" aria-label="Editar material ${esc(item.name)}" title="Editar">${icons.edit}</a><button type="button" class="icon-action danger" data-delete-item="${item.id}" data-name="${esc(item.name)}" data-code="${esc(item.code)}" data-balance="${esc(item.balance)}" data-measure="${esc(item.measure)}" aria-label="Excluir material ${esc(item.name)}" title="Excluir">${icons.trash}</button></td></tr>`).join("");
   const headers=["Código","Material","Unidade","Destinação","Variações","Saldo","Ações"];
   const emptyRow=`<tr>${headers.map(()=>"<td>—</td>").join("")}</tr>`;
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-item aria-label="Cadastrar material" title="Cadastrar material">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir materiais" title="Imprimir materiais">${icons.print}</button></div>`;
@@ -2477,8 +2530,8 @@ function stockMaterialsPanel(items) {
 }
 
 function stockMovementDialog(items,people) {
-  const movementForm=`<form class="panel" id="movement-form"><label>Material<select name="item" required>${options(items.map(item=>({...item,name:`${item.name} (${item.measure})`})))}</select></label><label>Movimento<select name="direction"><option>Entrada</option><option>Saída</option></select></label>${input("quantity","Quantidade","number",true,'min="0.001" step="0.001"')}<span id="movement-measure"></span><label>Finalidade<select name="purpose"><option>Movimento</option><option>Consumo interno</option><option>Ajuste</option><option>Distribuição</option></select></label><fieldset id="distribution-fields" hidden><legend>Destinatário da entrega</legend><label>Tipo<select name="recipientType"><option>Pessoa</option><option>Família</option><option>Grupo</option><option>Evento</option><option>Outro</option></select></label><label id="distribution-person">Pessoa<select name="person">${personOptions(people)}</select></label><label id="distribution-reference">Identificação da família, grupo ou evento<input name="recipientReference"></label></fieldset>${input("note","Finalidade ou observação","text",false)}<button>Registrar movimento</button><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="button" id="inline-item">Cadastrar material aqui</button></form>`;
-  return `<dialog id="stock-movement-dialog" class="stock-movement-dialog" aria-labelledby="stock-movement-title"><div class="enrollment-action-head"><div><strong id="stock-movement-title">Registrar movimentação</strong><small>Entrada, saída, consumo interno ou distribuição.</small></div></div>${movementForm}</dialog>`;
+  const movementForm=`<form class="stock-movement-form" id="movement-form"><div class="stock-movement-fields"><div class="stock-movement-material"><label>Material<select name="item" required>${options(items.map(item=>({...item,name:`${item.name} (${item.measure})`})))}</select></label><button type="button" id="inline-item">Cadastrar material</button></div><label>Movimento<select name="direction"><option>Entrada</option><option>Saída</option></select></label>${input("quantity","Quantidade","number",true,'min="0.001" step="0.001" placeholder="0"')}<label>Finalidade<select name="purpose"><option>Movimento</option><option>Consumo interno</option><option>Ajuste</option><option>Distribuição</option></select></label><span id="movement-measure" hidden></span></div><fieldset id="distribution-fields" hidden><legend>Destinatário da entrega</legend><label>Tipo<select name="recipientType"><option>Pessoa</option><option>Família</option><option>Grupo</option><option>Evento</option><option>Outro</option></select></label><label id="distribution-person">Pessoa<select name="person">${personOptions(people)}</select></label><label id="distribution-reference">Identificação da família, grupo ou evento<input name="recipientReference"></label></fieldset><label class="stock-movement-note">Finalidade ou observação<input name="note" placeholder="Ex.: Reposição de estoque ou número da solicitação"></label><div class="actions stock-movement-actions"><button type="button" class="button-secondary modal-cancel" data-close-stock-movement>Cancelar</button><button type="submit">Registrar movimento</button></div></form>`;
+  return `<dialog id="stock-movement-dialog" class="stock-movement-dialog" aria-labelledby="stock-movement-title"><header class="stock-movement-heading"><div><strong id="stock-movement-title">Registrar movimentação</strong><small>Entrada, saída, consumo interno ou distribuição.</small></div><button type="button" class="icon-action" data-close-stock-movement aria-label="Fechar">${icons.close}</button></header>${movementForm}</dialog>`;
 }
 
 function stockMovementsPanel(movements,items,people) {
@@ -2523,8 +2576,9 @@ function stockMovementRows(movements, items, people, withActions=false) {
     const day=Number.isNaN(date.getTime())?String(move.createdAt||"").slice(0,10):date.toLocaleDateString("pt-BR");
     const time=Number.isNaN(date.getTime())?"—":date.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
     const name=move.itemName||"Material";
-    const actions=withActions?`<td class="row-actions"><button type="button" class="icon-action" data-edit-movement="${move.id}" aria-label="Editar movimento de ${esc(name)}" title="Editar movimento">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-movement="${move.id}" data-name="${esc(name)}" aria-label="Excluir movimento de ${esc(name)}" title="Excluir movimento">${icons.trash}</button></td>`:"";
-    return `<tr><td>${esc(day)}</td><td>${esc(time)}</td><td>${esc(name)}</td><td>${move.delta>0?'Entrada':'Saída'}</td><td>${Math.abs(move.delta)} ${esc(items.find(item=>item.id===move.item)?.measure||"")}</td><td>${esc(move.note||"—")}</td><td>${esc(move.purpose||"Movimento")}</td><td>${esc(move.person?personLabel(people.find(person=>person.id===move.person)||{id:move.person,name:"Pessoa"}):move.recipientReference||"—")}</td>${actions}</tr>`;
+    const moveType=move.delta>0?"Entrada":"Saída";const quantity=Math.abs(move.delta);const measure=items.find(item=>item.id===move.item)?.measure||"";
+    const actions=withActions?`<td class="row-actions"><button type="button" class="icon-action" data-edit-movement="${move.id}" aria-label="Editar movimento de ${esc(name)}" title="Editar movimento">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-movement="${move.id}" data-name="${esc(name)}" data-direction="${moveType}" data-quantity="${quantity}" data-measure="${esc(measure)}" aria-label="Excluir movimento de ${esc(name)}" title="Excluir movimento">${icons.trash}</button></td>`:"";
+    return `<tr><td>${esc(day)}</td><td>${esc(time)}</td><td>${esc(name)}</td><td>${moveType}</td><td>${quantity} ${esc(measure)}</td><td>${esc(move.note||"—")}</td><td>${esc(move.purpose||"Movimento")}</td><td>${esc(move.person?personLabel(people.find(person=>person.id===move.person)||{id:move.person,name:"Pessoa"}):move.recipientReference||"—")}</td>${actions}</tr>`;
   }).join("");
   return rows || `<tr>${headers.map(() => "<td>—</td>").join("")}</tr>`;
 }
@@ -2606,20 +2660,17 @@ async function lessonPlansPanel() {
     ${canManage ? fileField("attachments","Anexar arquivos",{required:false,multiple:true,accept:".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt",help:"Até 5 arquivos de 50 MB cada."}) : ""}
     ${attachments.length?table(["Arquivo","Tamanho","Ações"],attachmentRows):'<p class="notice">Nenhum arquivo anexado.</p>'}
   </section>`;
-  const form = canManage ? `<form class="panel" id="lesson-plan-form" data-plan="${selected?.id||""}" data-attachments="${attachments.length}">
-    ${input("title","Título do planejamento","text",false,value(selected?.title))}
-    <div class="form-grid"><label>Nível *<select name="level" required>${Object.entries(levelLabels).map(([key,label])=>`<option value="${key}" ${selected?.level===key?"selected":""}>${label}</option>`).join("")}</select></label><label>Planejamento superior<select name="parentId">${parentOptions}</select></label><label>Turma *<select name="classId" required>${classOptions}</select></label><label>Matéria *<select name="subjectId" required>${subjectOptions}</select></label><label>Educador *<select name="teacherId" required>${teacherOptions}</select></label><label>Data da aula *<input name="scheduledOn" type="date" required value="${esc(selected?.scheduledOn||"")}"></label><label>Início da referência<input name="referenceStart" type="date" value="${esc(selected?.referenceStart||selected?.startsOn||"")}"></label><label>Fim da referência<input name="referenceEnd" type="date" value="${esc(selected?.referenceEnd||selected?.endsOn||"")}"></label></div>
-    ${textarea("objective","Objetivo da aula",selected?.objective||"",true)}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[],{required:true,max:15})}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true,required:true,max:5})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true,required:true,max:10})}${resourceField(materialList,(selected?.materialIds||[]).map(Number))}
-    ${textarea("notes","Observações",selected?.notes||"",true,"field-full")}
-    ${["warmup","creation","sharing","resources","referencesText","provocation","evaluation"].map(name=>`<input type="hidden" name="${name}" value="${esc(selected?.[name]||"")}">`).join("")}
-    ${attachmentBlock}
-    <button type="submit">${selected?"Salvar planejamento":"Criar planejamento"}</button>
-  </form>${workflow}` : "";
-  const dialog = canManage ? `<dialog id="lesson-plan-dialog" class="settings-dialog" aria-labelledby="lesson-plan-dialog-title"><div class="enrollment-action-head"><div><strong id="lesson-plan-dialog-title">${selected?"Editar planejamento":"Novo planejamento"}</strong><small>Preencha as informações da aula.</small></div></div>${form}</dialog>` : "";
+  const form = canManage ? `<form class="lesson-plan-editor-form" id="lesson-plan-form" data-plan="${selected?.id||""}" data-attachments="${attachments.length}">
+    <section class="lesson-plan-editor-card"><header><strong>Identificação e vínculo</strong><small>Defina o nível, a turma, a matéria e o período de referência.</small></header>${input("title","Título do planejamento","text",false,value(selected?.title))}<div class="form-grid"><label>Nível *<select name="level" required>${Object.entries(levelLabels).map(([key,label])=>`<option value="${key}" ${selected?.level===key?"selected":""}>${label}</option>`).join("")}</select></label><label>Planejamento superior<select name="parentId">${parentOptions}</select></label><label>Turma *<select name="classId" required>${classOptions}</select></label><label>Matéria *<select name="subjectId" required>${subjectOptions}</select></label><label>Educador *<select name="teacherId" required>${teacherOptions}</select></label><label>Data da aula *<input name="scheduledOn" type="date" required value="${esc(selected?.scheduledOn||"")}"></label><label>Início da referência<input name="referenceStart" type="date" value="${esc(selected?.referenceStart||selected?.startsOn||"")}"></label><label>Fim da referência<input name="referenceEnd" type="date" value="${esc(selected?.referenceEnd||selected?.endsOn||"")}"></label></div></section>
+    <section class="lesson-plan-editor-card"><header><strong>Estrutura pedagógica</strong><small>Descreva o objetivo central e adicione itens pressionando Enter.</small></header>${textarea("objective","Objetivo da aula",selected?.objective||"",true)}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[],{required:true,max:15})}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true,required:true,max:5})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true,required:true,max:10})}${resourceField(materialList,(selected?.materialIds||[]).map(Number))}${textarea("notes","Observações",selected?.notes||"",true,"field-full")}</section>
+    ${["warmup","creation","sharing","resources","referencesText","provocation","evaluation"].map(name=>`<input type="hidden" name="${name}" value="${esc(selected?.[name]||"")}">`).join("")}${attachmentBlock}<div class="actions lesson-plan-editor-actions"><button type="submit">${selected?"Salvar alterações":"Criar planejamento"}</button></div>
+  </form>` : "";
+  const dialog = "";
   const versionBlock = selected && Array.isArray(versionList) && versionList.length ? `<section class="dashboard-block"><h2>Versões</h2>${table(["Versão","Situação","Criada em"],versionList.map(item=>`<tr><td>v${item.version}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
   const reviewBlock = selected && Array.isArray(reviewList) && reviewList.length ? `<section class="dashboard-block"><h2>Histórico de revisão</h2>${table(["Ação","Comentário","Quando"],reviewList.map(item=>`<tr><td>${esc(item.action)}</td><td>${esc(item.comment||"—")}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
+  const editor = canManage&&form&&(params().get("plan")||params().get("new")==="1")?`<nav class="lesson-plan-breadcrumb" aria-label="Navegação"><a href="#aulas">Pedagógico</a><span>/</span><a href="#aulas">Planejamento de aulas</a><span>/</span><span>${selected?"Editar planejamento":"Novo planejamento"}</span></nav>${form}${workflow}${versionBlock}${reviewBlock}`:"";
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions><form class="heading-year-filter filter-panel" id="lesson-plan-date-filter" data-secondary-action><input type="date" name="date" aria-label="Data da aula" value="${esc(dateFilter)}"></form>${canManage?`<button type="button" class="icon-action" data-open-lesson-plan aria-label="Lançar planejamento de aula" title="Lançar planejamento">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir planejamentos" title="Imprimir">${icons.print}</button></div>`;
-  return {content:`${canManage?"":attachmentBlock}${versionBlock}${reviewBlock}${table(["Título","Nível","Turma","Classe","Matéria","Educador","Data","Referência","Situação","Versão","Objetivo","Ações"],rows)}`,actions:headingActions,dialog};
+  return {content:`${canManage?"":attachmentBlock}${versionBlock}${reviewBlock}${table(["Título","Nível","Turma","Classe","Matéria","Educador","Data","Referência","Situação","Versão","Objetivo","Ações"],rows)}`,actions:headingActions,dialog,editor:selected||params().get("new")==="1"?editor:""};
 }
 
 async function lessonPlansPage(forcedTab) {
@@ -2637,6 +2688,7 @@ async function lessonPlansPage(forcedTab) {
   const shortTitle={plans:"Planejamento",revisao:"Revisão",diario:"Diário",registros:"Registros",resultados:"Resultados"}[tab]||"";
   const href=key=>{const query=new URLSearchParams();query.set("tab",key);for(const name of ["date","class","subject"]){const value=params().get(name);if(value)query.set(name,value);}return `#aulas?${query.toString()}`;};
   const tabs=moduleTabs(visibleTabs.map(key=>({key,label:titles[key],href:href(key)})),tab,"Seções de planejamento");
+  if(tab==="plans"&&panel.editor){const editing=Boolean(params().get("plan"));return pageTitle(editing?"Editar planejamento":"Novo planejamento",`<button type="button" class="button-secondary" data-close-lesson-plan>Cancelar</button>`)+panel.editor;}
   return pageTitle(titles[tab],panel.actions,shortTitle)+`${tabs}${panel.content}${planPanel.dialog||""}${tab!=="plans"&&panel.dialog?panel.dialog:""}`;
 }
 
@@ -2646,9 +2698,9 @@ async function eventsPanel() {
   const canManage = hasPermission("events.manage");
   const statuses = [["PLANEJADO","Planejado"],["EM_ANDAMENTO","Em andamento"],["CONCLUIDO","Concluído"],["CANCELADO","Cancelado"]];
   window.events=events;
-  const rows = events.map(item => `<tr><td>${esc(item.title)}</td><td>${item.startsAt?esc(formatDateTime(item.startsAt)):"—"}</td><td>${esc(item.location||"—")}</td><td>${esc(item.status)}</td><td>${esc(item.checklist||"—")}</td><td class="row-actions"><a class="icon-action" href="#galeria?eventId=${item.id}" aria-label="Galeria do evento ${esc(item.title)}" title="Galeria">${icons.gallery}</a>${canManage?`<button type="button" class="icon-action" data-edit-event="${item.id}" aria-label="Editar evento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-event="${item.id}" aria-label="Excluir evento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
-  const form = canManage ? `<form class="stacked-form application-quick-form event-form" id="event-form" data-event="${selected?.id||""}"><section class="event-form-section"><div class="event-form-section-heading"><strong>Informações do evento</strong></div><div class="form-grid event-form-grid event-info-grid">${input("title","Nome do evento","text",true,value(selected?.title))}${textarea("description","Descrição",selected?.description||"")}</div></section><section class="event-form-section"><div class="event-form-section-heading"><strong>Data e local</strong></div><div class="form-grid event-form-grid event-time-grid"><label>Início<input type="datetime-local" name="startsAt" value="${esc(localDateTime(selected?.startsAt))}"></label><label>Fim<input type="datetime-local" name="endsAt" value="${esc(localDateTime(selected?.endsAt))}"></label><label>Local<input name="location" value="${esc(selected?.location||"")}"></label><label>Situação<select name="status">${statuses.map(([status,label])=>`<option value="${status}" ${selected?.status===status?"selected":""}>${label}</option>`).join("")}</select></label></div></section><section class="event-form-section"><div class="event-form-section-heading"><strong>Checklist</strong><small>Inclua um item por linha.</small></div>${textarea("checklist","Itens do evento",selected?.checklist||"")}</section><div class="actions event-form-actions"><button type="submit">${selected?"Salvar evento":"Criar evento"}</button><button type="button" class="button-secondary modal-cancel" data-close-event>Cancelar</button></div></form>` : "";
-  const dialog = canManage ? `<dialog id="event-dialog" class="settings-dialog event-dialog" aria-labelledby="event-dialog-title"><header class="event-dialog-heading"><div><strong id="event-dialog-title">${selected?"Editar evento":"Criar evento"}</strong><small id="event-dialog-description">${selected?"Atualize as informações do evento.":"Registre a data, o local e os detalhes da atividade."}</small></div></header>${form}</dialog>` : "";
+  const rows = events.map(item => `<tr><td>${esc(item.title)}</td><td>${item.startsAt?esc(formatDateTime(item.startsAt)):"—"}</td><td>${esc(item.location||"—")}</td><td>${esc(item.status)}</td><td>${esc(item.checklist||"—")}</td><td class="row-actions"><a class="icon-action" href="#galeria?eventId=${item.id}" aria-label="Galeria do evento ${esc(item.title)}" title="Galeria">${icons.gallery}</a>${canManage?`<button type="button" class="icon-action" data-edit-event="${item.id}" aria-label="Editar evento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-event="${item.id}" data-name="${esc(item.title)}" aria-label="Excluir evento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const form = canManage ? `<form class="stacked-form application-quick-form event-form" id="event-form" data-event="${selected?.id||""}"><section class="event-form-section"><div class="event-form-section-heading"><strong>Informações do evento</strong></div><div class="form-grid event-form-grid event-info-grid">${input("title","Nome do evento","text",true,value(selected?.title))}${textarea("description","Descrição",selected?.description||"")}</div></section><section class="event-form-section"><div class="event-form-section-heading"><strong>Data e local</strong></div><div class="form-grid event-form-grid event-time-grid"><label>Início<input type="datetime-local" name="startsAt" value="${esc(localDateTime(selected?.startsAt))}"></label><label>Fim<input type="datetime-local" name="endsAt" value="${esc(localDateTime(selected?.endsAt))}"></label><label>Local<input name="location" value="${esc(selected?.location||"")}"></label><label>Situação<select name="status">${statuses.map(([status,label])=>`<option value="${status}" ${selected?.status===status?"selected":""}>${label}</option>`).join("")}</select></label></div></section><section class="event-form-section"><div class="event-form-section-heading"><strong>Checklist</strong><small>Inclua um item por linha.</small><small class="event-checklist-count" aria-live="polite">${(selected?.checklist||"").split("\n").filter(item=>item.trim()).length} ${((selected?.checklist||"").split("\n").filter(item=>item.trim()).length)===1?"item":"itens"}</small></div><label class="event-checklist-label">Itens do evento<textarea name="checklist" rows="2" placeholder="Um item por linha">${esc(selected?.checklist||"")}</textarea></label></section><div class="actions event-form-actions"><button type="button" class="button-secondary modal-cancel" data-close-event>Cancelar</button><button type="submit">${selected?"Salvar evento":"Criar evento"}</button></div></form>` : "";
+  const dialog = canManage ? `<dialog id="event-dialog" class="settings-dialog event-dialog" aria-labelledby="event-dialog-title"><header class="event-dialog-heading"><div><strong id="event-dialog-title">${selected?"Editar evento":"Criar evento"}</strong><small id="event-dialog-description">${selected?"Atualize as informações do evento.":"Registre a data, o local e os detalhes da atividade."}</small></div><button type="button" class="icon-action" data-close-event aria-label="Fechar">${icons.close}</button></header>${form}</dialog>` : "";
   return {content:table(["Evento","Início","Local","Situação","Checklist","Ações"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-event aria-label="Criar evento" title="Criar evento">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir eventos" title="Imprimir eventos">${icons.print}</button></div>`,dialog};
 }
 
@@ -2668,8 +2720,8 @@ async function galleryPanel() {
   };
   const groups=[...items.reduce((map,item)=>{const key=item.eventTitle||"Sem evento";if(!map.has(key))map.set(key,[]);map.get(key).push(item);return map;},new Map())].map(([title,group])=>`<section class="gallery-group"><h2>${esc(title)}</h2><div class="gallery-grid">${group.map(renderCard).join("")}</div></section>`).join("");
   const filterForm=`<form class="panel filter-panel" id="gallery-event-filter-form"><label>Evento<select id="gallery-event-filter" name="eventId"><option value="">Todos os eventos</option>${events.map(event=>`<option value="${event.id}" ${event.id===eventId?"selected":""}>${esc(event.title)}</option>`).join("")}</select></label><button>Filtrar</button></form>`;
-  const form = canManage ? `<form class="stacked-form application-quick-form gallery-form" id="gallery-form"><section class="gallery-form-section"><div class="gallery-form-section-heading"><strong>Informações</strong><small>Defina o título e onde a mídia será exibida.</small></div><div class="form-grid gallery-form-grid">${input("title","Título da mídia","text",true)}${textarea("description","Descrição")}<label>Evento<select name="eventId"><option value="">Sem evento</option>${events.map(event=>`<option value="${event.id}" ${event.id===eventId?"selected":""}>${esc(event.title)}</option>`).join("")}</select></label><label>Data<input type="date" name="eventDate"></label><label>Tipo<select name="mediaType"><option value="IMAGE">Imagem</option><option value="VIDEO">Vídeo</option></select></label></div></section><section class="gallery-form-section gallery-media-section"><div class="gallery-form-section-heading"><strong>Arquivo ou link</strong><small>Envie um arquivo ou informe uma URL. Imagens até 5 MB; vídeos até 50 MB.</small></div>${fileField("file","Arquivo de imagem ou vídeo",{required:false,accept:"image/*,video/*",help:"JPEG, PNG, WebP, GIF, MP4, WebM, OGG ou MOV."})}<label>URL da imagem ou vídeo<input name="url" type="url" placeholder="https://..."></label><small class="gallery-edit-source" hidden>O arquivo atual será mantido se você não enviar outro arquivo ou alterar a URL.</small></section><div class="actions gallery-form-actions"><button type="submit">Adicionar mídia</button><button type="button" class="button-secondary modal-cancel" data-close-gallery>Cancelar</button></div></form>` : "";
-  const dialog = canManage ? `<dialog id="gallery-dialog" class="settings-dialog gallery-dialog" aria-labelledby="gallery-dialog-title"><header class="gallery-dialog-heading"><span class="gallery-form-mark" aria-hidden="true">${icons.gallery}</span><div><strong id="gallery-dialog-title">Adicionar mídia</strong><small>Publique imagens e vídeos na galeria da unidade.</small></div></header>${form}</dialog>` : "";
+  const form = canManage ? `<form class="stacked-form application-quick-form gallery-form" id="gallery-form"><section class="gallery-form-section"><div class="gallery-form-section-heading"><strong>Informações</strong><small>Defina o título e onde a mídia será exibida.</small></div><div class="form-grid gallery-form-grid">${input("title","Título da mídia","text",true)}${textarea("description","Descrição")}<label>Evento<select name="eventId"><option value="">Sem evento</option>${events.map(event=>`<option value="${event.id}" ${event.id===eventId?"selected":""}>${esc(event.title)}</option>`).join("")}</select></label><label>Data<input type="date" name="eventDate"></label><label>Tipo<select name="mediaType"><option value="IMAGE">Imagem</option><option value="VIDEO">Vídeo</option></select></label></div></section><section class="gallery-form-section gallery-media-section"><div class="gallery-form-section-heading"><strong>Arquivo ou link</strong><small>Envie um arquivo ou informe uma URL. Imagens até 5 MB; vídeos até 50 MB.</small></div>${fileField("file","Arquivo de imagem ou vídeo",{required:false,accept:"image/*,video/*",help:"JPEG, PNG, WebP, GIF, MP4, WebM, OGG ou MOV."})}<label>URL da imagem ou vídeo<input name="url" type="url" placeholder="https://..."></label><small class="gallery-edit-source" hidden>O arquivo atual será mantido se você não enviar outro arquivo ou alterar a URL.</small></section><div class="actions gallery-form-actions"><button type="button" class="button-secondary modal-cancel" data-close-gallery>Cancelar</button><button type="submit">Adicionar à galeria</button></div></form>` : "";
+  const dialog = canManage ? `<dialog id="gallery-dialog" class="settings-dialog gallery-dialog" aria-labelledby="gallery-dialog-title"><header class="gallery-dialog-heading"><div><strong id="gallery-dialog-title">Adicionar mídia</strong><small>Publique imagens e vídeos na galeria da unidade.</small></div><button type="button" class="icon-action" data-close-gallery aria-label="Fechar">${icons.close}</button></header>${form}</dialog>` : "";
   return {content:filterForm+(groups||'<p class="empty-state">Nenhuma mídia cadastrada.</p>'),actions:`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-gallery aria-label="Adicionar mídia" title="Adicionar mídia">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir galeria" title="Imprimir galeria">${icons.print}</button></div>`,dialog};
 }
 
@@ -2742,7 +2794,7 @@ async function academicStructurePage(forcedTab) {
       ? `<button type="button" class="icon-action" data-open-schedule aria-label="Cadastrar horário" title="Cadastrar horário">${icons.plus}</button>`
       : `<button type="button" class="icon-action" data-open-calendar aria-label="Cadastrar calendário" title="Cadastrar calendário">${icons.plus}</button>`;
     const actions=`<div class="actions page-heading-actions" data-heading-actions>${canManage?plusAction:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir calendário" title="Imprimir">${icons.print}</button></div>`;
-    const calendarDialog=canManage&&tab==="calendar"?`<dialog id="calendar-dialog" class="settings-dialog calendar-dialog" aria-labelledby="calendar-dialog-title"><header class="calendar-dialog-heading"><div><strong id="calendar-dialog-title">Novo calendário</strong><small id="calendar-dialog-description">Organize o período letivo e os eventos importantes.</small></div></header><form class="calendar-form" id="calendar-form" data-calendar=""><section class="calendar-form-section"><div class="calendar-form-section-heading"><strong>Identificação</strong><small>Informe o ano letivo e o nome deste calendário.</small></div><div class="form-grid calendar-details-grid"><label>Ano letivo *<select name="year" required>${years.map(year=>`<option value="${year.id}">${esc(year.name)}</option>`).join("")}</select></label><label>Nome do calendário *<input name="name" required autocomplete="off"></label></div></section><section class="calendar-form-section"><div class="calendar-form-section-heading"><strong>Período</strong><small>Defina as datas de início e fim do calendário.</small></div><div class="form-grid calendar-range-grid"><label>Início<input type="date" name="startsOn"></label><label>Fim<input type="date" name="endsOn"></label></div></section><section class="calendar-form-section calendar-event-builder"><div class="calendar-form-section-heading"><strong>Eventos do calendário</strong><small>Adicione feriados, recessos, aulas e outras datas importantes.</small></div><div class="form-grid calendar-event-entry"><label>Data *<input type="date" name="eventDate" value="${today}" required></label><label>Nome do evento *<input name="eventTitle" autocomplete="off" required placeholder="Digite e pressione Enter"></label><label>Tipo *<select name="eventType" required>${eventTypes.map(([value,label])=>`<option value="${value}">${label}</option>`).join("")}</select></label><button type="button" class="icon-action" data-add-calendar-event aria-label="Adicionar evento" title="Adicionar evento">${icons.plus}</button></div><div class="table-wrap"><table><thead><tr><th>Data</th><th>Evento</th><th>Tipo</th><th>Ações</th></tr></thead><tbody id="calendar-event-rows"><tr><td colspan="4" class="empty-state">Nenhum evento adicionado.</td></tr></tbody></table></div></section><div class="actions calendar-form-actions"><button id="calendar-submit" type="submit" formnovalidate>Salvar calendário</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`:"";
+    const calendarDialog=canManage&&tab==="calendar"?`<dialog id="calendar-dialog" class="settings-dialog calendar-dialog" aria-labelledby="calendar-dialog-title"><header class="calendar-dialog-heading"><div><strong id="calendar-dialog-title">Novo calendário</strong><small id="calendar-dialog-description">Organize o período letivo e os eventos importantes.</small></div><button type="button" class="icon-action" data-close-calendar aria-label="Fechar">${icons.close}</button></header><form class="calendar-form" id="calendar-form" data-calendar=""><section class="calendar-form-section"><div class="calendar-form-section-heading"><strong>Identificação</strong><small>Informe o ano letivo e o nome deste calendário.</small></div><div class="form-grid calendar-details-grid"><label>Ano letivo *<select name="year" required>${years.map(year=>`<option value="${year.id}">${esc(year.name)}</option>`).join("")}</select></label><label>Nome do calendário *<input name="name" required autocomplete="off"></label></div></section><section class="calendar-form-section"><div class="calendar-form-section-heading"><strong>Período</strong><small>Defina as datas de início e fim do calendário.</small></div><div class="form-grid calendar-range-grid"><label>Início<input type="date" name="startsOn"></label><label>Fim<input type="date" name="endsOn"></label></div></section><section class="calendar-form-section calendar-event-builder"><div class="calendar-form-section-heading"><strong>Eventos do calendário</strong><small>Adicione feriados, recessos, aulas e outras datas importantes.</small></div><div class="form-grid calendar-event-entry"><label>Data *<input type="date" name="eventDate" value="${today}" required></label><label>Nome do evento *<input name="eventTitle" autocomplete="off" required placeholder="Digite e pressione Enter"></label><label>Tipo *<select name="eventType" required>${eventTypes.map(([value,label])=>`<option value="${value}">${label}</option>`).join("")}</select></label><button type="button" class="icon-action" data-add-calendar-event aria-label="Adicionar evento" title="Adicionar evento">${icons.plus}</button></div><div class="table-wrap"><table><thead><tr><th>Data</th><th>Evento</th><th>Tipo</th><th>Ações</th></tr></thead><tbody id="calendar-event-rows"><tr><td colspan="4" class="empty-state">Nenhum evento adicionado.</td></tr></tbody></table></div></section><div class="actions calendar-form-actions"><span class="calendar-form-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button id="calendar-submit" type="submit" formnovalidate>Salvar calendário</button></div></form></dialog>`:"";
     const scheduleDialog=canManage&&tab==="schedules"?`<dialog id="schedule-dialog" class="settings-dialog" aria-labelledby="schedule-dialog-title"><div class="enrollment-action-head"><div><strong id="schedule-dialog-title">Novo horário</strong><small>Defina a turma, a matéria e o horário semanal.</small></div></div><form id="schedule-form" data-schedule=""><div class="form-grid"><label>Turma *<select name="classId" required>${classes.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Matéria *<select name="subjectId" required><option value="">Selecione a matéria</option>${subjectList.map(item=>`<option value="${item.id}" data-class="${item.schoolClass}">${esc(item.className)} — ${esc(item.name)}</option>`).join("")}</select></label><label>Dia *<select name="weekday" required>${weekdays.slice(1).map((label,index)=>`<option value="${index+1}">${label}</option>`).join("")}</select></label><label>Início *<input type="time" name="startsAt" value="08:00" required></label><label>Fim *<input type="time" name="endsAt" value="09:00" required></label></div><div class="actions"><button type="submit">Salvar horário</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`:"";
     const content=tab==="schedules"
       ? `<section class="dashboard-block"><h2>Horários</h2>${table(["Turma","Matéria","Dia","Horário","Sala","Ações"],scheduleRows)}</section>`
@@ -2836,6 +2888,7 @@ async function bind(route) {
   }
   const guardianForm=$("#guardian-link-form");
   const guardianDialog=$("#student-guardian-dialog");
+  guardianDialog?.querySelector("[data-close-guardian]")?.addEventListener("click",()=>guardianDialog.close());
   app.querySelector("[data-open-student-guardian]")?.addEventListener("click",()=>{guardianForm?.reset();const title=$("#student-guardian-title");if(title)title.textContent="Vincular responsável";guardianDialog?.showModal();guardianForm?.elements.person?.focus({preventScroll:true});});
   if(guardianForm)guardianForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(guardianForm));await request(`/api/v1/units/${currentUnit}/students/${guardianForm.dataset.student}/guardians`,{method:"PUT",body:JSON.stringify({...raw,person:Number(raw.person),priority:Number(raw.priority),legalResponsible:raw.legalResponsible==="on",authorizedPickup:raw.authorizedPickup==="on",livesWithStudent:raw.livesWithStudent==="on"})});saved(guardianForm);guardianDialog?.close();toast("Vínculo salvo.");await render();}catch(error){reportError(error);}};
   app.querySelectorAll("[data-change-role]").forEach(button=>button.onclick=()=>openRoleDialog(button));
@@ -2886,7 +2939,7 @@ async function bind(route) {
     else if(route==="almoxarifado"&&params().get("tab")==="materiais"&&params().has("new"))openItemDialog(false);
   }
   if(itemForm)itemForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(itemForm));const payload={code:raw.code||"",name:raw.name,measure:raw.measure,audience:raw.audience||"Para alunos",variations:raw.hasVariations==="on"?parseVariations(raw.variations):[]};const path=`/api/v1/units/${currentUnit}/stock/items${itemForm.dataset.item?`/${itemForm.dataset.item}`:""}`;await request(path,{method:itemForm.dataset.item?"PUT":"POST",body:JSON.stringify(payload)});saved(itemForm);itemDialog?.close();pendingFormView=null;lastFormView=null;toast("Material salvo.");if(currentRouteKey()==="almoxarifado"&&params().get("tab")==="materiais")await render();else navigateRoute("almoxarifado",new URLSearchParams({tab:"materiais"}));}catch(error){reportError(error);}};
-  document.querySelectorAll("[data-delete-item]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o material "${button.dataset.name}"?`))return;try{await request(`/api/v1/units/${currentUnit}/stock/items/${button.dataset.deleteItem}`,{method:"DELETE"});toast("Material excluído.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-delete-item]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Excluir material",message:`Tem certeza que deseja excluir o material <strong>${esc(button.dataset.name||"")}</strong>? Essa ação remove o item do catálogo da unidade.`,confirmLabel:"Excluir material",closable:false,stock:true,details:`<div class="confirm-stock-details"><span>Código <strong>${esc(button.dataset.code||"—")}</strong></span><span>Saldo atual <strong>${esc(button.dataset.balance||"0")} ${esc(button.dataset.measure||"")}</strong></span></div>`}))return;try{await request(`/api/v1/units/${currentUnit}/stock/items/${button.dataset.deleteItem}`,{method:"DELETE"});toast("Material excluído.");await render();}catch(error){reportError(error);}});
   const movementForm=$("#movement-form");
   if(movementForm){
     movementForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(movementForm));const payload={...raw,item:Number(raw.item),quantity:Number(raw.quantity),person:raw.person?Number(raw.person):null};const editing=movementForm.dataset.movement;await request(editing?`/api/v1/units/${currentUnit}/stock/movements/${editing}`:`/api/v1/units/${currentUnit}/stock/movements`,{method:editing?"PUT":"POST",body:JSON.stringify(payload)});saved(movementForm);$("#stock-movement-dialog")?.close();toast(editing?"Movimentação atualizada.":"Movimento registrado.");await render();}catch(error){reportError(error);}};
@@ -2913,7 +2966,7 @@ async function bind(route) {
       dialog.showModal();
       movementForm.elements.quantity.focus({preventScroll:true});
     });
-    app.querySelectorAll("[data-delete-movement]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o movimento de ${button.dataset.name}?`))return;try{await request(`/api/v1/units/${currentUnit}/stock/movements/${button.dataset.deleteMovement}`,{method:"DELETE"});toast("Movimentação excluída.");await render();}catch(error){reportError(error);}});
+    app.querySelectorAll("[data-delete-movement]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Excluir movimentação",message:`Tem certeza que deseja excluir o movimento de <strong>${esc(button.dataset.name||"")}</strong>? O saldo em estoque será recalculado.`,confirmLabel:"Excluir movimentação",closable:false,stock:true,details:`<div class="confirm-stock-details"><span>Tipo <strong>${esc(button.dataset.direction||"")}</strong></span><span>Quantidade <strong>${esc(button.dataset.quantity||"")} ${esc(button.dataset.measure||"")}</strong></span></div>`}))return;try{await request(`/api/v1/units/${currentUnit}/stock/movements/${button.dataset.deleteMovement}`,{method:"DELETE"});toast("Movimentação excluída.");await render();}catch(error){reportError(error);}});
   }
   const stockHeadingFilter=$("#stock-heading-filter");
   if(stockHeadingFilter){
@@ -2930,19 +2983,8 @@ async function bind(route) {
   const lessonPlanDateFilter=$("#lesson-plan-date-filter");
   const lessonRoute=(extra={})=>{const query=new URLSearchParams();const tab=params().get("tab");if(tab&&tab!=="plans")query.set("tab",tab);for(const [key,value] of Object.entries(extra))if(value)query.set(key,value);return `aulas${query.toString()?`?${query}`:""}`;};
   if(lessonPlanDateFilter)lessonPlanDateFilter.onchange=()=>{location.hash=lessonRoute({date:lessonPlanDateFilter.elements.date.value});};
-  if(lessonPlanDialog){
-    const openLessonPlan=()=>lessonPlanDialog.showModal();
-    app.querySelectorAll("[data-open-lesson-plan]").forEach(button=>button.onclick=()=>{
-      if(params().get("plan")){location.hash=lessonRoute({new:"1",date:params().get("date")});return;}
-      openLessonPlan();
-    });
-    app.querySelectorAll("[data-close-lesson-plan]").forEach(button=>button.onclick=()=>lessonPlanDialog.close());
-    lessonPlanDialog.addEventListener("close",()=>{
-      if(!params().get("plan")&&!params().get("new"))return;
-      history.replaceState(null,"",`#${lessonRoute({date:params().get("date")})}`);
-    });
-    if(params().get("plan")||params().get("new"))openLessonPlan();
-  }
+  app.querySelectorAll("[data-open-lesson-plan]").forEach(button=>button.onclick=()=>{location.hash=lessonRoute({new:"1",date:params().get("date")});});
+  app.querySelectorAll("[data-close-lesson-plan]").forEach(button=>button.onclick=()=>{location.hash=lessonRoute({date:params().get("date")});});
   app.querySelectorAll("[data-edit-plan]").forEach(button=>button.onclick=()=>{location.hash=lessonRoute({plan:button.dataset.editPlan,date:params().get("date")});});
   app.querySelectorAll("[data-print-plan]").forEach(button=>button.onclick=()=>{const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.printPlan));if(plan)openPrintDialog({title:plan.title,orientation:"portrait",columns:false,onPrint:()=>printLessonPlan(plan)});});
   app.querySelectorAll("[data-reuse-plan]").forEach(button=>button.onclick=()=>{
@@ -3027,7 +3069,7 @@ async function bind(route) {
       if(remove){calendarEvents.splice(Number(remove.dataset.deleteCalendarEvent),1);renderEvents();}
     });
     calendarForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(calendarForm));if(!String(raw.name||"").trim()){toast("Informe o nome do calendário.");return;}const id=calendarForm.dataset.calendar;await request(`/api/v1/units/${currentUnit}/academic/calendars${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify({year:Number(raw.year),name:raw.name,startsOn:raw.startsOn||null,endsOn:raw.endsOn||null,events:calendarEvents})});calendarDialog.close();toast("Calendário salvo.");await render();}catch(error){reportError(error);}};
-    app.querySelectorAll("[data-delete-calendar]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o calendário "${button.dataset.name}"?`))return;try{await request(`/api/v1/units/${currentUnit}/academic/calendars/${button.dataset.deleteCalendar}`,{method:"DELETE"});toast("Calendário excluído.");await render();}catch(error){reportError(error);}});
+    app.querySelectorAll("[data-delete-calendar]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Excluir calendário",message:`Excluir <strong>${esc(button.dataset.name||"")}</strong>? Os eventos vinculados a este período serão removidos.`,closable:false,compact:true}))return;try{await request(`/api/v1/units/${currentUnit}/academic/calendars/${button.dataset.deleteCalendar}`,{method:"DELETE"});toast("Calendário excluído.");await render();}catch(error){reportError(error);}});
   }
   const scheduleDialog=$("#schedule-dialog");
   if(scheduleDialog){
@@ -3093,6 +3135,8 @@ async function bind(route) {
   document.querySelectorAll("[data-delete-plan-attachment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o arquivo "${button.dataset.name}"?`))return;try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${button.dataset.plan}/attachments/${button.dataset.deletePlanAttachment}`,{method:"DELETE"});toast("Arquivo removido.");await render();}catch(error){reportError(error);}});
   const eventForm=$("#event-form");
   const eventDialog=$("#event-dialog");
+  const checklistItems=()=>String(eventForm?.elements.checklist?.value||"").split("\n").filter(item=>item.trim()).length;
+  const updateChecklistCount=()=>{const count=eventDialog?.querySelector(".event-checklist-count");if(count){const items=checklistItems();count.textContent=`${items} ${items===1?"item":"itens"}`;}};
   const openEventDialog=(item=null)=>{
     if(!eventForm||!eventDialog)return;
     clearFormFields(eventForm);
@@ -3101,16 +3145,17 @@ async function bind(route) {
     eventDialog.querySelector("#event-dialog-description").textContent=item?"Atualize as informações do evento.":"Registre a data, o local e os detalhes da atividade.";
     eventForm.querySelector('button[type="submit"]').textContent=item?"Salvar evento":"Criar evento";
     if(item){for(const name of ["title","description","startsAt","endsAt","location","status","checklist"]){const control=eventForm.elements[name];if(!control)continue;control.value=name==="startsAt"||name==="endsAt"?localDateTime(item[name]):item[name]??"";}}
-    eventDialog.showModal();eventForm.elements.title?.focus({preventScroll:true});
+    updateChecklistCount();eventDialog.showModal();eventForm.elements.title?.focus({preventScroll:true});
   };
   if(eventDialog&&eventForm){
     app.querySelectorAll("[data-open-event]").forEach(button=>button.onclick=()=>openEventDialog());
     app.querySelectorAll("[data-edit-event]").forEach(button=>button.onclick=()=>openEventDialog((window.events||[]).find(item=>item.id===Number(button.dataset.editEvent))));
     app.querySelectorAll("[data-close-event]").forEach(button=>button.onclick=()=>eventDialog.close());
+    eventForm.elements.checklist?.addEventListener("input",updateChecklistCount);
     if(eventForm.dataset.event)openEventDialog((window.events||[]).find(item=>item.id===Number(eventForm.dataset.event)));
   }
   if(eventForm)eventForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(eventForm));const payload={...raw,startsAt:raw.startsAt||null,endsAt:raw.endsAt||null};const id=eventForm.dataset.event;await request(`/api/v1/units/${currentUnit}/events${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});saved(eventForm);eventDialog?.close();pendingFormView=null;lastFormView=null;toast("Evento salvo.");if(location.hash==="#eventos")await render();else location.hash="eventos";}catch(error){reportError(error);}};
-  document.querySelectorAll("[data-delete-event]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este evento?"))return;try{await request(`/api/v1/units/${currentUnit}/events/${button.dataset.deleteEvent}`,{method:"DELETE"});toast("Evento excluído.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-delete-event]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Excluir evento",message:`Excluir <strong>${esc(button.dataset.name||"este evento")}</strong>? Os itens do checklist vinculados também serão removidos.`,closable:false,compact:true}))return;try{await request(`/api/v1/units/${currentUnit}/events/${button.dataset.deleteEvent}`,{method:"DELETE"});toast("Evento excluído.");await render();}catch(error){reportError(error);}});
   const galleryForm=$("#gallery-form");
   const galleryDialog=$("#gallery-dialog");
   const openGalleryDialog=(item=null)=>{if(!galleryForm||!galleryDialog)return;clearFormFields(galleryForm);galleryForm.dataset.gallery=item?.id||"";galleryForm.elements.title.value=item?.title||"";galleryForm.elements.eventId.value=item?.eventId||params().get("eventId")||"";galleryForm.elements.eventDate.value=item?.eventDate||"";galleryForm.elements.mediaType.value=item?.mediaType||"IMAGE";galleryForm.elements.description.value=item?.description||"";galleryForm.elements.url.value=item?.url||"";galleryDialog.querySelector("#gallery-dialog-title").textContent=item?"Editar mídia":"Adicionar mídia";galleryDialog.querySelector(".gallery-dialog-heading small").textContent=item?"Atualize as informações ou substitua o arquivo publicado.":"Publique imagens e vídeos na galeria da unidade.";galleryForm.querySelector('[type="submit"]').textContent=item?"Salvar alterações":"Adicionar à galeria";galleryForm.querySelector(".gallery-edit-source").hidden=!item;galleryDialog.showModal();galleryForm.elements.title?.focus({preventScroll:true});};
@@ -3254,6 +3299,7 @@ async function bind(route) {
   const openStudentCreate=()=>{if(!studentCreateDialog||studentCreateDialog.open)return;studentCreateForm?.reset();studentCreateDialog.showModal();studentCreateForm?.querySelector('[name="name"]')?.focus({preventScroll:true});};
   app.querySelector("[data-open-student-create]")?.addEventListener("click",openStudentCreate);
   if(studentCreateDialog&&studentCreateForm){
+    studentCreateDialog.querySelector("[data-close-student-create]")?.addEventListener("click",()=>studentCreateDialog.close());
     studentCreateDialog.addEventListener("close",()=>dirtyForms.delete(studentCreateForm));
     if(params().get("new")==="1"){
       openStudentCreate();
@@ -3509,6 +3555,11 @@ async function bind(route) {
         occurrenceForm.querySelector('[name="description"]').value=button.dataset.description||"";
       }
       if(title)title.textContent=button?"Editar ocorrência":occurrenceForm.dataset.kind==="ADVERTENCIA"?"Lançar advertência":"Lançar ocorrência";
+      const headingDescription=occurrenceDialog.querySelector(".diary-occurrence-heading small");
+      const occurrenceDescription=occurrenceForm.querySelector('[name="description"]');
+      const isWarning=occurrenceForm.dataset.kind==="ADVERTENCIA";
+      if(headingDescription)headingDescription.textContent=`Registre uma ${isWarning?"advertência":"ocorrência"} vinculada à aula.`;
+      if(occurrenceDescription)occurrenceDescription.placeholder=`Descreva ${isWarning?"a advertência":"a ocorrência"}...`;
       occurrenceDialog.showModal();
       occurrenceForm.querySelector('[name="description"]')?.focus();
     };
@@ -3616,7 +3667,7 @@ async function bind(route) {
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}
   app.querySelector("[data-refresh-status]")?.addEventListener("click",()=>render());
   app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=async()=>{if(!await flushStudentAutosave())return;button.hasAttribute("data-print-landscape")?openPrintDialog({orientation:"landscape",title:currentDocumentTitle()}):openPrintDialog();});
-  document.querySelectorAll("[data-application-status]").forEach(button=>button.onclick=async()=>{try{const notes=prompt("Observação da análise:","");if(notes===null)return;await request(`/api/v1/units/${currentUnit}/enrollment-applications/${button.dataset.applicationStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status,reviewNotes:notes})});const search=resolveRoute().query;if(button.dataset.status==="Deferida"&&search.get("status")==="Indeferida")navigateRoute("prematriculas",new URLSearchParams(),[],{replace:true});toast(button.dataset.status==="Deferida"?"Inscrição deferida.":"Inscrição atualizada.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-open-application-review]").forEach(button=>button.onclick=()=>openApplicationReviewDialog(button));
   document.querySelectorAll("[data-pre-enrollment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Registrar a pré-matrícula de ${button.dataset.year} para este participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.preEnrollment}/pre-enrollment`,{method:"POST",body:"{}"});toast("Pré-matrícula registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!confirm("Encerrar o ano letivo? As matrículas ativas serão marcadas como Concluídas e continuarão no histórico."))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-open-history-bulk]").forEach(button=>button.onclick=()=>{const dialog=$("#history-bulk-dialog");if(!dialog)return;dialog.showModal();(dialog.querySelector("#history-bulk-search:not(:disabled)")||dialog.querySelector(".modal-cancel"))?.focus({preventScroll:true});});
@@ -3680,39 +3731,83 @@ function formatDateTime(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
 }
 
+function maskAuthEmail(email) {
+  const raw = String(email || "").trim();
+  if (!raw) return "seu e-mail";
+  if (raw.includes("*")) return raw;
+  const [local = "", domain = ""] = raw.split("@");
+  if (!domain) return raw;
+  return `${local.slice(0, 1) || "*"}***@${domain}`;
+}
+
+function shortPersonName(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 2) return parts.join(" ");
+  return parts.slice(0, 2).join(" ");
+}
+
 function loginPage() {
-  return `<div class="auth-card">${authBrand}
-    <span class="eyebrow">Acesso seguro</span>
-    <h1>Entrar no painel</h1>
-    <p class="auth-lead">Use o e-mail e a senha cadastrados pela direção da unidade. O sistema reconhece seu vínculo automaticamente.</p>
-    <form id="login-form" class="panel">
-      <label>E-mail *<input name="email" type="email" autocomplete="username" required></label>
-      <label>Senha *<input name="password" type="password" autocomplete="current-password" required></label>
-      <button>Continuar</button>
-      <p id="login-error" class="notice" role="alert" hidden></p>
-    </form>
-    <p class="auth-links"><a href="#solicitar-acesso">Não tem acesso? Solicitar cadastro</a></p>
+  return `<div class="auth-stage">${authBrand}
+    <div class="auth-card">
+      <h1>Entrar</h1>
+      <p class="auth-lead">Painel de projetos sociais</p>
+      <form id="login-form" class="panel auth-form">
+        <label class="auth-field">
+          <span class="auth-label-row"><span>E-mail</span></span>
+          <input name="email" type="email" placeholder="nome@now.org" autocomplete="username" required>
+        </label>
+        <div class="auth-field">
+          <div class="auth-label-row">
+            <label for="login-password">Senha</label>
+            <a href="#entrar" class="auth-forgot-link" data-forgot-password>Esqueceu?</a>
+          </div>
+          <div class="auth-password-wrap">
+            <input id="login-password" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required>
+            <span class="auth-password-toggle" role="button" tabindex="0" data-toggle-password aria-label="Mostrar senha" title="Mostrar senha">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </span>
+          </div>
+        </div>
+        <button type="submit" class="auth-submit">Continuar</button>
+        <p id="login-error" class="notice" role="alert" hidden></p>
+      </form>
+      <div class="auth-card-footer">
+        <span class="auth-footer-muted">Primeiro acesso?</span>
+        <a href="#solicitar-acesso" class="auth-footer-link">Solicitar cadastro</a>
+      </div>
+    </div>
+    <div class="auth-shortcuts" aria-hidden="true"><kbd>Enter</kbd><span>continuar</span><span class="auth-dot">·</span><kbd>Esc</kbd><span>voltar</span></div>
   </div>`;
 }
 
 function verifyPage() {
-  return `<div class="auth-card">${authBrand}
-    <span class="eyebrow">Confirmação de acesso</span>
-    <h1>Confirme seu e-mail</h1>
-    <p class="auth-lead">Enviamos um link de acesso para <strong>${esc(loginChallenge?.email || "seu e-mail")}</strong>. Clique no link para entrar. Se o e-mail também mostrar um código de verificação, você pode digitá-lo abaixo.</p>
-    <div class="verify-timer" id="verify-timer" role="timer" aria-label="Tempo restante do código">
-      <div class="verify-timer-ring" aria-hidden="true">
-        <svg viewBox="0 0 44 44"><circle class="verify-timer-track" cx="22" cy="22" r="18"></circle><circle class="verify-timer-progress" id="verify-ring-progress" cx="22" cy="22" r="18"></circle></svg>
+  return `<div class="auth-stage">${authBrand}
+    <div class="auth-card">
+      <h1>Confirme seu e-mail</h1>
+      <p class="auth-lead">Enviado para <strong>${esc(maskAuthEmail(loginChallenge?.email))}</strong></p>
+      <div class="verify-timer" id="verify-timer" role="timer" aria-label="Tempo restante do código">
+        <div class="verify-timer-ring" aria-hidden="true">
+          <svg viewBox="0 0 44 44"><circle class="verify-timer-track" cx="22" cy="22" r="18"></circle><circle class="verify-timer-progress" id="verify-ring-progress" cx="22" cy="22" r="18"></circle></svg>
+        </div>
+        <span class="verify-timer-label">Código válido por</span>
+        <strong id="verify-countdown">--:--</strong>
       </div>
-      <div class="verify-timer-copy"><span>Código válido por</span><strong id="verify-countdown">--:--</strong><small>Você pode sair para abrir o e-mail; esta tela continua ativa.</small></div>
+      <form id="verify-form" class="panel auth-form">
+        <label class="auth-field">
+          <span class="auth-label-row"><span>Código de verificação</span></span>
+          <input class="auth-otp-input" name="code" placeholder="0 0 0 0 0 0" inputmode="numeric" pattern="[0-9 ]{6,15}" minlength="6" maxlength="14" autocomplete="one-time-code" required>
+        </label>
+        <div class="auth-button-stack">
+          <button type="submit" class="auth-submit">Entrar com código</button>
+          <button type="button" class="button-secondary auth-secondary-btn" id="resend-code">Reenviar link</button>
+        </div>
+        <p id="verify-error" class="notice" role="alert" hidden></p>
+      </form>
+      <div class="auth-card-footer is-centered">
+        <a href="#entrar" class="auth-back-link">Voltar ao login</a>
+      </div>
     </div>
-    <form id="verify-form" class="panel">
-      <label>Código de verificação<input name="code" inputmode="numeric" pattern="[0-9]{6,10}" minlength="6" maxlength="10" autocomplete="one-time-code"></label>
-      <button>Entrar com código</button>
-      <button type="button" class="button-secondary" id="resend-code">Reenviar link</button>
-      <p id="verify-error" class="notice" role="alert" hidden></p>
-    </form>
-    <p class="auth-links"><a href="#entrar">Voltar ao login</a></p>
+    <div class="auth-shortcuts" aria-hidden="true"><kbd>Enter</kbd><span>confirmar</span><span class="auth-dot">·</span><kbd>Esc</kbd><span>limpar</span></div>
   </div>`;
 }
 
@@ -3749,32 +3844,47 @@ function startVerifyCountdown() {
 }
 
 function unitSelectionPage() {
-  const units=auth?.units||[];
-  return `<div class="auth-card unit-selection">${authBrand}
-    <span class="eyebrow">Olá, ${esc(auth?.name || "")}</span>
-    <h1>Escolha a unidade</h1>
-    <p class="auth-lead">Você verá apenas os dados da unidade selecionada.</p>
-    <div class="unit-options">${units.map(unit=>`<button type="button" class="unit-option" data-unit="${unit.id}"><strong>${esc(unit.name)}</strong><span>Entrar nesta unidade</span></button>`).join("") || '<p class="notice">Nenhuma unidade liberada. Procure a direção da unidade.</p>'}</div>
-    <p class="auth-links"><button type="button" class="link-button" id="unit-logout-button">Sair</button></p>
+  const unitItems = auth?.units || [];
+  const keyHints = unitItems.slice(0, 9).map((_, index) => `<kbd>${index + 1}</kbd>`).join("");
+  return `<div class="auth-stage">${authBrand}
+    <div class="auth-card unit-selection">
+      <h1>Escolha a unidade</h1>
+      <p class="auth-lead">Escopo de acesso isolado por unidade</p>
+      <div class="unit-options">${unitItems.map((unit, index) => `<button type="button" class="unit-option" data-unit="${unit.id}" data-unit-key="${index + 1}"><span class="unit-option-main"><span class="unit-status-dot" aria-hidden="true"></span><strong>${esc(unit.name)}</strong></span><span class="unit-option-meta" aria-hidden="true"><kbd>${index + 1}</kbd><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 4 4 4-4 4"/></svg></span></button>`).join("") || '<p class="notice">Nenhuma unidade liberada. Procure a direção da unidade.</p>'}</div>
+      <div class="auth-card-footer">
+        <span class="auth-footer-muted">${esc(shortPersonName(auth?.name) || "Conta")}</span>
+        <button type="button" class="link-button auth-logout-inline" id="unit-logout-button">Sair</button>
+      </div>
+    </div>
+    <div class="auth-shortcuts" aria-hidden="true">${keyHints ? `${keyHints}<span>selecionar</span><span class="auth-dot">·</span>` : ""}<kbd>Esc</kbd><span>voltar</span></div>
   </div>`;
 }
 
 function accessRequestPage() {
-  return `<div class="auth-card">${authBrand}
-    <span class="eyebrow">Solicitação de acesso</span>
-    <h1>Solicitar cadastro</h1>
-    <p class="auth-lead">Preencha os dados. A direção da unidade vai analisar e gerar o convite.</p>
-    <form id="access-request-form" class="panel">
-      <label>Nome completo *<input name="fullName" required></label>
-      <label>CPF<input name="cpf" inputmode="numeric"></label>
-      <label>E-mail *<input name="email" type="email" required></label>
-      <label>Telefone<input name="phone" inputmode="tel"></label>
-      <label>Data de nascimento<input name="birthDate" type="date"></label>
-      <label>Unidade *<select name="unit" required><option value="">Selecione</option><option value="1">ASU - Mutuns</option><option value="2">ASU - R. de Palha</option></select></label>
-      <label>Mensagem<textarea name="message"></textarea></label>
-      <button>Enviar solicitação</button>
-    </form>
-    <p class="auth-links"><a href="#entrar">Voltar ao login</a></p>
+  return `<div class="auth-stage is-wide">${authBrand}
+    <div class="auth-card">
+      <h1>Solicitar cadastro</h1>
+      <p class="auth-lead">Envie seus dados para análise da direção da unidade</p>
+      <form id="access-request-form" class="panel auth-form">
+        <label class="auth-field"><span class="auth-label-row"><span>Nome completo *</span></span><input name="fullName" placeholder="Seu nome completo" required></label>
+        <div class="auth-field-row">
+          <label class="auth-field"><span class="auth-label-row"><span>CPF</span></span><input name="cpf" placeholder="000.000.000-00" inputmode="numeric"></label>
+          <label class="auth-field"><span class="auth-label-row"><span>Telefone</span></span><input name="phone" placeholder="(00) 90000-0000" inputmode="tel"></label>
+        </div>
+        <label class="auth-field"><span class="auth-label-row"><span>E-mail *</span></span><input name="email" type="email" placeholder="nome@now.org" required></label>
+        <div class="auth-field-row">
+          <label class="auth-field"><span class="auth-label-row"><span>Nascimento</span></span><input name="birthDate" type="date"></label>
+          <label class="auth-field"><span class="auth-label-row"><span>Unidade *</span></span><select name="unit" required><option value="">Selecione</option><option value="1">ASU - Mutuns</option><option value="2">ASU - R. de Palha</option></select></label>
+        </div>
+        <label class="auth-field"><span class="auth-label-row"><span>Mensagem</span></span><textarea name="message" rows="2" placeholder="Vínculo ou função na unidade"></textarea></label>
+        <button type="submit" class="auth-submit">Enviar solicitação</button>
+      </form>
+      <div class="auth-card-footer">
+        <span class="auth-footer-muted">Já possui acesso?</span>
+        <a href="#entrar" class="auth-footer-link">Voltar ao login</a>
+      </div>
+    </div>
+    <div class="auth-shortcuts" aria-hidden="true"><kbd>Enter</kbd><span>enviar</span><span class="auth-dot">·</span><kbd>Esc</kbd><span>voltar</span></div>
   </div>`;
 }
 
@@ -3918,7 +4028,27 @@ async function accessPage(tab) {
 }
 
 function bindAuth(route) {
+  if (window.__authKeyHandler) {
+    document.removeEventListener("keydown", window.__authKeyHandler);
+    window.__authKeyHandler = null;
+  }
   const loginForm=$("#login-form");
+  const passwordToggle=$("[data-toggle-password]");
+  if(passwordToggle){
+    const toggleVis=()=>{
+      const input=$("#login-password");
+      if(!input)return;
+      const reveal=input.type==="password";
+      input.type=reveal?"text":"password";
+      passwordToggle.setAttribute("aria-label",reveal?"Ocultar senha":"Mostrar senha");
+      passwordToggle.setAttribute("title",reveal?"Ocultar senha":"Mostrar senha");
+      passwordToggle.classList.toggle("is-active",reveal);
+    };
+    passwordToggle.onclick=toggleVis;
+    passwordToggle.onkeydown=event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();toggleVis();}};
+  }
+  const forgotLink=$("[data-forgot-password]");
+  if(forgotLink)forgotLink.onclick=event=>{event.preventDefault();toast("Recuperação de senha em implementação.");};
   if(loginForm)loginForm.onsubmit=async event=>{
     event.preventDefault();
     if(loginForm.dataset.busy)return;
@@ -3948,7 +4078,7 @@ function bindAuth(route) {
     const button=verifyForm.querySelector("button");
     if(button)button.disabled=true;
     try{
-      const code=new FormData(verifyForm).get("code");
+      const code=String(new FormData(verifyForm).get("code")||"").replace(/\s+/g,"");
       auth=await request("/api/v1/auth/verify",{method:"POST",body:JSON.stringify({challengeId:loginChallenge.challengeId,code})});
       dirtyForms.clear();
       clearLoginChallenge();
@@ -3982,6 +4112,26 @@ function bindAuth(route) {
   document.querySelectorAll("[data-unit]").forEach(button=>button.onclick=async()=>{try{auth=await request("/api/v1/auth/select-unit",{method:"POST",body:JSON.stringify({unit:Number(button.dataset.unit)})});currentUnit=Number(button.dataset.unit);localStorage.setItem("asu-unit",currentUnit);location.hash="inicio";render();}catch(error){reportError(error);}});
   const unitLogout=$("#unit-logout-button");
   if(unitLogout)unitLogout.onclick=logout;
+  window.__authKeyHandler=event=>{
+    if(!document.body.classList.contains("auth-mode"))return;
+    const tag=event.target?.tagName;
+    const isUnitScreen=Boolean($(".unit-selection"));
+    if(isUnitScreen && !event.metaKey && !event.ctrlKey && !event.altKey && /^[1-9]$/.test(event.key) && tag!=="INPUT" && tag!=="TEXTAREA"){
+      const btn=$(`[data-unit-key="${event.key}"]`);
+      if(btn){event.preventDefault();btn.click();return;}
+    }
+    if(event.key==="Escape"){
+      if(verifyForm){
+        const codeInput=verifyForm.querySelector('[name="code"]');
+        if(codeInput){event.preventDefault();codeInput.value="";codeInput.focus();}
+      } else if(isUnitScreen && unitLogout){
+        event.preventDefault();unitLogout.click();
+      } else if(requestForm){
+        event.preventDefault();location.hash="entrar";render();
+      }
+    }
+  };
+  document.addEventListener("keydown", window.__authKeyHandler);
 }
 
 function bindAccess(route) {
@@ -4224,11 +4374,11 @@ async function render() {
       app.innerHTML=pageTitle("Acesso não autorizado")+`<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p><p><a class="button-secondary" href="#inicio">Voltar ao início</a></p>`;
       return;
     }
-    if(route!=="conexao") await loadUnits();
+    if(route!=="conexao"&&route!=="status") await loadUnits();
     if(version!==renderVersion)return;
-    if(route!=="conexao"&&!units.length){app.innerHTML=pageTitle("Sem unidades disponíveis")+'<p class="notice" role="alert">Nenhuma unidade está disponível para o seu acesso. Procure o administrador do sistema.</p>';renderFooter();return;}
+    if(route!=="conexao"&&route!=="status"&&!units.length){app.innerHTML=pageTitle("Sem unidades disponíveis")+'<p class="notice" role="alert">Nenhuma unidade está disponível para o seu acesso. Procure o administrador do sistema.</p>';renderFooter();return;}
     const accessTab=route==="usuarios"?(accessRouteKeys.has(params().get("tab"))?params().get("tab"):"usuarios"):accessRouteKeys.has(route)?route:null;
-    const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"historico-unidade":unitHistoryPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,calendario:academicStructurePage,aulas:lessonPlansPage,revisao:reviewQueuePage,registros:()=>lessonPlansPage("registros"),eventos:eventsPage,galeria:galleryPage,diario:()=>lessonPlansPage("diario"),resultados:resultsPage,materiais:()=>stockPage("materiais"),almoxarifado:stockPage,conexao:connectionPage,manutencao:maintenancePage,perfil:profilePage};
+    const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"historico-unidade":unitHistoryPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,calendario:academicStructurePage,aulas:lessonPlansPage,revisao:reviewQueuePage,registros:()=>lessonPlansPage("registros"),eventos:eventsPage,galeria:galleryPage,diario:()=>lessonPlansPage("diario"),resultados:resultsPage,materiais:()=>stockPage("materiais"),almoxarifado:stockPage,conexao:connectionPage,status:connectionPage,manutencao:maintenancePage,perfil:profilePage};
     const html=accessTab?await accessPage(accessTab):await (renderers[route]||dashboard)();
     if(version!==renderVersion)return;
     app.innerHTML=html;
@@ -4625,20 +4775,26 @@ function enhancePage(route) {
       form.classList.add("class-edit-form");
     }else if(resource==="subjects"){
       form.classList.remove("subject-form");form.classList.add("subject-edit-form");
-      const heading=document.createElement("header");heading.className="subject-form-heading";heading.innerHTML=`<span class="subject-form-mark" aria-hidden="true">${icons.edit}</span><div><strong id="subject-edit-title">Editar matéria</strong><small id="subject-edit-description">${esc(row.className||"Atualize os dados e o acompanhamento da matéria.")}</small></div>`;dialog.setAttribute("aria-labelledby","subject-edit-title");dialog.setAttribute("aria-describedby","subject-edit-description");dialog.append(heading);
+      const heading=document.createElement("header");heading.className="subject-form-heading";heading.innerHTML=`<div><strong id="subject-edit-title">Editar matéria</strong><small id="subject-edit-description">${esc(row.className||"Atualize os dados e o acompanhamento da matéria.")}</small></div><button type="button" class="icon-action" data-close-subject-dialog aria-label="Fechar">${icons.close}</button>`;dialog.setAttribute("aria-labelledby","subject-edit-title");dialog.setAttribute("aria-describedby","subject-edit-description");dialog.append(heading);
       const submit=form.querySelector('button[type="submit"]');let cancel=form.querySelector(".modal-cancel");if(!cancel){cancel=document.createElement("button");cancel.type="button";cancel.className="button-secondary modal-cancel";cancel.textContent="Cancelar";}const fields=document.createElement("div");fields.className="subject-edit-fields";
       const sourceFields=form.querySelector(".subject-form-fields");
       if(sourceFields){fields.append(...sourceFields.children);sourceFields.replaceWith(fields);}else form.prepend(fields);
-      if(submit){submit.replaceChildren("Salvar alterações");const actions=form.querySelector(".subject-form-actions")||document.createElement("div");actions.className="actions subject-edit-actions";actions.replaceChildren(submit,cancel);if(!actions.isConnected)form.append(actions);}
+      if(submit){submit.replaceChildren("Salvar alterações");const actions=form.querySelector(".subject-form-actions")||document.createElement("div");actions.className="actions subject-edit-actions";actions.replaceChildren(cancel,submit);if(!actions.isConnected)form.append(actions);}
+    }else if(resource==="years"){
+      dialog.classList.add("year-create-dialog");
+      const heading=document.createElement("header");heading.className="year-dialog-heading";heading.innerHTML=`<div><strong id="year-edit-title">Editar ano letivo</strong><small>Ano ${esc(row.name)}</small></div><button type="button" class="icon-action" data-close-year-dialog aria-label="Fechar">${icons.close}</button>`;dialog.setAttribute("aria-labelledby","year-edit-title");dialog.append(heading);
+      const actions=form.querySelector(".actions");if(actions){actions.classList.add("year-dialog-actions");const hints=document.createElement("span");hints.className="year-dialog-hints";hints.setAttribute("aria-hidden","true");hints.innerHTML="<kbd>Enter</kbd> salvar <kbd>Esc</kbd> cancelar";actions.prepend(hints);const yearCancel=form.querySelector(".modal-cancel");if(yearCancel)actions.insertBefore(yearCancel,actions.querySelector('button[type="submit"]'));}
     }
     if(resource!=="subjects")(form.querySelector('button[type="submit"]')||form.querySelector(".actions > button:not([type])"))?.replaceChildren("Salvar alterações");
     const cancel=form.querySelector(".modal-cancel");if(cancel)cancel.onclick=()=>dialog.close();
+    dialog.querySelector("[data-close-year-dialog]")?.addEventListener("click",()=>dialog.close());
+    dialog.querySelector("[data-close-subject-dialog]")?.addEventListener("click",()=>dialog.close());
     dialog.append(form);document.body.append(dialog);if(resource==="subjects")enhanceClassPickers(dialog,{refresh:true});dialog.onclose=()=>dialog.remove();
     form.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(form);const raw=Object.fromEntries(data);for(const field of ["minGrade","minAttendance","year","capacity","schoolClass","teacher"])if(field in raw)raw[field]=raw[field]===""?null:Number(raw[field]);if(form.querySelector("[data-evaluation-modes],[data-evaluation-text]")){const evaluationModes=formEvaluationModes(form,data);if(evaluationModes.length<2)throw new Error("Selecione pelo menos duas formas de acompanhamento.");raw.evaluationModes=evaluationModes;delete raw.evaluationMode;}if(resource==="classes"){raw.variations=parseVariations(raw.variations);delete raw.hasVariations;}await request(`/api/v1/units/${currentUnit}/academic/${resource}/${row.id}`,{method:"PUT",body:JSON.stringify(raw)});dialog.close();toast("Cadastro atualizado.");await render();}catch(error){reportError(error);}};
     dialog.showModal();
   });
   app.querySelectorAll("[data-delete-subject]").forEach(button=>button.onclick=async()=>{
-    if(!confirm(`Excluir a matéria "${button.dataset.name}"?`))return;
+    if(!await confirmActionDialog({title:"Excluir matéria",message:`Excluir a matéria <strong>${esc(button.dataset.name||"")}</strong>? Registros vinculados serão removidos.`}))return;
     try{await request(`/api/v1/units/${currentUnit}/academic/subjects/${button.dataset.deleteSubject}`,{method:"DELETE"});lastFormView=null;pendingFormView=null;toast("Matéria excluída.");await render();}catch(error){reportError(error);}
   });
   app.querySelectorAll("[data-delete-class]").forEach(button=>button.onclick=async()=>{
@@ -4646,15 +4802,31 @@ function enhancePage(route) {
     try{await request(`/api/v1/units/${currentUnit}/academic/classes/${button.dataset.deleteClass}`,{method:"DELETE"});lastFormView=null;pendingFormView=null;toast("Turma excluída.");location.hash="turmas";await render();}catch(error){reportError(error);}
   });
   app.querySelectorAll("[data-delete-year]").forEach(button=>button.onclick=async()=>{
-    if(!confirm(`Excluir o ano letivo "${button.dataset.name}"? A ação só será permitida se não houver turmas, matrículas ou inscrições.`))return;
-    try{await request(`/api/v1/units/${currentUnit}/academic/years/${button.dataset.deleteYear}`,{method:"DELETE"});lastFormView=null;pendingFormView=null;toast("Ano letivo excluído.");await render();}catch(error){reportError(error);}
+    const dialog=document.createElement("dialog");
+    dialog.className="confirm-year-dialog";
+    dialog.setAttribute("aria-labelledby","delete-year-title");
+    dialog.innerHTML=`<header class="confirm-year-heading"><div><strong id="delete-year-title">Excluir ano letivo</strong><small>${esc(button.dataset.name||"")}</small></div><button type="button" class="icon-action" data-close aria-label="Fechar">${icons.close}</button></header><div class="confirm-year-body"><strong>Excluir o ano letivo ${esc(button.dataset.name||"")}?</strong><p>Permitido apenas se não houver turmas, matrículas ou inscrições vinculadas.</p></div><form class="confirm-year-actions"><span class="confirm-year-hints" aria-hidden="true"><kbd>Enter</kbd> confirmar <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary" data-cancel>Cancelar</button><button type="submit" class="confirm-year-delete">Excluir ano</button></form>`;
+    document.body.append(dialog);
+    dialog.onclose=()=>dialog.remove();
+    dialog.querySelectorAll("[data-close],[data-cancel]").forEach(control=>control.addEventListener("click",()=>dialog.close()));
+    dialog.querySelector("form").onsubmit=async event=>{
+      event.preventDefault();
+      try{await request(`/api/v1/units/${currentUnit}/academic/years/${button.dataset.deleteYear}`,{method:"DELETE"});dialog.close();lastFormView=null;pendingFormView=null;toast("Ano letivo excluído.");await render();}catch(error){reportError(error);}
+    };
+    dialog.showModal();
+    dialog.querySelector("[data-cancel]")?.focus({preventScroll:true});
   });
   app.querySelectorAll("[data-edit-guardian]").forEach(button=>button.onclick=()=>{const guardian=window.participantGuardians.find(item=>item.id===Number(button.dataset.editGuardian));const form=$("#guardian-link-form");if(!guardian||!form)return;form.reset();form.elements.person.value=guardian.id;form.elements.relationship.value=guardian.relationship;form.elements.priority.value=guardian.priority;for(const field of ["legalResponsible","authorizedPickup","livesWithStudent"])form.elements[field].checked=guardian[field];$("#student-guardian-title").textContent="Revisar vínculo";guardianDialog?.showModal();});
   app.querySelectorAll("[data-expectation]").forEach(button=>button.onclick=async()=>{const status=button.dataset.status;const notes=status==="Dispensado"?prompt("Motivo da dispensa",""):"";if(notes===null)return;if(status==="Dispensado"&&!notes.trim()){toast("Informe o motivo da dispensa.");return;}try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.student}/document-expectations`,{method:"PUT",body:JSON.stringify({requirement:Number(button.dataset.expectation),status,notes})});toast(status==="Dispensado"?"Dispensa registrada.":"Pendência registrada.");await render();}catch(error){reportError(error);}});
   app.querySelectorAll("[data-application-documents]").forEach(button=>button.onclick=async()=>{try{
-    const id=button.dataset.applicationDocuments;const documents=await request(`/api/v1/units/${currentUnit}/enrollment-applications/${id}/documents`);const required=await request(`/api/v1/units/${currentUnit}/required-documents`);
-    const dialog=document.createElement("dialog");dialog.className="document-dialog";dialog.innerHTML=`<h2>Documentos da inscrição</h2><p>Valide o arquivo após conferi-lo, ou registre dispensa justificada. Limite: 10 MB.</p>${table(["Tipo","Situação","Observação","Arquivo"],documents.map(doc=>`<tr><td>${esc(doc.documentType)}</td><td>${esc(doc.status)}</td><td>${esc(doc.notes)}</td><td>${doc.fileName?`<a href="${apiBase}/api/v1/units/${currentUnit}/enrollment-applications/${id}/documents/${doc.id}/download">Baixar</a>`:"Sem arquivo"}</td></tr>`).join(""))}<form><label>Tipo *<select name="documentType" required>${required.filter(item=>item.active).map(item=>`<option>${esc(item.name)}</option>`).join("")}<option>Outro</option></select></label><label>Situação<select name="status"><option>Entregue</option><option>Validado</option><option>Dispensado</option></select></label>${fileField("file","Arquivo",{accept:".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx",help:"PDF, imagem ou documento · até 10 MB."})}<label id="application-document-notes" hidden>Observação / motivo da dispensa *<input name="notes" type="text"></label><button>Salvar</button><button type="button" data-cancel>Fechar</button></form>`;
-    document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();const form=dialog.querySelector("form");const notesField=form.querySelector("#application-document-notes");const fileLabel=form.querySelector("[data-file-label]");const updateDocumentFields=()=>{const dispensed=form.elements.status.value==="Dispensado";notesField.hidden=!dispensed;form.elements.notes.required=dispensed;form.elements.notes.disabled=!dispensed;if(!dispensed)form.elements.notes.value="";form.elements.file.required=!dispensed;if(fileLabel)fileLabel.textContent=dispensed?"Arquivo":"Arquivo *";};form.elements.status.onchange=updateDocumentFields;updateDocumentFields();form.onsubmit=async event=>{event.preventDefault();try{await request(`/api/v1/units/${currentUnit}/enrollment-applications/${id}/documents`,{method:"POST",body:new FormData(form)});dialog.close();toast("Documento da inscrição registrado.");}catch(error){reportError(error);}};dialog.showModal();
+    const id=button.dataset.applicationDocuments;const documents=await request(`/api/v1/units/${currentUnit}/enrollment-applications/${id}/documents`);const canManageDocuments=hasPermission("documents.manage");const required=canManageDocuments?await request(`/api/v1/units/${currentUnit}/required-documents`):[];
+    const documentItems=documents.map(doc=>`<article class="application-document-item"><div><strong>${esc(doc.documentType)}</strong><small>${esc(doc.status)}${doc.fileName?` · ${esc(doc.fileName)}`:" · Sem arquivo"}${doc.notes?` · ${esc(doc.notes)}`:""}</small></div>${doc.fileName?`<a href="${apiBase}/api/v1/units/${currentUnit}/enrollment-applications/${id}/documents/${doc.id}/download">Baixar</a>`:""}</article>`).join("");
+    const documentForm=canManageDocuments?`<form id="application-document-form"><div class="application-document-fields"><label>Tipo *<select name="documentType" required>${required.filter(item=>item.active).map(item=>`<option>${esc(item.name)}</option>`).join("")}<option>Outro</option></select></label><label>Situação<select name="status"><option>Entregue</option><option>Validado</option><option>Dispensado</option></select></label><label class="application-document-notes">Observação<input name="notes" type="text" placeholder="Opcional ou justificativa"></label>${fileField("file","Arquivo",{required:false,accept:".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"})}</div><div class="actions application-document-actions"><span class="application-document-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <span>·</span> <kbd>Esc</kbd> fechar</span><button type="button" class="button-secondary" data-cancel>Fechar</button><button type="submit">Salvar</button></div></form>`:`<div class="actions application-document-actions"><button type="button" class="button-secondary" data-cancel>Fechar</button></div>`;
+    const dialog=document.createElement("dialog");dialog.className="document-dialog application-document-dialog";dialog.setAttribute("aria-labelledby","application-document-title");dialog.innerHTML=`<header class="application-document-heading"><div><strong id="application-document-title">Documentos da inscrição</strong><small>Conferência de arquivos · até 10 MB</small></div><button type="button" class="icon-action" data-close-application-documents aria-label="Fechar">${icons.close}</button></header><div class="application-document-list">${documentItems||`<div class="application-document-empty">${icons.document}<span>Nenhum documento anexado</span></div>`}</div>${documentForm}`;
+    document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.onclick=event=>{if(event.target===dialog)dialog.close();};dialog.querySelectorAll("[data-cancel],[data-close-application-documents]").forEach(control=>control.addEventListener("click",()=>dialog.close()));
+    const form=dialog.querySelector("#application-document-form");
+    if(form){const notesField=form.elements.notes;const file=form.elements.file;const fileLabel=form.querySelector("[data-file-label]");const updateDocumentFields=()=>{const dispensed=form.elements.status.value==="Dispensado";notesField.required=dispensed;file.required=!dispensed;if(fileLabel)fileLabel.textContent=dispensed?"Arquivo":"Arquivo *";};form.elements.status.addEventListener("change",updateDocumentFields);updateDocumentFields();form.onsubmit=async event=>{event.preventDefault();try{if(file.files?.[0]?.size>10*1024*1024)throw new Error("O limite é 10 MB por arquivo. Envie um arquivo menor.");await request(`/api/v1/units/${currentUnit}/enrollment-applications/${id}/documents`,{method:"POST",body:new FormData(form)});dialog.close();toast("Documento da inscrição registrado.");await render();}catch(error){reportError(error);}};}
+    dialog.showModal();
   }catch(error){reportError(error);}});
   app.querySelectorAll("[data-person-roles]").forEach(button=>button.onclick=async()=>{try{const id=button.dataset.personRoles;const roles=await request(`/api/v1/units/${currentUnit}/people/${id}/roles`);const dialog=document.createElement("dialog");dialog.innerHTML=`<h2>Papéis da mesma pessoa</h2><p>Adicionar um papel mantém a identidade e os vínculos existentes.</p><form>${personRoleOptions.map(role=>`<label><input type="checkbox" name="role" value="${role}" ${roles.includes(role)?"checked disabled":""}>${role==="Aluno"?"Participante":role}</label>`).join("")}<button>Adicionar papéis selecionados</button><button type="button" data-cancel>Fechar</button></form>`;document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{await request(`/api/v1/units/${currentUnit}/people/${id}/roles`,{method:"PUT",body:JSON.stringify({roles:new FormData(event.target).getAll("role")})});dialog.close();toast("Papéis vinculados à mesma pessoa.");await render();}catch(error){reportError(error);}};dialog.showModal();}catch(error){reportError(error);}});
   const inlineItem=$("#inline-item");
@@ -4667,6 +4839,7 @@ function enhancePage(route) {
   }
   const uniformForm=$("#uniform-form");
   if(uniformForm){
+    document.querySelectorAll("[data-close-uniform]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
     const itemField=uniformForm.querySelector('[name="item"]'),sizeList=$("#uniform-size-options");
     const stock=JSON.parse(uniformForm.dataset.stockItems||"[]");
     const allSizes=[...new Set(stock.flatMap(entry=>entry.variations||[]))];
@@ -4684,7 +4857,7 @@ function enhancePage(route) {
     document.querySelectorAll("[data-close-uniform-swap]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
     uniformSwapForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformSwapForm));const linked=stock.find(entry=>normalizeName(entry.name)===normalizeName(String(raw.item||"")));if(!linked)throw new Error("Selecione um item existente no estoque.");if(!(linked.variations||[]).some(size=>normalizeName(size)===normalizeName(String(raw.size||""))))throw new Error("Selecione um tamanho disponível no estoque para este item.");await request(`/api/v1/units/${currentUnit}/uniforms/${uniformSwapForm.dataset.uniform}`,{method:"PUT",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity)})});$("#uniform-swap-dialog")?.close();toast("Uniforme alternado.");await render();}catch(error){reportError(error);}};
   }
-  document.querySelectorAll("[data-uniform-delete]").forEach(button=>button.onclick=async()=>{if(button.disabled||!confirm(`Excluir a solicitação de uniforme de ${button.dataset.name}?`))return;button.disabled=true;try{await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformDelete}`,{method:"DELETE"});toast("Solicitação de uniforme excluída.");await render();}catch(error){if(error.status===404){toast("A solicitação já foi removida. A lista foi atualizada.");await render();}else{button.disabled=false;reportError(error);}}});
+  document.querySelectorAll("[data-uniform-delete]").forEach(button=>button.onclick=async()=>{if(button.disabled||!await confirmActionDialog({title:"Excluir solicitação",message:`Tem certeza que deseja excluir a solicitação de uniforme de <strong>${esc(button.dataset.name||"")}</strong>? Essa ação não pode ser desfeita.`,confirmLabel:"Excluir solicitação",closable:false,stock:true,details:`<div class="confirm-stock-details"><span>Item <strong>${esc(button.dataset.item||"")} (${esc(button.dataset.size||"")})</strong></span><span>Quantidade <strong>${esc(button.dataset.quantity||"")} un</strong></span></div>`}))return;button.disabled=true;try{await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformDelete}`,{method:"DELETE"});toast("Solicitação de uniforme excluída.");await render();}catch(error){if(error.status===404){toast("A solicitação já foi removida. A lista foi atualizada.");await render();}else{button.disabled=false;reportError(error);}}});
   bindVariationFields(app);
   const categoryField=$('#person-form [name="category"]');
   if(categoryField){const update=()=>{$("#education-field").hidden=categoryField.value!=="Professor";};categoryField.onchange=update;update();}
@@ -4750,6 +4923,18 @@ const handleRouteLocationChange = () => {
 };
 window.addEventListener("hashchange",handleRouteLocationChange);
 window.addEventListener("popstate",handleRouteLocationChange);
+document.addEventListener("click",event=>{
+  const row=event.target.closest?.("[data-switch-unit]");
+  if(!row)return;
+  const picker=$("#unit-picker");
+  if(!picker||String(picker.value)===row.dataset.switchUnit)return;
+  picker.value=row.dataset.switchUnit;picker.dispatchEvent(new Event("change"));
+});
+document.addEventListener("keydown",event=>{
+  if(event.key!=="Enter"&&event.key!==" ")return;
+  const row=event.target.closest?.("[data-switch-unit]");
+  if(row){event.preventDefault();row.click();}
+});
 document.addEventListener("click",event=>{
   const anchor=event.target.closest?.("a[href]");
   if(!anchor||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||anchor.target||anchor.hasAttribute("download"))return;

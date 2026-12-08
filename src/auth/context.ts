@@ -12,12 +12,12 @@ export interface AuthContext {
   profileCodes: Set<string>;
 }
 
-export function developmentContext(): AuthContext {
+export function developmentContext(email = 'dev@asu.local'): AuthContext {
   return {
     userId: crypto.randomUUID(),
-    email: 'dev@asu.local',
+    email,
     appUserId: 0,
-    displayName: 'Desenvolvimento',
+    displayName: email === 'dev@asu.local' ? 'Desenvolvimento' : email.split('@')[0],
     personIdentityId: null,
     dev: true,
     networkAdmin: true,

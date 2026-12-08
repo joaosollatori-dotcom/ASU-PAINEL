@@ -122,7 +122,7 @@ export async function authMiddleware(c: Context<AppEnv>, next: Next): Promise<vo
   if (PUBLIC_PATHS.has(path) || path.startsWith('/api/v1/reenrollment/')) return next();
   const cfg = config(c.env);
   if (!cfg.authEnabled) {
-    c.set('auth', developmentContext());
+    c.set('auth', developmentContext(getCookie(c, 'asu_dev_email') || undefined));
     c.set('token', null);
     return next();
   }

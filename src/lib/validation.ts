@@ -342,7 +342,7 @@ export const applicationInputSchema = z.object({
 
 export const applicationStatusInputSchema = z.object({
   status: z.string().min(1, 'Informe a situação.'),
-  reviewNotes: optionalText,
+  reviewNotes: z.string().max(280, 'A observação da análise pode ter até 280 caracteres.').nullish().transform((value) => value ?? ''),
 });
 
 export const convertApplicationInputSchema = z.object({
