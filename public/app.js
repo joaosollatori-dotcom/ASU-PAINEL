@@ -2420,10 +2420,10 @@ async function diaryPage({embedded=false}={}) {
   const classId=Number(params.get("class")||classes[0]?.id||0);
   const selectedClass=classes.find(item=>item.id===classId);
   const subjects=classId?await request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${classId}`):[];
-  const subjectId=Number(params.get("subject")||subjects[0]?.id||0);
+  const subjectId=Number(params.get("subject")||0);
   const selectedSubject=subjects.find(item=>item.id===subjectId);
-  const evaluationMode=selectedSubject?.evaluationMode||selectedClass?.evaluationMode;
-  const evaluationModeList=evaluationModeValues(selectedSubject?.evaluationModes||selectedSubject?.evaluationMode||selectedClass?.evaluationModes||selectedClass?.evaluationMode);
+  const evaluationMode=selectedSubject?.evaluationMode;
+  const evaluationModeList=evaluationModeValues(selectedSubject?.evaluationModes||selectedSubject?.evaluationMode);
   if(evaluationModeList.length && !evaluationModeList.includes("Notas")){const body=`<p>Modalidade: ${esc(evaluationMode)}. O diário com notas não se aplica a esta matéria.</p>`;return embedded?{content:body,actions:""}:pageTitle("Acompanhamento da matéria")+body;}
   const now=new Date();
   const today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
@@ -2468,7 +2468,7 @@ async function diaryPage({embedded=false}={}) {
     ? `<button type="button" class="icon-action" data-open-diary-record aria-label="${plusLabel}" title="${plusLabel}">${icons.plus}</button>`
     : `<button type="button" class="icon-action" data-open-diary-occurrence data-kind="${plusKind}" ${classId&&subjectId?"":"disabled"} aria-label="${plusLabel}" title="${plusLabel}">${icons.plus}</button>`;
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions>${plusAction}<button type="button" class="icon-action" data-print-report aria-label="Imprimir diário de classe" title="Imprimir">${icons.print}</button><span id="diary-autosave" class="autosave-indicator" hidden aria-live="polite">${icons.save}<span>Salvo</span></span></div>`;
-  const notice=!classId?"Cadastre ou selecione uma turma.":!subjectId?"Esta turma não possui matéria cadastrada. Abra a turma e adicione uma matéria.":!day.students.length?"Esta turma não possui inscrições ativas. Abra Inscrições para incluir participantes.":"";
+  const notice=!classId?"Cadastre ou selecione uma turma.":!subjects.length?"Esta turma não possui matéria cadastrada. Abra a turma e adicione uma matéria.":!subjectId?"Selecione uma matéria para abrir o diário de classe.":!day.students.length?"Esta turma não possui inscrições ativas. Abra Inscrições para incluir participantes.":"";
   const filter=`<form class="panel filter-panel diary-filter" id="diary-filter"><input type="hidden" name="tab" value="${tab}"><label class="diary-class-field">Turma<select name="class">${options(classes,classId)}</select></label><label class="diary-subject-field">Matéria<select name="subject">${options(subjects,subjectId)}</select></label><label class="diary-status-field">Aula realizada<select name="hadClass" id="diary-had-class"><option value="true" ${day.hadClass?"selected":""}>Sim</option><option value="false" ${day.hadClass?"":"selected"}>Não</option></select></label><label>Data<input name="date" type="date" value="${esc(date)}"></label><button>Abrir</button></form>`;
   const content=tab==="ocorrencias"
     ? table(["Participante","Gravidade","Descrição","Registrada em","Ações"],occurrenceRows("OCORRENCIA"))
