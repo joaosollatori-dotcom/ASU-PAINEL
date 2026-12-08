@@ -1178,6 +1178,14 @@ form.panel > label.variation-field { grid-column: 1 / -1; }
 .subject-form-actions > button.button-secondary, .subject-edit-actions > button.button-secondary { min-width: 54px; }
 .subject-create-dialog .subject-format-field, .subject-edit-dialog .subject-format-field { grid-column: 1 / -1; }
 
+/* Texto informado nos controles dos modais: 12px na escala-base e responsivo via rem. */
+@media (min-width: 761px) {
+  dialog :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="button"]):not([type="submit"]), select, textarea, option) {
+    font-size: .75rem !important;
+    line-height: 1.4;
+  }
+}
+
 /* Sobrescritas finais para manter os modais no tamanho e na hierarquia dos wireframes. */
 html body dialog.calendar-dialog { width: min(362px, calc(100vw - 28px)); max-width: min(362px, calc(100vw - 28px)); max-height: 88vh; padding: 0; overflow: auto; border: 1px solid var(--separator); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: 0 20px 64px #0009; }
 html body dialog.calendar-dialog > .calendar-dialog-heading { align-items: flex-start; justify-content: space-between; gap: 10px; margin: 0; padding: 10px 12px 8px; border-bottom: 1px solid var(--separator); }
