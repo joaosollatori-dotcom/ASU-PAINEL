@@ -1,0 +1,108 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #081426;
+  color: #f8fafc;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 80% 10%, rgba(14, 165, 233, .2), transparent 34rem),
+    linear-gradient(145deg, #081426 0%, #0c1f38 55%, #0a2943 100%);
+}
+
+button, input { font: inherit; }
+
+.launch-shell {
+  width: min(92vw, 1440px);
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 2rem 0 1.5rem;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 2rem;
+}
+
+.launch-brand, .owner-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.launch-brand > span:last-child { display: grid; gap: .1rem; }
+.launch-brand strong, .owner-brand strong { font-size: 1.1rem; letter-spacing: -.02em; }
+.launch-brand small { color: #94a3b8; font-size: .75rem; }
+
+.launch-mark {
+  width: 2.5rem;
+  height: 2.5rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: .9rem;
+  background: rgba(255, 255, 255, .09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12);
+  font-weight: 800;
+}
+
+.launch-content {
+  align-self: center;
+  display: grid;
+  grid-template-columns: minmax(18rem, .75fr) minmax(32rem, 1.25fr);
+  align-items: center;
+  gap: clamp(2rem, 6vw, 7rem);
+}
+
+.launch-copy { max-width: 38rem; }
+.launch-kicker { margin: 0 0 1rem; color: #38bdf8; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; font-size: .75rem; }
+.launch-copy h1, .owner-card h1 { margin: 0; letter-spacing: -.05em; line-height: .98; }
+.launch-copy h1 { font-size: clamp(3rem, 6vw, 6.5rem); }
+.launch-copy > p:last-child, .owner-card > p { color: #cbd5e1; line-height: 1.7; font-size: 1rem; }
+
+.launch-media {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 1.5rem;
+  background: #020617;
+  box-shadow: 0 2.5rem 7rem rgba(0, 0, 0, .38);
+}
+
+.launch-media video, .launch-media iframe { width: 100%; height: 100%; border: 0; object-fit: cover; }
+.launch-media [hidden] { display: none; }
+.launch-media-empty { width: 100%; height: 100%; display: grid; place-content: center; gap: .5rem; text-align: center; background: radial-gradient(circle at 50% 30%, #173a62, #07111f 70%); }
+.launch-media-empty span { color: #38bdf8; font-weight: 800; letter-spacing: .3em; }
+.launch-media-empty strong { font-size: clamp(2rem, 5vw, 4.5rem); letter-spacing: -.05em; }
+
+.launch-footer { display: flex; gap: 1.5rem; color: #64748b; font-size: .78rem; }
+
+.owner-shell { width: min(92vw, 34rem); min-height: 100vh; margin: 0 auto; padding: 2rem 0; display: grid; align-content: center; gap: 2rem; }
+.owner-card { padding: clamp(1.5rem, 5vw, 3rem); border: 1px solid rgba(255, 255, 255, .14); border-radius: 1.5rem; background: rgba(8, 20, 38, .78); box-shadow: 0 2.5rem 7rem rgba(0, 0, 0, .35); backdrop-filter: blur(1.25rem); }
+.owner-card h1 { font-size: clamp(2rem, 8vw, 3.5rem); }
+.owner-card form { display: grid; gap: .75rem; margin-top: 2rem; }
+.owner-card label { color: #cbd5e1; font-size: .875rem; font-weight: 650; }
+.owner-card input { width: 100%; padding: .9rem 1rem; border: 1px solid #334155; border-radius: .75rem; background: #0f2138; color: #f8fafc; outline: none; }
+.owner-card input:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, .14); }
+.owner-card button { margin-top: .5rem; padding: .9rem 1rem; border: 0; border-radius: .75rem; background: #0ea5e9; color: #03111d; font-weight: 800; cursor: pointer; }
+.owner-card button:hover { background: #38bdf8; }
+.owner-error { padding: .75rem 1rem; border: 1px solid rgba(248, 113, 113, .35); border-radius: .75rem; background: rgba(127, 29, 29, .25); color: #fecaca !important; }
+
+@media (max-width: 900px) {
+  .launch-content { grid-template-columns: 1fr; }
+  .launch-copy h1 { font-size: clamp(2.8rem, 12vw, 5rem); }
+}
+
+@media (max-width: 560px) {
+  .launch-shell { padding-top: 1.25rem; gap: 1.5rem; }
+  .launch-content { gap: 2rem; }
+  .launch-media { border-radius: 1rem; }
+  .launch-footer { flex-direction: column; gap: .35rem; }
+}

@@ -11,6 +11,10 @@ export interface Env {
   AUTH_INVITE_EXPIRY_DAYS?: string;
   CORS_ALLOWED_ORIGINS?: string;
 
+  LAUNCH_MODE_ENABLED?: string;
+  LAUNCH_VIDEO_URL?: string;
+  LAUNCH_OWNER_KEY?: string;
+
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
@@ -26,6 +30,9 @@ export interface AppConfig {
   sessionHours: number;
   inviteExpiryDays: number;
   allowedOrigins: string[];
+  launchModeEnabled: boolean;
+  launchVideoUrl: string;
+  launchOwnerKey: string;
   supabaseUrl: string;
   anonKey: string;
   serviceRoleKey: string;
@@ -56,6 +63,9 @@ export function config(env: Env): AppConfig {
       .split(',')
       .map((value) => value.trim())
       .filter(Boolean),
+    launchModeEnabled: bool(env.LAUNCH_MODE_ENABLED, false),
+    launchVideoUrl: (env.LAUNCH_VIDEO_URL || '').trim(),
+    launchOwnerKey: (env.LAUNCH_OWNER_KEY || '').trim(),
     supabaseUrl: (env.SUPABASE_URL || '').trim().replace(/\/+$/, ''),
     anonKey: (env.SUPABASE_ANON_KEY || '').trim(),
     serviceRoleKey: (env.SUPABASE_SERVICE_ROLE_KEY || '').trim(),

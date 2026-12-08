@@ -8,7 +8,8 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "not_found_handling": "none"
+    "not_found_handling": "none",
+    "run_worker_first": true
   },
   "hyperdrive": [
     {
@@ -25,6 +26,8 @@
     "AUTH_OTP_EXPIRY_MINUTES": "60",
     "AUTH_SESSION_HOURS": "24",
     "AUTH_INVITE_EXPIRY_DAYS": "7",
+    "LAUNCH_MODE_ENABLED": "false",
+    "LAUNCH_VIDEO_URL": "/lancamento.mp4",
     "CORS_ALLOWED_ORIGINS": "http://localhost:8787,http://localhost:5173,https://joaosollatori-dotcom.github.io,https://asu-painel.joaosollatori.workers.dev",
     "SUPABASE_URL": "https://cvhwcgdhvycbtyjrulbd.supabase.co",
     "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN2aHdjZ2RodnljYnR5anJ1bGJkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4MjYzNTQsImV4cCI6MjExMTQwMjM1NH0.TO5GKtsGhK9Qh1gp3fJztdaWQHwuDpIOFOZ0mtaVFZQ"

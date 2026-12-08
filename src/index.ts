@@ -18,6 +18,7 @@ import { academics } from './routes/academics';
 import { resources } from './routes/resources';
 import { auth } from './routes/auth';
 import { access } from './routes/access';
+import { launch, launchGate } from './launch/gate';
 
 const app = new Hono<AppEnv>();
 
@@ -31,6 +32,8 @@ app.use('*', async (c, next) => {
   await next();
   c.header('X-Request-ID', c.get('requestId'));
 });
+
+app.use('*', launchGate);
 
 const DATABASE_ERROR_MESSAGES: Record<string, string> = {
   '42501': 'O banco de dados bloqueou a operação por permissão ou política de acesso. Solicite ao administrador a revisão das permissões.',
@@ -102,6 +105,7 @@ app.get('/health/schema', async (c) => {
 });
 
 app.route('/', auth);
+app.route('/', launch);
 app.route('/', access);
 app.route('/', core);
 app.route('/', enrollment);

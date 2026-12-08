@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#081426">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Acesso do proprietário — Now</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/lancamento.css?v=now-launch-20261208-1">
+  <script src="/lancamento.js?v=now-launch-20261208-1" defer></script>
+</head>
+<body class="owner-page">
+  <main class="owner-shell">
+    <a class="owner-brand" href="/lancamento" aria-label="Voltar à página de lançamento">
+      <span class="launch-mark" aria-hidden="true">N</span>
+      <strong>Now</strong>
+    </a>
+    <section class="owner-card" aria-labelledby="owner-title">
+      <p class="launch-kicker">Acesso restrito</p>
+      <h1 id="owner-title">Área do proprietário</h1>
+      <p>Informe a chave privada para abrir o painel. A autenticação normal do sistema será solicitada em seguida.</p>
+      <p class="owner-error" data-owner-error hidden>Chave incorreta. Verifique e tente novamente.</p>
+      <form action="/acesso-proprietario" method="post">
+        <label for="owner-key">Chave de acesso</label>
+        <input id="owner-key" name="chave" type="password" autocomplete="current-password" required autofocus>
+        <button type="submit">Continuar para o painel</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
