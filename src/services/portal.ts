@@ -196,7 +196,7 @@ async function adminPortal(db: Database): Promise<Partial<PortalView>> {
     GROUP BY au.id ORDER BY au.display_name LIMIT 20
   `);
   const audit = await query<Record<string, unknown>>(db, sql`
-    SELECT action, entity_type "entityType", created_at "createdAt" FROM audit_log ORDER BY created_at DESC LIMIT 10
+    SELECT action, entity_type "entityType", occurred_at "createdAt" FROM audit_log ORDER BY occurred_at DESC LIMIT 10
   `);
   return {
     units: units.map((unit) => ({ id: Number(unit.id), name: String(unit.name ?? ''), users: Number(unit.users ?? 0) })),

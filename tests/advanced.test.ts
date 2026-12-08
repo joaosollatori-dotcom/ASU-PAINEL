@@ -355,3 +355,10 @@ test('portais por categoria entregam apenas o contexto autorizado', async () => 
   assert.ok(teacherView.agenda.length >= 2);
   assert.ok(teacherView.classes.some((item: any) => item.id === classA));
 });
+
+test('portal administrativo consulta o histórico de auditoria', async () => {
+  const adminCtx = await accessUser('Admin Portal', 'NETWORK_ADMIN', unitA);
+  const view = await portal(db, adminCtx, unitA);
+  assert.equal(view.kind, 'NETWORK_ADMIN');
+  assert.equal(typeof view.counts?.auditEvents, 'number');
+});
