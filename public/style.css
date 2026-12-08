@@ -402,6 +402,22 @@ td form.panel { display: inline-block; margin: 0; padding: 0; border: 0; backgro
   #student-create-form .student-create-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
   #student-create-form .student-create-actions > button { width: 100%; }
 }
+@media (min-width: 391px) and (max-width: 520px) {
+  .enrollment-create-dialog { padding: 11px 13px 9px; border-radius: 10px; }
+  .enrollment-dialog-heading { gap: 10px; margin-bottom: 12px; }
+  .enrollment-dialog-heading strong { font-size: 9px; }
+  .enrollment-dialog-heading small { font-size: 7px; }
+  .enrollment-dialog-heading .icon-action { width: 18px; height: 18px; min-height: 18px; flex-basis: 18px; padding: 1px; }
+  #enrollment-create-form { gap: 9px; }
+  .enrollment-create-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 6px; }
+  .enrollment-create-fields > label { gap: 4px; font-size: 7px; }
+  .enrollment-create-fields :is(select, input) { min-height: 25px; padding: 4px 7px; font-size: 7px; }
+  #enrollment-create-form .enrollment-create-actions { display: flex; flex-wrap: nowrap; gap: 5px; padding-top: 7px; }
+  .enrollment-create-hints { font-size: 6px; }
+  .enrollment-create-hints kbd { padding: 1px 3px; }
+  #enrollment-create-form .enrollment-create-actions > button { flex: 0 0 auto; width: auto; min-width: 0; min-height: 24px; padding: 3px 8px; font-size: 7px; }
+  #enrollment-create-form .enrollment-create-actions > button[type="submit"], #enrollment-create-form .enrollment-create-actions > button.button-secondary { min-width: 0; }
+}
 .row-actions > a, .row-actions > button { margin: 0; }
 .row-actions > details { display: inline-block; margin: 0; border: 0; background: transparent; }
 .row-actions > details > summary { min-height: 32px; padding: 2px 0; border: 0; font-size: 13px; }
@@ -891,6 +907,7 @@ dialog .calendar-event-entry,
 .person-photo-copy strong { color: var(--text); font-size: 11px; font-weight: 600; }
 .person-photo-copy small { color: var(--text-tertiary); font-size: 9px; }
 .person-photo-button { position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-height: 28px; padding: 5px 9px; border: 1px solid var(--separator); border-radius: 6px; background: var(--surface); color: var(--text-secondary); font-size: 9px; font-weight: 550; cursor: pointer; }
+dialog form label.person-photo-button { width: auto; }
 .person-photo-button:hover { border-color: var(--separator-strong); color: var(--text); }
 .person-photo-button input { position: absolute; width: 1px; height: 1px; min-width: 1px; min-height: 1px; opacity: 0; }
 .person-dialog .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
@@ -923,6 +940,28 @@ dialog .calendar-event-entry,
   .person-create-dialog .person-dialog-actions { display: flex; width: auto; margin-inline: -22px !important; padding: 12px 22px; }
   .person-create-dialog .person-dialog-actions > button { width: auto; min-height: 34px; padding-inline: 14px; font-size: 12px; }
   .person-create-dialog .person-dialog-hints { font-size: 11px; }
+}
+@media (max-width: 600px) {
+  .person-create-dialog { width: min(292px, calc(100vw - 32px)); min-width: 0; max-width: min(292px, calc(100vw - 32px)); padding: 0; border-radius: 9px; }
+  .person-create-dialog > .person-dialog-heading { gap: 8px; margin: 0; padding: 8px 12px 6px; }
+  .person-create-dialog .person-dialog-heading strong { font-size: 10px; }
+  .person-create-dialog .person-dialog-heading small { font-size: 7px; }
+  .person-create-dialog .person-dialog-heading .icon-action { width: 15px; height: 15px; min-height: 15px; flex-basis: 15px; padding: 1px; }
+  .person-create-dialog #person-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px !important; padding: 0 11px; }
+  .person-create-dialog .person-photo-upload { display: flex; gap: 6px; padding: 3px 6px; border-radius: 6px; }
+  .person-create-dialog .person-photo-avatar { width: 21px; height: 21px; flex-basis: 21px; }
+  .person-create-dialog .person-photo-copy strong { font-size: 7px; }
+  .person-create-dialog .person-photo-copy small { font-size: 6px; }
+  .person-create-dialog .person-photo-button { min-height: 20px; padding: 3px 5px; font-size: 6px; }
+  .person-create-dialog.person-dialog .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 4px 7px !important; }
+  .person-create-dialog .form-grid > label { gap: 2px; font-size: 7px; }
+  .person-create-dialog .form-grid label > .field-caption { min-height: 0 !important; font-size: 7px; }
+  .person-create-dialog .form-grid :is(input, select) { height: 20px; min-height: 20px; padding: 2px 5px; font-size: 7px; }
+  .person-create-dialog .form-grid > label:has(input[name="email"]) { grid-column: 1 / -1; }
+  .person-create-dialog #education-field { display: none; }
+  .person-create-dialog .person-dialog-actions { display: flex; gap: 5px; margin: 0 -11px !important; padding: 5px 11px; }
+  .person-create-dialog .person-dialog-actions > button { width: auto !important; min-height: 22px; padding: 3px 7px; font-size: 7px; }
+  .person-create-dialog .person-dialog-hints { flex: 1 1 auto; min-width: 0; font-size: 5px; white-space: nowrap; }
 }
 .print-only { display: none; }
 .history-bulk-dialog .history-bulk-heading { display: flex; align-items: center; justify-content: flex-start; gap: 13px; margin-bottom: 18px; }
@@ -1063,6 +1102,41 @@ form.panel > label.variation-field { grid-column: 1 / -1; }
   .print-config-grid, .print-option-list { grid-template-columns: minmax(0, 1fr); }
   .print-dialog .print-config-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .print-dialog .print-config-actions button { min-width: 0; }
+}
+@media (min-width: 391px) and (max-width: 600px) {
+  html body dialog.print-dialog { box-sizing: border-box; width: calc(100vw - 48px); min-width: 0; max-width: calc(100vw - 48px); height: min(272px, 90dvh); max-height: 90dvh; padding: 10px 12px 8px; overflow: hidden; border-radius: 10px; transform: translate(-8px, 3px); }
+  .print-dialog[open] { grid-template-rows: auto minmax(0, 1fr); gap: 7px; }
+  .print-dialog-heading { gap: 8px; padding-bottom: 10px !important; }
+  .print-dialog-heading h2 { margin-bottom: 2px; font-size: 9px; }
+  .print-dialog-heading p { font-size: 6px; }
+  .print-dialog-heading .icon-action { width: 16px; height: 16px; min-height: 16px; flex-basis: 16px; padding: 1px; }
+  .print-config { grid-template-columns: minmax(130px, .52fr) minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) auto; align-items: stretch; gap: 7px 10px !important; min-height: 0; }
+  .print-config-main { gap: 5px; }
+  .print-title-field { gap: 3px; font-size: 6px !important; }
+  .print-title-field input { min-height: 24px; padding: 3px 6px; font-size: 7px; }
+  .print-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 6px; }
+  .print-config-grid > label, .print-style-fieldset { font-size: 6px; }
+  .print-config-grid select { min-height: 24px; padding: 3px 5px; font-size: 6px; }
+  .print-dialog .print-fieldset { padding-top: 5px; }
+  .print-dialog .print-fieldset legend, .print-style-fieldset legend { margin-bottom: 2px; font-size: 6px; }
+  .print-dialog .print-fieldset label:not(.print-option), .print-dialog .print-option, .print-dialog .print-style-options label { font-size: 6px; }
+  .print-column-list { max-height: 58px; }
+  .print-dialog .print-option { gap: 6px; padding: 2px 0; }
+  .print-option input { flex-basis: 22px; width: 22px; height: 13px; min-width: 22px; min-height: 13px; background: radial-gradient(circle at 7px 6.5px, #fff 0 4px, transparent 4.5px), var(--surface-tertiary); }
+  .print-option input:checked { background: radial-gradient(circle at 15px 6.5px, #fff 0 4px, transparent 4.5px), var(--accent); }
+  .print-style-options { min-height: 24px; }
+  .print-style-options span { font-size: 6px; }
+  .print-preview { position: static; align-content: start; gap: 5px; padding: 4px 0 0 8px; border: 0; border-left: 1px solid var(--separator); border-radius: 0; background: transparent; }
+  .print-preview-head, .print-preview-count { font-size: 6px; }
+  .print-sheet { width: min(100%, 115px); gap: 5px; padding: 8px; }
+  .print-sheet-title { font-size: calc(7px * var(--preview-font-scale, 1)); }
+  .print-sheet-meta { gap: 3px 5px; font-size: 4px; }
+  .print-sheet-row span { height: 9px; padding: 1px 2px; font-size: calc(4px * var(--preview-font-scale, 1)); line-height: 7px; }
+  .print-sheet-page { font-size: 4px; }
+  .print-dialog .print-config-actions { display: flex; justify-content: flex-end; gap: 5px; padding-top: 6px; }
+  .print-dialog-hints { font-size: 6px; }
+  .print-dialog-hints kbd { padding: 1px 3px; }
+  .print-dialog .print-config-actions > button { flex: 0 0 auto; width: auto; min-width: 0; min-height: 24px; padding: 3px 8px; font-size: 7px; }
 }
 #print-meta { margin: 0 0 18px; padding: 0 0 12px; border-bottom: 2px solid var(--accent); }
 .print-meta-title { margin-bottom: 8px; font-size: 18px; font-weight: 700; }
@@ -1353,6 +1427,14 @@ html body dialog.stock-item-dialog .stock-item-actions > button { min-width: 0; 
 #uniform-dialog #uniform-form .uniform-form-actions, #uniform-swap-dialog #uniform-swap-form .uniform-form-actions { grid-column: 1 / -1; justify-content: flex-end; gap: 5px; margin: 0 -13px; padding: 7px 13px 9px; border-top: 1px solid var(--separator); }
 .uniform-form-actions > button { min-height: 24px; padding: 3px 9px; font-size: 7px; }
 .uniform-form-actions > .modal-cancel { border: 1px solid var(--separator); background: var(--surface); color: var(--text-secondary); box-shadow: none; }
+html body dialog.uniform-return-dialog { box-sizing: border-box; width: min(308px, calc(90vw - 24px)); min-width: 0; max-width: min(308px, calc(90vw - 24px)); padding: 0; border: 1px solid var(--separator); border-radius: 11px; background: var(--surface); color: var(--text); box-shadow: 0 20px 64px #0009; }
+html body #uniform-return-dialog > .uniform-dialog-heading { margin: 0; }
+#uniform-return-dialog #uniform-return-form { display: grid; gap: 9px; margin: 0; padding: 11px 13px 0; border: 0; background: transparent; box-shadow: none; }
+#uniform-return-dialog #uniform-return-form > label { display: grid; gap: 4px; color: var(--text-secondary); font-size: 7px; }
+#uniform-return-dialog #uniform-return-form select, #uniform-return-dialog #uniform-return-form textarea { width: 100%; min-height: 25px; padding: 5px 7px; font-size: 7px; }
+#uniform-return-dialog #uniform-return-form textarea { min-height: 54px; resize: vertical; }
+html body #uniform-return-dialog #uniform-return-form .uniform-form-actions { display: flex; grid-template-columns: none; justify-content: flex-end; gap: 5px; margin: 0 -13px; padding: 7px 13px 9px; border-top: 1px solid var(--separator); }
+html body #uniform-return-dialog #uniform-return-form .uniform-form-actions > button { flex: 0 0 auto; width: auto; min-width: 0; min-height: 24px; padding: 3px 9px; font-size: 7px; }
 @media (max-width: 600px) { .stock-movement-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stock-movement-material { grid-column: 1 / -1; } .stock-movement-form #distribution-fields { grid-template-columns: minmax(0, 1fr); } }
 .lesson-plan-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: -10px 0 14px; color: var(--text-tertiary); font-size: 9px; }
 .lesson-plan-breadcrumb a { color: var(--text-secondary); text-decoration: none; }
