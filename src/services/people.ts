@@ -49,6 +49,21 @@ function toPerson(entry: Record<string, unknown>): Person {
   };
 }
 
+function ageAtToday(birth: string | null | undefined): number | null {
+  if (!birth) return null;
+  const date = String(birth).slice(0, 10);
+  const born = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(born.getTime()) || born.toISOString().slice(0, 10) !== date) return null;
+  const today = new Date();
+  let age = today.getUTCFullYear() - born.getUTCFullYear();
+  if (today.getUTCMonth() < born.getUTCMonth() || (today.getUTCMonth() === born.getUTCMonth() && today.getUTCDate() < born.getUTCDate())) age -= 1;
+  return age >= 0 ? age : null;
+}
+
+export function requireEducatorAge(birth: string | null | undefined): void {
+  if ((ageAtToday(birth) ?? -1) < 16) throw new BusinessError('Professor ou educador deve ter pelo menos 16 anos.');
+}
+
 export async function search(
   db: Database,
   unit: number,
@@ -80,6 +95,7 @@ export async function requirePerson(db: Database, unit: number, id: number): Pro
 
 async function createPersonImpl(db: Database, unit: number, input: PersonInput): Promise<Person> {
   await requireUnit(db, unit);
+  if (input.category.trim() === 'Professor') requireEducatorAge(input.birth);
   const id = await scalar<number>(db, sql`
     INSERT INTO people(unit, category, name, email, phone, birth, education, contract)
     VALUES (${unit}, ${input.category.trim()}, ${input.name.trim()}, ${clean(input.email)}, ${clean(input.phone)},
@@ -93,6 +109,7 @@ async function updatePersonImpl(db: Database, unit: number, id: number, input: P
   if (current.category !== input.category) {
     throw new BusinessError('A categoria deste cadastro não pode ser alterada sem revisar seus vínculos. Remova os vínculos ou crie outro cadastro.');
   }
+  if (input.category.trim() === 'Professor') requireEducatorAge(input.birth);
   await db.execute(sql`
     UPDATE people SET category = ${input.category.trim()}, name = ${input.name.trim()}, email = ${clean(input.email)},
       phone = ${clean(input.phone)}, birth = ${input.birth ?? ''},
@@ -119,6 +136,7 @@ async function changeRoleImpl(db: Database, unit: number, id: number, role: stri
     if (currentRoles.includes('Aluno') || currentRoles.includes('Fornecedor')) {
       throw new BusinessError('Não é possível tornar educador alguém com papel Aluno ou Fornecedor. Altere o papel atual antes de continuar.');
     }
+    requireEducatorAge(person.birth);
   }
   if (role === 'Aluno' && person.birth.trim() === '') throw new BusinessError('Complete o nascimento antes de vincular como participante.');
   if (person.category !== role) {
@@ -134,6 +152,7 @@ async function addRolesImpl(db: Database, unit: number, id: number, input: strin
   for (const role of input) {
     if (!PERSON_ROLES.includes(role as (typeof PERSON_ROLES)[number])) throw new BusinessError('Papel inválido. Escolha um dos papéis disponíveis na lista.');
     if (role === 'Aluno' && person.birth.trim() === '') throw new BusinessError('Complete o nascimento antes de vincular como participante.');
+    if (role === 'Professor') requireEducatorAge(person.birth);
     await db.execute(sql`INSERT INTO person_roles(person, role) VALUES (${id}, ${role}) ON CONFLICT DO NOTHING`);
   }
   return roles(db, unit, id);

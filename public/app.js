@@ -99,6 +99,7 @@ const modalTriggers = {
   "novo-lancamento-historico":"[data-open-history-bulk]",
 };
 const editModalTriggers = {
+  papel:"data-change-role",
   academico:"data-edit-academic",
   calendario:"data-edit-calendar",
   horario:"data-edit-schedule",
@@ -424,31 +425,35 @@ const printFilterText = () => {
 function updatePrintMeta(settings=lastPrintSettings||{}) {
   const meta=document.querySelector("#print-meta");
   if(!meta)return;
-  const unit=units.find(item=>item.id===currentUnit);
-  const now=new Date();
+  const footer=document.querySelector("#print-footer");
   const title=String(settings.title||currentDocumentTitle()).trim();
-  const pieces=[];
-  if(settings.includeDate!==false){pieces.push(`<span><strong>Data:</strong> ${esc(now.toLocaleDateString("pt-BR"))}</span>`);pieces.push(`<span><strong>Hora:</strong> ${esc(now.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}))}</span>`);}
-  if(settings.includeUser!==false&&auth?.name)pieces.push(`<span><strong>Usuário:</strong> ${esc(auth.name)}</span>`);
-  if(settings.includeUnit!==false&&unit)pieces.push(`<span><strong>Unidade:</strong> ${esc(unit.name)}</span>`);
-  const filters=printFilterText();
-  if(filters&&settings.includeFilters!==false)pieces.push(`<span><strong>Filtros:</strong> ${esc(filters)}</span>`);
-  meta.innerHTML=`<div class="print-meta-title">${esc(title)}</div><div class="print-meta-grid">${pieces.join("")}</div>`;
+  const issuedAt=settings.issuedAt instanceof Date?settings.issuedAt:new Date();
+  const date=issuedAt.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  const time=issuedAt.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  const issued=`${date} às ${time}`;
+  const total=settings.recordCount??printRecordCount();
+  meta.innerHTML=`<div class="print-meta-brand">NOW — Gestão de Projetos Sociais</div><div class="print-meta-title">${esc(title)}</div><div class="print-meta-date">${esc(date)} · ${time}</div>`;
+  if(footer)footer.innerHTML=`<span class="print-footer-total">Total de registros: ${total}</span><span class="print-footer-user">Usuário: ${esc(auth?.name||"—")}</span><span class="print-footer-page">Página <i></i></span><span class="print-footer-issue">Emitido em ${esc(issued)}</span>`;
+}
+function printRecordCount() {
+  const tables=[...document.querySelectorAll("#app table tbody")];
+  if(tables.length)return tables.reduce((total,body)=>total+[...body.querySelectorAll("tr")].filter(row=>row.querySelector("td")&&!row.querySelector("td[colspan]")&&!row.classList.contains("empty-row")).length,0);
+  return 1;
 }
 function applyPrintSettings(settings) {
   lastPrintSettings=settings;
   let style=document.querySelector("#print-style");
   if(!style){style=document.createElement("style");style.id="print-style";document.head.append(style);}
-  const accent=/^#[0-9a-f]{6}$/i.test(settings.accent||"")?settings.accent:"#2563eb";
+  const accent="#2563eb";
   const orientation=settings.orientation==="landscape"?"landscape":"portrait";
   const fontSize=Number(settings.fontSize)||12;
   const margin=Number(settings.margin)||12;
-  const rules=[`@page { size: A4 ${orientation}; margin: ${margin}mm; }`];
+  const rules=[`@page { size: A4 ${orientation}; margin: ${margin}mm ${margin}mm ${Math.max(margin,22)}mm; }`];
   if(settings.columnCount){
     const visible=new Set((settings.columns||[]).map(Number));
     for(let index=0;index<settings.columnCount;index+=1)if(!visible.has(index))rules.push(`@media print { #app table[data-print-target] th:nth-child(${index+1}), #app table[data-print-target] td:nth-child(${index+1}) { display: none !important; } }`);
   }
-  rules.push(`@media print { body { font-size: ${fontSize}px; } :root { --accent: ${accent}; --accent-soft: color-mix(in srgb, ${accent} 14%, white); } #print-meta { border-color: ${accent}; } }`);
+  rules.push(`@media print { body { font-size: ${fontSize}px; } :root { --accent: ${accent}; --accent-soft: color-mix(in srgb, ${accent} 14%, white); } }`);
   style.textContent=rules.join("\n");
   updatePrintMeta(settings);
 }
@@ -464,6 +469,10 @@ function openPrintDialog(defaults={}) {
   const current=lastPrintSettings||{};
   const checkedColumns=new Set(current.tableSignature===tableSignature?current.columns||[]:headers.map((_,index)=>index).filter(index=>headers[index].toUpperCase()!=="AÇÕES"));
   const title=defaults.title||currentDocumentTitle();
+  const printIssuedAt=new Date();
+  const printDate=printIssuedAt.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  const printTime=printIssuedAt.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  const recordCount=canChooseColumns?rows.length:defaults.plan?1:printRecordCount();
   const orientation=defaults.orientation||current.orientation||"portrait";
   const plan=defaults.plan;
   const planPreview=plan?`<dl class="print-sheet-plan">${[
@@ -472,16 +481,9 @@ function openPrintDialog(defaults={}) {
     ["Habilidades",plan.bnccSkills?.join(" · ")],["Metodologia",plan.methodology],["Atividades",plan.activities]
   ].filter(([,value])=>value).map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`:"";
   const printStyle=current.style==="mono"?"mono":"accent";
-  const accentColor=/^#[0-9a-f]{6}$/i.test(current.accent||"")?current.accent:"#2563eb";
   const printAccent=style=>style==="mono"?"#3f3f46":"#2563eb";
-  const checkbox=(name,label,checked=true)=>`<label class="print-option"><input type="checkbox" name="${name}" ${checked?"checked":""}><span>${esc(label)}</span></label>`;
   const columns=canChooseColumns?`<fieldset class="print-fieldset print-columns"><legend>Colunas incluídas</legend><div class="print-option-list print-column-list">${headers.map((header,index)=>`<label class="print-option"><input type="checkbox" name="columns" value="${index}" ${checkedColumns.has(index)?"checked":""}><span>${esc(header)}</span></label>`).join("")}</div></fieldset>`:"";
-  const sampleRows=table&&headers.length?`<div class="print-sheet-row print-sheet-row-head" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((header,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(header)}</span>`).join("")}</div>${rows.slice(0,2).map(row=>`<div class="print-sheet-row" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((_,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(row.cells[index]?.textContent?.trim()||"—")}</span>`).join("")}</div>`).join("")}`:"";
-  const previewMeta=[];
-  if(current.includeDate!==false)previewMeta.push("Data e hora");
-  if(current.includeUser!==false&&auth?.name)previewMeta.push("Usuário");
-  if(current.includeUnit!==false&&units.find(item=>item.id===currentUnit))previewMeta.push("Unidade");
-  if(current.includeFilters!==false&&printFilterText())previewMeta.push("Filtros");
+  const sampleRows=table&&headers.length?`<div class="print-sheet-row print-sheet-row-head" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((header,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(header)}</span>`).join("")}</div>${rows.slice(0,1).map(row=>`<div class="print-sheet-row" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((_,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(row.cells[index]?.textContent?.trim()||"—")}</span>`).join("")}</div>`).join("")}`:"";
   const summary=canChooseColumns?`${rows.length} ${rows.length===1?"linha":"linhas"} · ${checkedColumns.size} ${checkedColumns.size===1?"coluna":"colunas"}`:"";
   const dialog=document.createElement("dialog");
   dialog.className=plan?"print-dialog print-dialog--plan":"print-dialog";
@@ -499,19 +501,17 @@ function openPrintDialog(defaults={}) {
           <label>Tamanho do texto<select name="fontSize"><option value="10" ${current.fontSize==="10"?"selected":""}>Compacto</option><option value="12" ${!current.fontSize||current.fontSize==="12"?"selected":""}>Normal</option><option value="14" ${current.fontSize==="14"?"selected":""}>Ampliado</option></select></label>
           <fieldset class="print-style-fieldset"><legend>Estilo</legend><div class="print-style-options"><label><input type="radio" name="style" value="accent" ${printStyle==="accent"?"checked":""}><span>Acento</span></label><label><input type="radio" name="style" value="mono" ${printStyle==="mono"?"checked":""}><span>Mono</span></label></div></fieldset>
         </div>
-        <fieldset class="print-fieldset"><legend>Informações do cabeçalho</legend><div class="print-option-list print-meta-options">${checkbox("includeDate","Data e hora",current.includeDate!==false)}${checkbox("includeUser","Usuário",current.includeUser!==false&&Boolean(auth?.name))}${checkbox("includeUnit","Unidade",current.includeUnit!==false&&Boolean(units.find(item=>item.id===currentUnit)))}${checkbox("includeFilters","Filtros aplicados",current.includeFilters!==false&&Boolean(printFilterText()))}</div></fieldset>
-        <label class="print-accent-field">Cor de destaque<input type="color" name="accent" value="${esc(accentColor)}"></label>
         ${columns}
       </div>
       <aside class="print-preview" aria-label="Prévia da impressão">
         <div class="print-preview-head"><span>Prévia</span><span class="print-preview-count">${esc(summary)}</span></div>
-        <div class="print-sheet" data-orientation="${orientation}">
-          <div class="print-sheet-brand"><span></span><span></span></div>
+        <div class="print-sheet-viewport"><div class="print-sheet" data-orientation="${orientation}">
+          <div class="print-sheet-brand">NOW — Gestão de Projetos Sociais</div>
           <strong class="print-sheet-title">${esc(title)}</strong>
-          <div class="print-sheet-meta">${previewMeta.map(item=>`<span>${esc(item)}</span>`).join("")}</div>
+          <div class="print-sheet-meta">${esc(printDate)} · ${printTime}</div>
           ${planPreview||(sampleRows&&canChooseColumns?`<div class="print-sheet-table">${sampleRows}</div>`:`<div class="print-sheet-lines"><i></i><i></i><i></i><i></i><i></i><i></i></div>`)}
-          <span class="print-sheet-page">A4 · ${orientation==="landscape"?"Paisagem":"Retrato"}</span>
-        </div>
+          <footer class="print-sheet-footer"><span>Total de registros: ${recordCount}</span><span>Usuário: ${esc(auth?.name||"—")}</span><span>Página 1</span><span>Emitido em ${esc(printDate)} às ${printTime}</span></footer>
+        </div></div>
       </aside>
       <div class="actions print-config-actions"><span class="print-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> imprimir <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Imprimir</button></div>
     </form>`;
@@ -527,17 +527,12 @@ function openPrintDialog(defaults={}) {
     preview.dataset.orientation=previewOrientation;
     const style=form.elements.style.value;
     preview.dataset.style=style;
-    preview.style.setProperty("--preview-accent",style==="mono"?printAccent(style):form.elements.accent.value);
+    preview.style.setProperty("--preview-accent",printAccent(style));
     preview.style.setProperty("--preview-font-scale",Number(form.elements.fontSize.value)/12);
     preview.style.setProperty("--preview-margin",({"8":"14px","12":"18px","20":"23px"})[form.elements.margin.value]||"18px");
-    dialog.querySelector(".print-sheet-page").textContent=`A4 · ${previewOrientation==="landscape"?"Paisagem":"Retrato"}`;
     previewTitle.textContent=form.elements.title.value.trim()||"Documento";
-    const metaLabels=[];
-    if(form.elements.includeDate.checked)metaLabels.push("Data e hora");
-    if(form.elements.includeUser.checked&&auth?.name)metaLabels.push("Usuário");
-    if(form.elements.includeUnit.checked&&units.find(item=>item.id===currentUnit))metaLabels.push("Unidade");
-    if(form.elements.includeFilters.checked&&printFilterText())metaLabels.push("Filtros");
-    dialog.querySelector(".print-sheet-meta").innerHTML=metaLabels.map(item=>`<span>${esc(item)}</span>`).join("");
+    dialog.querySelector(".print-sheet-meta").textContent=`${printDate} · ${printTime}`;
+    dialog.querySelector(".print-sheet-footer").innerHTML=`<span>Total de registros: ${canChooseColumns?rows.length:recordCount}</span><span>Usuário: ${esc(auth?.name||"—")}</span><span>Página 1</span><span>Emitido em ${esc(printDate)} às ${printTime}</span>`;
     if(canChooseColumns){
       dialog.querySelectorAll(".print-sheet-row").forEach(row=>[...row.children].forEach((cell,index)=>cell.hidden=!selected.includes(index)));
       dialog.querySelectorAll(".print-sheet-row").forEach(row=>row.style.setProperty("--preview-columns",Math.max(1,selected.length)));
@@ -550,9 +545,13 @@ function openPrintDialog(defaults={}) {
     event.preventDefault();
     const form=event.target;
     const data=Object.fromEntries(new FormData(form));
+    const emittedAt=new Date();
+    const emittedDate=emittedAt.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+    const emittedTime=emittedAt.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+    dialog.querySelector(".print-sheet-meta").textContent=`${emittedDate} · ${emittedTime}`;
+    dialog.querySelector(".print-sheet-footer").innerHTML=`<span>Total de registros: ${canChooseColumns?rows.length:recordCount}</span><span>Usuário: ${esc(auth?.name||"—")}</span><span>Página 1</span><span>Emitido em ${esc(emittedDate)} às ${emittedTime}</span>`;
     if(canChooseColumns)table.setAttribute("data-print-target","");
-    applyPrintSettings({title:data.title,orientation:data.orientation,fontSize:data.fontSize,style:data.style,accent:data.accent||printAccent(data.style),margin:data.margin,
-      includeDate:form.elements.includeDate.checked,includeUser:form.elements.includeUser.checked,includeUnit:form.elements.includeUnit.checked,includeFilters:form.elements.includeFilters.checked,
+    applyPrintSettings({title:data.title,orientation:data.orientation,fontSize:data.fontSize,style:data.style,margin:data.margin,recordCount:canChooseColumns?rows.length:recordCount,issuedAt:emittedAt,
       columnCount:canChooseColumns?headers.length:0,columns:canChooseColumns?[...form.querySelectorAll('[name="columns"]:checked')].map(input=>Number(input.value)):[],tableSignature:canChooseColumns?tableSignature:""});
     dialog.close();
     if(typeof defaults.onPrint==="function")defaults.onPrint();
@@ -669,9 +668,9 @@ function connectionState(text, ok) {
 
 const navGroups = {
   "Início": [["inicio","Visão geral"],["unidades","Resumo da unidade"]],
-  "Pessoas e turmas": [["anos?tab=educadores","Educadores"],["alunos","Participantes"],["pessoas","Responsáveis"],["turmas","Turmas e Oficinas"]],
+  "Pessoas e turmas": [["anos?tab=educadores","Educadores"],["alunos","Participantes"],["pessoas","Responsáveis"]],
   "Inscrições": [["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
-  "Pedagógico": [["calendario","Calendário Letivo"],["calendario?tab=schedules","Horários"],["aulas","Planejamento de Aulas"],["revisao","Revisão Pedagógica"],["diario","Diário de Classe"],["resultados","Resultados"],["galeria","Galeria de Mídias"]],
+  "Pedagógico": [["calendario","Calendário Letivo"],["calendario?tab=schedules","Horários"],["aulas","Planejamento de Aulas"]],
   "Almoxarifado": [["almox-materiais","Materiais"],["almox-movimentos","Movimentos"],["almox-solicitacoes","Solicitações"],["almox-estoque","Estoque"]],
   "Sistema e API": [["status","Status da Plataforma"],["manutencao","Resete Operacional"]],
   "Administração": [["usuarios","Usuários"],["convites","Convites"],["solicitacoes","Solicitações de Acesso"],["perfis","Perfis"],["permissoes","Permissões"],["auditoria","Auditoria"]]
@@ -692,7 +691,7 @@ const routeTitles = {
 const currentRouteKey = () => resolveRoute().route;
 const currentDocumentTitle = () => {
   const route=currentRouteKey();
-  const sectionTitles={matriculas:"Matrículas","historico-unidade":"Histórico"};
+  const sectionTitles={alunos:params().has("student")?"Ficha do participante":"Lista de participantes",pessoas:"Lista de pessoas e responsáveis",matriculas:"Matrículas","historico-unidade":"Histórico"};
   return sectionTitles[route]||$("#app h1")?.innerText?.trim()||document.title||"Documento";
 };
 
@@ -1255,10 +1254,12 @@ function openRoleDialog(button) {
   const id=Number(button.dataset.changeRole);
   const name=button.dataset.name||"Participante";
   const current=button.dataset.category||"Aluno";
+  const birth=button.dataset.birth||"";
+  const canBeEducator=(ageFromBirth(birth)??-1)>=16;
   const descriptions={"Aluno":"Turmas, matrículas e documentos","Responsável":"Vínculo e autorização do aluno","Professor":"Educador nas matérias","Voluntário":"Apoio em atividades","Funcionário":"Equipe da unidade","Fornecedor":"Serviços e materiais","Outro":"Demais vínculos"};
   const dialog=document.createElement("dialog");
   dialog.className="role-dialog";
-  dialog.innerHTML=`<header class="role-dialog-heading"><div><strong>Alterar papel</strong><small>${esc(name)} — ${esc(current==="Aluno"?"Participante (aluno)":current)}</small></div><button type="button" class="icon-action" data-close aria-label="Fechar">${icons.close}</button></header><form data-no-return="true"><fieldset class="role-picker"><legend>Novo papel principal *</legend><div class="role-grid">${personRoleOptions.map(role=>`<label class="role-card"><input type="radio" name="role" value="${role}" ${role===current?"checked":""} required><span><strong>${esc(role==="Aluno"?"Participante (aluno)":role)}</strong><small>${esc(descriptions[role]||"")}</small></span></label>`).join("")}</div></fieldset><p class="role-dialog-note">Histórico, matrículas e documentos são preservados.</p><div class="actions role-dialog-actions"><span class="role-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary" data-cancel>Cancelar</button><button>Salvar papel</button></div></form>`;
+  dialog.innerHTML=`<header class="role-dialog-heading"><div><strong>Alterar papel</strong><small>${esc(name)} — ${esc(current==="Aluno"?"Participante (aluno)":current)}</small></div><button type="button" class="icon-action" data-close aria-label="Fechar">${icons.close}</button></header><form data-no-return="true"><fieldset class="role-picker"><legend>Novo papel principal *</legend><div class="role-grid">${personRoleOptions.map(role=>`<label class="role-card"><input type="radio" name="role" value="${role}" ${role===current?"checked":""} ${role==="Professor"&&!canBeEducator?"disabled":""} required><span><strong>${esc(role==="Aluno"?"Participante (aluno)":role)}</strong><small>${esc(descriptions[role]||"")}</small></span></label>`).join("")}</div></fieldset><p class="role-dialog-note">Professor ou educador precisa ter 16 anos ou mais. Histórico, matrículas e documentos são preservados.</p><div class="actions role-dialog-actions"><span class="role-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary" data-cancel>Cancelar</button><button>Salvar papel</button></div></form>`;
   document.body.append(dialog);
   dialog.onclose=()=>dialog.remove();
   dialog.querySelectorAll("[data-cancel], [data-close]").forEach(cancel=>cancel.onclick=()=>dialog.close());
@@ -1273,7 +1274,7 @@ function openRoleDialog(button) {
       else location.hash=`pessoas?category=${encodeURIComponent(role)}`;
     } catch(error) { reportError(error); }
   };
-  dialog.showModal();
+  showRoutedDialog(dialog,"modal",`editar-papel-${id}`);
   dialog.querySelector('input[name="role"]:checked')?.focus({preventScroll:true});
 }
 
@@ -1887,10 +1888,10 @@ async function peoplePage() {
     const hasContact=Boolean(person.phone||person.email);
     return (!category||person.category===category)&&matchMissing(contact,hasContact)&&matchMissing(birth,person.birth)&&matchMissing(email,person.email)&&matchMissing(photo,person.hasPhoto);
   });
-  const rows=visible.map(person=>`<tr><td>${esc(person.category)}</td><td>${esc(person.name)}</td><td>${esc(person.phone||"—")}</td><td class="row-actions"><a class="icon-action" href="#${person.category==="Aluno"?`alunos?student=${person.id}`:`pessoas?person=${person.id}&edit=1`}" aria-label="Abrir ficha de ${esc(person.name)}" title="Abrir ficha">${icons.profile}</a><button type="button" class="icon-action" data-change-role="${person.id}" data-name="${esc(person.name)}" data-category="${esc(person.category||"Outro")}" aria-label="Alterar papel de ${esc(person.name)}" title="Alterar papel">${icons.roles}</button></td></tr>`).join("");
+  const rows=visible.map(person=>`<tr><td>${esc(person.category)}</td><td>${esc(person.name)}</td><td>${esc(person.phone||"—")}</td><td class="row-actions"><a class="icon-action" href="#${person.category==="Aluno"?`alunos?student=${person.id}`:`pessoas?person=${person.id}&edit=1`}" aria-label="Abrir ficha de ${esc(person.name)}" title="Abrir ficha">${icons.profile}</a><button type="button" class="icon-action" data-change-role="${person.id}" data-name="${esc(person.name)}" data-birth="${esc(person.birth||"")}" data-category="${esc(person.category||"Outro")}" aria-label="Alterar papel de ${esc(person.name)}" title="Alterar papel">${icons.roles}</button></td></tr>`).join("");
   const actions=`<div class="actions page-heading-actions people-heading-actions"><button type="button" class="icon-action" data-toggle-person-form aria-label="Cadastrar ou complementar pessoa" title="Cadastrar ou complementar" aria-expanded="false" aria-controls="person-form">${icons.plus}</button><button type="button" class="icon-action" data-print-people aria-label="Imprimir lista de pessoas e responsáveis" title="Imprimir">${icons.print}</button></div>`;
   const filterForm=`<form class="filter-panel" id="people-filter"><label>Categoria<select name="category"><option value="">Todas</option>${personRoleOptions.map(item=>`<option ${category===item?"selected":""}>${item}</option>`).join("")}</select></label><label>Contato<select name="contact"><option value="">Todos</option><option value="com" ${contact==="com"?"selected":""}>Com contato</option><option value="sem" ${contact==="sem"?"selected":""}>Sem contato</option></select></label><label>Nascimento<select name="birth"><option value="">Todos</option><option value="com" ${birth==="com"?"selected":""}>Informado</option><option value="sem" ${birth==="sem"?"selected":""}>Pendente</option></select></label><label>E-mail<select name="email"><option value="">Todos</option><option value="com" ${email==="com"?"selected":""}>Com e-mail</option><option value="sem" ${email==="sem"?"selected":""}>Sem e-mail</option></select></label><label>Foto<select name="photo"><option value="">Todas</option><option value="com" ${photo==="com"?"selected":""}>Com foto</option><option value="sem" ${photo==="sem"?"selected":""}>Sem foto</option></select></label></form>`;
-  const dialog=`<dialog id="person-dialog" class="person-dialog${selected?"":" person-create-dialog"}" aria-labelledby="person-dialog-title"><header class="person-dialog-heading"><div><strong id="person-dialog-title">${selected?"Editar pessoa":"Cadastrar pessoa"}</strong><small>${selected?"Atualize os dados do vínculo.":"Responsável, educador ou outro vínculo"}</small></div><button type="button" class="icon-action" data-close-person aria-label="Fechar">${icons.close}</button></header><form class="stacked-form application-quick-form" id="person-form" data-person="${selected?.id||""}">${photoField("photo","Foto da pessoa",selected,currentUnit,selected?.hasPhoto?"Envie uma foto para substituir a atual.":"JPEG, PNG ou WebP · até 2 MB.")}<div class="form-grid"><label>Categoria *<select name="category" required>${personRoleOptions.filter(item=>item!=="Aluno").map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,`${value(selected?.name)} placeholder="Nome completo"`)}${input("phone","Contato","tel",true,`${value(selected?.phone)} placeholder="(00) 90000-0000"`)}${input("birth","Nascimento","date",true,`${value(selected?.birth)} placeholder="dd/mm/aaaa"`)}${input("email","E-mail","email",false,`${value(selected?.email)} placeholder="nome@exemplo.org"`)}<label id="education-field">Formação do educador<input name="education" type="text" ${value(selected?.education)}></label></div><div class="actions person-dialog-actions"><span class="person-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> ${selected?"salvar":"cadastrar"} <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel" data-close-person>Cancelar</button><button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button></div></form></dialog>`;
+  const dialog=`<dialog id="person-dialog" class="person-dialog${selected?"":" person-create-dialog"}" aria-labelledby="person-dialog-title"><header class="person-dialog-heading"><div><strong id="person-dialog-title">${selected?"Editar pessoa":"Cadastrar pessoa"}</strong><small>${selected?"Atualize os dados do vínculo.":"Responsável, educador ou outro vínculo"}</small></div><button type="button" class="icon-action" data-close-person aria-label="Fechar">${icons.close}</button></header><form class="stacked-form application-quick-form" id="person-form" data-person="${selected?.id||""}">${photoField("photo","Foto da pessoa",selected,currentUnit,selected?.hasPhoto?"Envie uma foto para substituir a atual.":"JPEG, PNG ou WebP · até 2 MB.")}<div class="form-grid"><label>Categoria *<select name="category" required>${personRoleOptions.filter(item=>item!=="Aluno").map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,`${value(selected?.name)} placeholder="Nome completo"`)}${input("phone","Contato","tel",true,`${value(selected?.phone)} placeholder="(00) 90000-0000"`)}${input("birth","Nascimento","date",true,`${value(selected?.birth)} placeholder="dd/mm/aaaa"`)}<small id="person-age-note" class="person-age-note" hidden>Professor ou educador só pode ter 16 anos ou mais.</small>${input("email","E-mail","email",false,`${value(selected?.email)} placeholder="nome@exemplo.org"`)}<label id="education-field">Formação do educador<input name="education" type="text" ${value(selected?.education)}></label></div><div class="actions person-dialog-actions"><span class="person-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> ${selected?"salvar":"cadastrar"} <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel" data-close-person>Cancelar</button><button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button></div></form></dialog>`;
   return `<div class="page-heading people-page-heading"><div><h1><span class="title-long">Pessoas e responsáveis</span><span class="title-short">Pessoas</span></h1></div>${filterForm}${actions}</div>`+table(["Categoria","Pessoa","Contato","Ações"],rows)+dialog;
 }
 
@@ -1996,7 +1997,7 @@ async function studentsPage() {
     const contactMatch=!contactFilter||(contactFilter==="com"?hasContact:contactFilter==="sem"?!hasContact:true);
     return ageInRange(item.age)&&guardianMatch&&contactMatch;
   });
-  const rows=visibleStudents.map(item=>{const age=item.age??ageFromBirth(item.birth);return `<tr><td>${esc(item.name)}</td><td>${age??"—"}</td><td>${esc(item.phone||"—")}</td><td>${esc(item.motherName||item.fatherName||"—")}</td><td class="row-actions"><a class="icon-action" href="#alunos?student=${item.id}" aria-label="Abrir ficha de ${esc(item.name)}" title="Abrir ficha">${icons.profile}</a><button type="button" class="icon-action" data-change-role="${item.id}" data-name="${esc(item.name)}" data-category="${esc(item.category||"Aluno")}" aria-label="Alterar papel de ${esc(item.name)}" title="Alterar papel">${icons.roles}</button></td></tr>`;}).join("");
+  const rows=visibleStudents.map(item=>{const age=item.age??ageFromBirth(item.birth);return `<tr><td>${esc(item.name)}</td><td>${age??"—"}</td><td>${esc(item.phone||"—")}</td><td>${esc(item.motherName||item.fatherName||"—")}</td><td class="row-actions"><a class="icon-action" href="#alunos?student=${item.id}" aria-label="Abrir ficha de ${esc(item.name)}" title="Abrir ficha">${icons.profile}</a><button type="button" class="icon-action" data-change-role="${item.id}" data-name="${esc(item.name)}" data-birth="${esc(item.birth||"")}" data-category="${esc(item.category||"Aluno")}" aria-label="Alterar papel de ${esc(item.name)}" title="Alterar papel">${icons.roles}</button></td></tr>`;}).join("");
   if(!studentId){
     const ageOptions=[["","Todas"],["0-5","0 a 5 anos"],["6-10","6 a 10 anos"],["11-14","11 a 14 anos"],["15-17","15 a 17 anos"],["18-","18 anos ou mais"]];
     const filterForm=`<form class="panel filter-panel" id="student-filter"><label>Idade<select name="age">${ageOptions.map(([value,label])=>`<option value="${value}" ${ageFilter===value?"selected":""}>${label}</option>`).join("")}</select></label><label>Responsável<input name="guardian" value="${esc(guardianFilter)}" placeholder="Nome"></label><label>Contato<select name="contact"><option value="">Todos</option><option value="com" ${contactFilter==="com"?"selected":""}>Com contato</option><option value="sem" ${contactFilter==="sem"?"selected":""}>Sem contato</option></select></label><button>Filtrar participantes</button></form>`;
@@ -2444,9 +2445,9 @@ function educatorsPanel(people) {
     const print=`<button type="button" class="icon-action" data-print-report aria-label="Imprimir ficha de ${esc(educator.name)}" title="Imprimir ficha">${icons.print}</button>`;
     return {title:educator.name,content:table(["Dados do educador","Informação"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions>${back}${edit}${print}</div>`};
   }
-  const eligible=people.filter(item=>!["Aluno","Fornecedor"].includes(item.category));
+  const eligible=people.filter(item=>!["Aluno","Fornecedor"].includes(item.category)&&(ageFromBirth(item.birth)??-1)>=16);
   const rows=educators.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.category)}</td><td>${esc(item.phone||item.email||"—")}</td><td class="row-actions"><a class="icon-action" href="/anos?tab=educadores&educator=${item.id}" aria-label="Abrir ficha de ${esc(item.name)}" title="Abrir ficha">${icons.open}</a></td></tr>`).join("");
-  const form=canManage?`<form class="stacked-form application-quick-form educator-create-form" id="educator-form"><div class="educator-create-layout"><label>Pessoa existente *<select name="person" required ${eligible.length?"":"disabled"}><option value="">Selecione uma pessoa</option>${eligible.map(item=>`<option value="${item.id}" data-name="${esc(item.name)}" data-category="${esc(item.category)}" data-contact="${esc(item.phone||item.email||"")}">${esc(item.name)}</option>`).join("")}</select><small>Aluno e Fornecedor não podem ser vinculados como educadores.</small></label><section class="educator-person-preview" aria-live="polite"><span class="educator-preview-label">Dados da pessoa</span><strong data-educator-name>Nenhuma pessoa selecionada</strong><span data-educator-category>Os dados aparecem após a seleção.</span><small data-educator-contact></small></section></div><div class="actions educator-create-actions"><button type="button" class="button-secondary modal-cancel" data-close-educator>Cancelar</button><button type="submit" ${eligible.length?"":"disabled"}>Tornar educador</button></div></form>`:"";
+  const form=canManage?`<form class="stacked-form application-quick-form educator-create-form" id="educator-form"><div class="educator-create-layout"><label>Pessoa existente *<select name="person" required ${eligible.length?"":"disabled"}><option value="">Selecione uma pessoa</option>${eligible.map(item=>`<option value="${item.id}" data-name="${esc(item.name)}" data-category="${esc(item.category)}" data-contact="${esc(item.phone||item.email||"")}">${esc(item.name)}</option>`).join("")}</select><small>Para atuar como educador, a pessoa precisa ter 16 anos ou mais.</small></label><section class="educator-person-preview" aria-live="polite"><span class="educator-preview-label">Dados da pessoa</span><strong data-educator-name>Nenhuma pessoa selecionada</strong><span data-educator-category>Os dados aparecem após a seleção.</span><small data-educator-contact></small></section></div><div class="actions educator-create-actions"><button type="button" class="button-secondary modal-cancel" data-close-educator>Cancelar</button><button type="submit" ${eligible.length?"":"disabled"}>Tornar educador</button></div></form>`:"";
   const dialog=canManage?`<dialog id="educator-dialog" class="settings-dialog educator-dialog" aria-labelledby="educator-dialog-title" aria-describedby="educator-dialog-description"><header class="educator-dialog-heading"><div><strong id="educator-dialog-title">Novo educador</strong><small id="educator-dialog-description">Vincule uma pessoa cadastrada para atuar nas matérias.</small></div><button type="button" class="icon-action" data-close-educator aria-label="Fechar">${icons.close}</button></header>${form}</dialog>`:"";
   return {content:table(["Educador","Categoria","Contato","Ações"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-educator aria-label="Cadastrar educador" title="Cadastrar educador">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir educadores" title="Imprimir educadores">${icons.print}</button></div>`,dialog};
 }
@@ -3121,8 +3122,9 @@ async function bind(route) {
   const lessonPlanDialog=$("#lesson-plan-dialog");
   const lessonPlanDateFilter=$("#lesson-plan-date-filter");
   const lessonRoute=(extra={})=>{const query=new URLSearchParams();const tab=params().get("tab");if(tab&&tab!=="plans")query.set("tab",tab);for(const [key,value] of Object.entries(extra))if(value)query.set(key,value);return `aulas${query.toString()?`?${query}`:""}`;};
+  const openLessonRoute=extra=>{if(!canLeave())return;dirtyForms.clear();const query=new URLSearchParams(lessonRoute(extra).split("?")[1]||"");const target=routePath("aulas",query);if(currentUrl()!==target)history.pushState(null,"",target);activeUrl=currentUrl();void render();};
   if(lessonPlanDateFilter)lessonPlanDateFilter.onchange=()=>{location.hash=lessonRoute({date:lessonPlanDateFilter.elements.date.value});};
-  app.querySelectorAll("[data-open-lesson-plan]").forEach(button=>button.onclick=()=>{location.hash=lessonRoute({new:"1",date:params().get("date")});});
+  app.querySelectorAll("[data-open-lesson-plan]").forEach(button=>button.onclick=()=>openLessonRoute({new:"1",date:params().get("date")}));
   const lessonDialog=$("#lesson-plan-dialog");
   if(lessonDialog){
     const key=params().has("plan")?"plan":"new";
@@ -3147,7 +3149,7 @@ async function bind(route) {
     lessonDialog.oncancel=event=>{event.preventDefault();void closeLesson();};
     showRoutedDialog(lessonDialog,key,params().get(key));
   }
-  app.querySelectorAll("[data-edit-plan]").forEach(button=>button.onclick=()=>{location.hash=lessonRoute({plan:button.dataset.editPlan,date:params().get("date")});});
+  app.querySelectorAll("[data-edit-plan]").forEach(button=>button.onclick=()=>openLessonRoute({plan:button.dataset.editPlan,date:params().get("date")}));
   app.querySelectorAll("[data-print-plan]").forEach(button=>button.onclick=()=>{const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.printPlan));if(plan)openPrintDialog({planId:plan.id,plan,title:plan.title,orientation:"portrait",columns:false,onPrint:()=>printLessonPlan(plan)});});
   app.querySelectorAll("[data-reuse-plan]").forEach(button=>button.onclick=()=>{
     const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.reusePlan));
@@ -4671,7 +4673,7 @@ async function render() {
     const html=accessTab?await accessPage(accessTab):await (renderers[route]||dashboard)();
     if(version!==renderVersion)return;
     app.innerHTML=html;
-    app.insertAdjacentHTML("afterbegin",'<div id="print-meta" class="print-only"></div>');
+    app.insertAdjacentHTML("afterbegin",'<div id="print-meta" class="print-only"></div><footer id="print-footer" class="print-only"></footer>');
     updatePrintMeta();
     await bind(route);
     bindAccess(route);
@@ -5166,7 +5168,7 @@ function enhancePage(route) {
   document.querySelectorAll("[data-uniform-delete]").forEach(button=>button.onclick=async()=>{if(button.disabled||!await confirmActionDialog({title:"Excluir solicitação",message:`Tem certeza que deseja excluir a solicitação de uniforme de <strong>${esc(button.dataset.name||"")}</strong>? Essa ação não pode ser desfeita.`,confirmLabel:"Excluir solicitação",closable:false,stock:true,uniform:true,details:`<div class="confirm-stock-details"><span>Item <strong>${esc(button.dataset.item||"")} (${esc(button.dataset.size||"")})</strong></span><span>Quantidade <strong>${esc(button.dataset.quantity||"")} ${Number(button.dataset.quantity)===1?"unidade":"unidades"}</strong></span></div>`}))return;button.disabled=true;try{await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformDelete}`,{method:"DELETE"});toast("Solicitação de uniforme excluída.");await render();}catch(error){if(error.status===404){toast("A solicitação já foi removida. A lista foi atualizada.");await render();}else{button.disabled=false;reportError(error);}}});
   bindVariationFields(app);
   const categoryField=$('#person-form [name="category"]');
-  if(categoryField){const update=()=>{$("#education-field").hidden=categoryField.value!=="Professor";};categoryField.onchange=update;update();}
+  if(categoryField){const birthField=$('#person-form [name="birth"]'),ageNote=$("#person-age-note");const update=()=>{const isProfessor=categoryField.value==="Professor";$("#education-field").hidden=!isProfessor;const age=ageFromBirth(birthField.value);birthField.setCustomValidity(isProfessor&&(age===null||age<16)?"Professor ou educador deve ter pelo menos 16 anos.":"");ageNote.hidden=!isProfessor;};categoryField.onchange=update;birthField.oninput=update;birthField.onchange=update;update();}
   const diaryFilter=$("#diary-filter");
   if(diaryFilter)diaryFilter.addEventListener("change",event=>{
     if(event.target.name==="hadClass")return;

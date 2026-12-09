@@ -269,27 +269,41 @@ test('filtros de pessoas ficam na página e combinam critérios',async()=>{
   await go('pessoas?category=Aluno&contact=sem&birth=com&email=sem&photo=sem');
   assert.equal(await page.locator('#app .table-wrap tbody tr:visible').count(),2);
 });
-test('impressão permite personalizar metadados, formato e colunas',async()=>{
+test('prévia de impressão ocupa o espaço e não reintroduz opções de cabeçalho',async()=>{
+  await page.setViewportSize({width:1440,height:900});
   await open('alunos');
   await page.locator('[data-print-participants]').click();
   const dialog=page.locator('dialog.print-dialog');await dialog.waitFor();
   assert.match(await dialog.innerText(),/Preparar impressão/);
-  assert.equal(await dialog.locator('[name="includeDate"]').isChecked(),true);
-  assert.equal(await dialog.locator('[name="includeUser"]').isChecked(),true);
-  assert.equal(await dialog.locator('[name="includeUnit"]').isChecked(),true);
+  assert.equal(await dialog.getByText('Informações do cabeçalho').count(),0);
+  assert.equal(await dialog.locator('[name="includeDate"],[name="includeUser"],[name="includeUnit"],[name="includeFilters"],[name="accent"]').count(),0);
   assert.ok(await dialog.locator('[name="columns"]').count()>0);
+  assert.equal(await dialog.locator('.print-sheet-row').count(),2);
+  assert.match(await dialog.locator('.print-sheet-brand').innerText(),/NOW — Gestão de Projetos Sociais/);
+  assert.match(await dialog.locator('.print-sheet-title').innerText(),/Lista de participantes/);
+  assert.match(await dialog.locator('.print-sheet-meta').innerText(),/\d+ de \w+ de \d{4} · \d{2}:\d{2}:\d{2}/);
+  assert.match(await dialog.locator('.print-sheet-footer').innerText(),/Total de registros: 2[\s\S]*Usuário: Teste[\s\S]*Página 1[\s\S]*Emitido em/);
+  assert.equal(await dialog.locator('.print-style-options').evaluate(element=>getComputedStyle(element).boxShadow),'none');
+  const preview=dialog.locator('.print-sheet-viewport'),sheet=dialog.locator('.print-sheet');
+  const previewBox=await preview.boundingBox(),sheetBox=await sheet.boundingBox();
+  assert.ok(sheetBox.width>=previewBox.width-76,`página ${sheetBox.width}px na área ${previewBox.width}px`);
+  assert.ok(await preview.evaluate(element=>element.scrollHeight>element.clientHeight),'a página retrato deve continuar disponível por rolagem interna');
+  await preview.evaluate(element=>element.scrollTop=element.scrollHeight);
+  const footerState=await dialog.locator('.print-sheet-footer').evaluate(element=>{const rect=element.getBoundingClientRect(),viewport=document.querySelector('.print-sheet-viewport').getBoundingClientRect();return {visible:rect.bottom>viewport.top&&rect.top<viewport.bottom,rect:rect.toJSON(),viewport:viewport.toJSON(),scroll:[document.querySelector('.print-sheet-viewport').scrollTop,document.querySelector('.print-sheet-viewport').scrollHeight,document.querySelector('.print-sheet-viewport').clientHeight]};});
+  assert.ok(footerState.visible,`rodapé da prévia fora da área rolável: ${JSON.stringify(footerState)}`);
+  if(process.env.ASU_PRINT_FOOTER_SCREENSHOT)await page.screenshot({path:process.env.ASU_PRINT_FOOTER_SCREENSHOT});
+  await preview.evaluate(element=>element.scrollTop=0);
+  if(process.env.ASU_PRINT_SCREENSHOT)await page.screenshot({path:process.env.ASU_PRINT_SCREENSHOT});
   await dialog.locator('[name="title"]').fill('Lista personalizada');
   await dialog.locator('[name="orientation"]').selectOption('landscape');
-  await dialog.locator('[name="accent"]').fill('#ff0000');
   await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
   await dialog.getByRole('button',{name:'Imprimir',exact:true}).click();
   await dialog.waitFor({state:'detached'});
   assert.equal(await page.evaluate(()=>window.__printed),1);
-  assert.match(await page.locator('#print-meta').textContent(),/Lista personalizada/);
-  assert.match(await page.locator('#print-meta').textContent(),/Unidade A/);
-  assert.match(await page.locator('#print-meta').textContent(),/Usuário/);
+  assert.match(await page.locator('#print-meta').textContent(),/NOW — Gestão de Projetos Sociais[\s\S]*Lista personalizada[\s\S]*\d+ de \w+ de \d{4}[\s\S]*\d{2}:\d{2}:\d{2}/);
+  assert.match(await page.locator('#print-footer').textContent(),/Total de registros: 2[\s\S]*Usuário: Teste[\s\S]*Emitido em/);
   assert.match(await page.locator('#print-style').textContent(),/landscape/);
-  assert.match(await page.locator('#print-style').textContent(),/#ff0000/);
+  assert.match(await page.locator('#print-style').textContent(),/#2563eb/);
   assert.deepEqual(errors,[]);
 });
 test('impressão mantém o cabeçalho das tabelas em desktop e mobile',async()=>{
@@ -416,7 +430,7 @@ test('documentos exclui e alterna documento do participante',async()=>{
 test('troca de unidade limpa participante e indicadores usam unidade',async()=>{
   await open('alunos?student=2');await page.locator('#unit-picker').selectOption('2');await page.waitForFunction(()=>!location.search.includes('student='));await page.locator('#app h1').filter({hasText:'Participantes'}).waitFor();
   assert.doesNotMatch(await page.locator('#app').innerText(),/Servidor indisponível/);
-  await go('inicio');assert.deepEqual(await page.locator('.metric strong').allTextContents(),['0','0','0','0']);
+  await go('inicio');assert.deepEqual(await page.locator('.dashboard-page > .dash-grid .dash-card strong').allTextContents(),['0','0','0','0']);
 });
 test('cancelar navegação preserva cadastro sem autorização pré-marcada',async()=>{
   await open('alunos?new=1');assert.equal(await page.locator('[name="motherPickup"]').isChecked(),false);
@@ -424,18 +438,37 @@ test('cancelar navegação preserva cadastro sem autorização pré-marcada',asy
   await page.waitForFunction(()=>location.pathname+location.search==='/alunos?new=1');assert.equal(await page.locator('[name="name"]').inputValue(),'Rascunho');
 });
 test('participante troca o papel principal e passa para pessoas',async()=>{
-  await open('alunos?student=2');
+  await open('pessoas?category=Aluno');
   await page.locator('[data-change-role="2"]').click();
+  const underageDialog=page.locator('dialog').filter({hasText:'Alterar papel'});await underageDialog.waitFor();
+  assert.equal(await underageDialog.locator('input[name="role"][value="Professor"]').isDisabled(),true);
+  await underageDialog.locator('[data-cancel]').click();
+  await page.locator('[data-change-role="1"]').click();
   const dialog=page.locator('dialog').filter({hasText:'Alterar papel'});
   await dialog.waitFor();
-  assert.match(await dialog.innerText(),/papel atual: Participante \(aluno\)/);
+  assert.equal(new URL(page.url()).searchParams.get('modal'),'editar-papel-1');
+  assert.match(await dialog.innerText(),/Participante \(aluno\)/);
   assert.equal(await dialog.locator('input[name="role"][value="Voluntário"]').count(),1);
   await dialog.locator('input[name="role"][value="Professor"]').check();
   await dialog.getByRole('button',{name:'Salvar papel'}).click();
   await page.waitForFunction(()=>location.pathname+location.search==='/pessoas?category=Professor');
-  const write=writes.find(item=>item.path.endsWith('/people/2/role'));
+  const write=writes.find(item=>item.path.endsWith('/people/1/role'));
   assert.ok(write);
   assert.equal(JSON.parse(write.body).role,'Professor');
+  assert.deepEqual(errors,[]);
+});
+test('cadastro impede professor com menos de 16 anos',async()=>{
+  await open('pessoas');
+  await page.locator('[data-toggle-person-form]').click();
+  const form=page.locator('#person-form');
+  await form.locator('[name="category"]').selectOption('Professor');
+  await form.locator('[name="name"]').fill('Educador menor');
+  await form.locator('[name="phone"]').fill('11999990000');
+  await form.locator('[name="birth"]').fill('2011-12-10');
+  assert.equal(await form.locator('#person-age-note').isVisible(),true);
+  assert.match(await form.locator('[name="birth"]').evaluate(element=>element.validationMessage),/pelo menos 16 anos/);
+  await form.locator('button[type="submit"],button:not([type])').last().click();
+  assert.equal(writes.some(item=>item.path==='/api/v1/units/1/people'&&JSON.parse(item.body).name==='Educador menor'),false);
   assert.deepEqual(errors,[]);
 });
 test('cancelar análise não escreve; editar matrícula omite campos não editados',async()=>{
@@ -1700,18 +1733,18 @@ test('histórico lança participantes e o encerramento pertence a Anos letivos',
 });
 test('sidebar desktop permanece recolhida e abre o menu flutuante pelo teclado',async()=>{
  await open('inicio');
- const project=page.getByRole('button',{name:'Projeto',exact:true});const stock=page.getByRole('button',{name:'Almoxarifado',exact:true});
+ const project=page.getByRole('button',{name:'Início',exact:true});const stock=page.getByRole('button',{name:'Almoxarifado',exact:true});
  assert.equal(await project.getAttribute('aria-expanded'),'false');
  assert.equal(await stock.getAttribute('aria-expanded'),'false');
  assert.equal(await page.locator('#nav-panel-0').getAttribute('inert'),'');
  assert.equal(await page.locator('#nav-panel-0').evaluate(panel=>panel.classList.contains('is-open')),false);
  await stock.focus();await page.locator('#nav-flyout').waitFor({state:'visible'});
  assert.deepEqual(await page.locator('#nav-flyout a').allTextContents(),['Materiais','Movimentos','Solicitações','Estoque']);
- assert.equal(await page.locator('#nav-flyout .nav-flyout-head').count(),0);
+ assert.equal(await page.locator('#nav-flyout .nav-flyout-head').innerText(),'ALMOXARIFADO');
  await page.keyboard.press('Enter');
  assert.equal(await page.locator('#nav-flyout a').first().evaluate(link=>document.activeElement===link),true);
  await page.keyboard.press('Enter');await page.locator('#app h1').filter({hasText:'Materiais'}).waitFor();
- assert.equal(await page.locator('#main-nav a[aria-current="page"]').getAttribute('href'),'#almoxarifado?tab=materiais');
+ assert.equal(await page.locator('#main-nav a[aria-current="page"]').getAttribute('href'),'/almoxarifado/materiais');
  assert.equal(await page.locator('#nav-flyout').isHidden(),true);
  await page.reload();await page.locator('#app h1').filter({hasText:'Materiais'}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Almoxarifado',exact:true}).getAttribute('aria-expanded'),'false');
@@ -1725,25 +1758,25 @@ test('sidebar fixa sem logo abre menu flutuante ao passar o mouse nos ícones',a
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.sidebar),undefined);
   const sidebar=await page.locator('#sidebar').boundingBox();
   const firstToggle=await page.locator('#main-nav .nav-toggle').first().boundingBox();
-  assert.equal(Math.round(sidebar.width),76);
-  assert.ok(firstToggle.y-sidebar.y<40,'as sanfonas devem ocupar o topo liberado pela logo');
+ assert.equal(Math.round(sidebar.width),72);
+  assert.ok(firstToggle.y>=sidebar.y&&firstToggle.y<sidebar.y+100,'as sanfonas devem começar no alto da sidebar');
   assert.equal(await page.locator('#sidebar-footer #theme-toggle').count(),1);
   assert.equal(await page.locator('#sidebar-footer #account-button').count(),1);
   const themeBox=await page.locator('#theme-toggle').boundingBox();
   const accountBox=await page.locator('#account-button').boundingBox();
   assert.ok(themeBox.y<accountBox.y,'tema e perfil devem ficar um acima do outro');
-  const project=page.getByRole('button',{name:'Projeto',exact:true});
+ const project=page.getByRole('button',{name:'Início',exact:true});
   await project.hover();
   await page.locator('#nav-flyout').waitFor({state:'visible'});
-  assert.match(await page.locator('#nav-flyout .nav-flyout-head').innerText(),/projeto/i);
-  assert.deepEqual(await page.locator('#nav-flyout a').allTextContents(),['Visão geral','Unidades']);
+ assert.match(await page.locator('#nav-flyout .nav-flyout-head').innerText(),/início/i);
+ assert.deepEqual(await page.locator('#nav-flyout a').allTextContents(),['Visão geral','Resumo da unidade']);
   const flyoutBox=await page.locator('#nav-flyout').boundingBox();
   assert.ok(flyoutBox.x>=sidebar.x+sidebar.width,'o menu flutuante deve abrir ao lado da sidebar');
   await page.mouse.move(1000,700);
   await page.waitForTimeout(220);
   assert.equal(await page.locator('#nav-flyout').isHidden(),true);
   await project.hover();
-  await page.locator('#nav-flyout a[href="#unidades"]').click();
+  await page.locator('#nav-flyout a[href="/unidades"]').click();
   await page.locator('#app h1').filter({hasText:'Unidades'}).waitFor();
   assert.equal(await page.locator('#nav-flyout').isHidden(),true);
   assert.equal(await page.locator('#sidebar').getAttribute('inert'),null);
@@ -1988,7 +2021,7 @@ test('planejamento usa modal, filtra por data, imprime e reutiliza por linha',as
     return reply({id:3});
   });
   await open('aulas');
-  assert.equal(await page.locator('#lesson-plan-dialog').evaluate(element=>element.open),false);
+  assert.equal(await page.locator('#lesson-plan-dialog').count(),0);
   await page.locator('[data-open-lesson-plan]').click();
   assert.equal(await page.locator('#lesson-plan-dialog').evaluate(element=>element.open),true);
   const headers=await page.locator('#app table').first().locator('thead th').allTextContents();
@@ -1997,19 +2030,20 @@ test('planejamento usa modal, filtra por data, imprime e reutiliza por linha',as
   assert.equal(await page.locator('[data-print-plan]').count(),2);
   assert.equal(await page.locator('[data-edit-plan]').count(),2);
   assert.equal(await page.locator('[data-reuse-plan]').count(),2);
-  await page.locator('#lesson-plan-dialog').evaluate(dialog=>dialog.close());
+  await page.locator('[data-close-lesson-plan]').click();
   await page.locator('#lesson-plan-date-filter [name="date"]').fill('2026-03-01');
   await page.waitForFunction(()=>location.search.includes('date=2026-03-01'));
   assert.equal(await page.locator('#app table tbody tr').count(),1);
   assert.match(await page.locator('#app table tbody').innerText(),/Plano A/);
   await page.evaluate(()=>{window.__printed=0;window.__planPrint='';window.print=()=>{window.__printed+=1;window.__planPrint=document.querySelector('.plan-print')?.innerText||'';};});
   await page.locator('[data-print-plan="1"]').click();
+  await confirmPrint();
   assert.equal(await page.evaluate(()=>window.__printed),1);
   assert.match(await page.evaluate(()=>window.__planPrint),/Plano A/);
   await page.locator('[data-edit-plan="1"]').click();
   await page.waitForFunction(()=>document.querySelector('#lesson-plan-dialog')?.open===true);
   assert.equal(await page.locator('#lesson-plan-form').getAttribute('data-plan'),'1');
-  await page.locator('#lesson-plan-dialog').evaluate(dialog=>dialog.close());
+  await page.locator('[data-close-lesson-plan]').click();
   await page.locator('[data-reuse-plan="1"]').click();
   const reuse=page.locator('dialog[open]').last();
   await reuse.locator('[name="scheduledOn"]').fill('2026-04-01');
@@ -2084,7 +2118,7 @@ test('sidebar mantém apenas os módulos que ainda têm página própria',async(
   for(const label of ['Matérias e educadores','Revisão pedagógica','Eventos','Galeria','Diário de classe','Resultados'])assert.doesNotMatch(nav,new RegExp(label));
   assert.doesNotMatch(nav,/Turmas/);
   assert.match(nav,/Calendário/);
-  assert.match(nav,/Planejamento de aulas/);
+  assert.match(nav,/Planejamento de Aulas/);
 });
 
 test('status da conexão consulta Worker, banco e estrutura em tempo real',async()=>{
@@ -2093,7 +2127,7 @@ test('status da conexão consulta Worker, banco e estrutura em tempo real',async
   await page.route('**/health/schema',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,tables:{diary_days:true,lesson_records:true}})}));
   await open('conexao');
   assert.match(await page.locator('.status-overview').innerText(),/Todos os sistemas operacionais/);
-  assert.match(await page.locator('.status-group').innerText(),/API do painel[\s\S]*Banco de dados[\s\S]*Estrutura do banco/);
+  assert.match(await page.locator('#historico-disponibilidade').innerText(),/API do painel[\s\S]*Banco de dados[\s\S]*Estrutura do banco/);
   assert.equal(await page.locator('.status-details li').count(),2);
 });
 
@@ -2114,7 +2148,7 @@ test('RESETE exige perfil de rede, frase exata, aceite e confirmação final',as
 test('RESETE fica indisponível para perfis que não são administradores da rede',async()=>{
   authProfiles=[{id:1,code:'UNIT_DIRECTOR',name:'Diretor',scope:'UNIDADE',rank:60,description:''}];
   await open('manutencao');
-  await page.getByRole('button',{name:'Configuração',exact:true}).hover();
+  await page.getByRole('button',{name:'Sistema e API',exact:true}).hover();
   await page.locator('#nav-flyout').waitFor({state:'visible'});
   assert.doesNotMatch(await page.locator('#nav-flyout').innerText(),/RESETE/);
   assert.match(await page.locator('#app').innerText(),/Acesso não autorizado/);

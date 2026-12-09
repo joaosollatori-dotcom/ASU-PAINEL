@@ -42,7 +42,7 @@ function wrap(base: any): Database {
 }
 
 async function planInput(unit: number, extra: Partial<LessonPlanInput> = {}): Promise<LessonPlanInput> {
-  const teacher = await createPerson(db, unit, { category: 'Professor', name: `Educador ${crypto.randomUUID()}` });
+  const teacher = await createPerson(db, unit, { category: 'Professor', name: `Educador ${crypto.randomUUID()}`, birth: '1990-01-01' });
   return {
     title: 'Planejamento de teste',
     level: 'LESSON',
@@ -469,9 +469,9 @@ test('administração de acessos e auditoria', async () => {
 });
 
 test('pessoas: cadastro, busca, edição e troca de papel', async () => {
-  const person = await createPerson(db, 1, { category: 'Funcionário', name: 'Zé Servidor', email: 'ze@asu.local' });
+  const person = await createPerson(db, 1, { category: 'Funcionário', name: 'Zé Servidor', email: 'ze@asu.local', birth: '2000-01-01' });
   assert.equal((await searchPeople(db, 1, 'Zé', '', '')).length, 1);
-  const updated = await updatePerson(db, 1, person.id, { category: 'Funcionário', name: 'Zé Servidor', email: 'ze@asu.local', phone: '1133334444' });
+  const updated = await updatePerson(db, 1, person.id, { category: 'Funcionário', name: 'Zé Servidor', email: 'ze@asu.local', phone: '1133334444', birth: '2000-01-01' });
   assert.equal(updated.phone, '1133334444');
   assert.ok((await addRoles(db, 1, person.id, ['Voluntário'])).includes('Voluntário'));
   const professor = await changeRole(db, 1, person.id, 'Professor');
@@ -484,6 +484,15 @@ test('pessoas: cadastro, busca, edição e troca de papel', async () => {
   assert.equal(changed.category, 'Voluntário');
   assert.equal((await searchStudents(db, 1, 'Rita')).length, 0);
   assert.equal((await searchPeople(db, 1, 'Rita', 'Voluntário', '')).length, 1);
+});
+
+test('professor ou educador exige idade mínima de 16 anos', async () => {
+  await assert.rejects(() => createPerson(db, 1, { category: 'Professor', name: 'Educador menor', birth: '2011-12-10' }), /pelo menos 16 anos/);
+  const person = await createPerson(db, 1, { category: 'Funcionário', name: 'Candidato educador', birth: '2011-12-10' });
+  await assert.rejects(() => changeRole(db, 1, person.id, 'Professor'), /pelo menos 16 anos/);
+  await assert.rejects(() => addRoles(db, 1, person.id, ['Professor']), /pelo menos 16 anos/);
+  const adult = await createPerson(db, 1, { category: 'Funcionário', name: 'Educador maior', birth: '2010-12-09' });
+  assert.equal((await changeRole(db, 1, adult.id, 'Professor')).category, 'Professor');
 });
 
 test('convite de acesso registra vínculo e auditoria', async () => {
