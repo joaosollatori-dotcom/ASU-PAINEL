@@ -4140,7 +4140,7 @@ async function invitationsPage() {
     <td>${esc(item.status)}</td>
     <td>${item.expiresAt?esc(formatDateTime(item.expiresAt)):"—"}</td>
     <td class="row-actions">
-      ${!['ACCEPTED','CANCELLED','EXPIRED'].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="icon-action" data-edit-invitation="${item.id}" data-email="${esc(item.email)}" data-person="${item.personId||""}" data-profile="${item.profileId}" data-valid-from="${esc(item.validFrom||"")}" data-valid-until="${esc(item.validUntil||"")}" aria-label="Editar convite de ${esc(item.personName||item.email)}" title="Editar convite">${icons.edit}</button>`:""}
+      ${!['ACCEPTED','CANCELLED','EXPIRED'].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="icon-action" data-edit-invitation="${item.id}" data-unit="${item.unitId}" data-email="${esc(item.email)}" data-person="${item.personId||""}" data-profile="${item.profileId}" data-valid-from="${esc(item.validFrom||"")}" data-valid-until="${esc(item.validUntil||"")}" aria-label="Editar convite de ${esc(item.personName||item.email)}" title="Editar convite">${icons.edit}</button>`:""}
       ${item.status==="PENDING_APPROVAL"&&hasPermission("users.approve")?`<button type="button" class="icon-action" data-approve-invitation="${item.id}" aria-label="Aprovar convite de ${esc(item.personName||item.email)}" title="Aprovar">${icons.check}</button>`:""}
       ${["APPROVED","SENT"].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="icon-action" data-resend-invitation="${item.id}" data-email="${esc(item.email)}" aria-label="Reenviar convite de ${esc(item.personName||item.email)}" title="Reenviar">${icons.send}</button>`:""}
       ${!["ACCEPTED","CANCELLED"].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="icon-action danger" data-cancel-invitation="${item.id}" aria-label="Cancelar convite de ${esc(item.personName||item.email)}" title="Cancelar">${icons.close}</button>`:""}
@@ -4492,6 +4492,7 @@ function bindAccess(route) {
   const editInvitationDialog=$("#edit-invitation-dialog"),editInvitationForm=$("#edit-invitation-form");
   document.querySelectorAll("[data-edit-invitation]").forEach(button=>button.onclick=()=>{
     editInvitationForm.dataset.invitation=button.dataset.editInvitation;
+    editInvitationForm.dataset.unit=button.dataset.unit;
     editInvitationForm.elements.personId.value=button.dataset.person||"";
     editInvitationForm.elements.email.value=button.dataset.email||"";
     editInvitationForm.elements.profileId.value=button.dataset.profile||"";
@@ -4504,7 +4505,7 @@ function bindAccess(route) {
     event.preventDefault();
     try{
       const raw=Object.fromEntries(new FormData(editInvitationForm));
-      const updated=await request(`/api/v1/access/invitations/${editInvitationForm.dataset.invitation}`,{method:"PUT",body:JSON.stringify({unit:currentUnit,personId:Number(raw.personId),profileId:Number(raw.profileId),email:raw.email||null,validFrom:raw.validFrom||null,validUntil:raw.validUntil||null})});
+      const updated=await request(`/api/v1/access/invitations/${editInvitationForm.dataset.invitation}`,{method:"PUT",body:JSON.stringify({unit:Number(editInvitationForm.dataset.unit)||currentUnit,personId:Number(raw.personId),profileId:Number(raw.profileId),email:raw.email||null,validFrom:raw.validFrom||null,validUntil:raw.validUntil||null})});
       editInvitationDialog.close();
       if(updated.inviteLink)prompt(`Convite atualizado. Link do convite:`,updated.inviteLink);else if(updated.code)prompt("Convite atualizado. Novo código de verificação:",updated.code);
       toast("Convite atualizado.");await render();
@@ -4517,8 +4518,8 @@ function bindAccess(route) {
     const endpoint=`/api/v1/access/invitations/${id}`;
     try{
       if(confirm===true){
-        await request(`${endpoint}/resend`,{method:"POST"});
-        toast("Convite reenviado.");
+        const result=await request(`${endpoint}/resend`,{method:"POST"});
+        toast(result.status==="SENT"?"Convite reenviado.":result.code?`Envio por e-mail indisponível. Código: ${result.code}`:"Envio por e-mail indisponível.");
       }else{
         if(confirm!=="alternate")return;
         const original=button.closest("tr").querySelector("[data-edit-invitation]");
@@ -4526,8 +4527,8 @@ function bindAccess(route) {
         const email=await confirmActionDialog({title:"Enviar para outro e-mail",message:"Informe o novo endereço do destinatário.",confirmLabel:"Atualizar e enviar",reason:"Novo e-mail *",requiredReason:true,emailField:true,primary:true});
         if(!email)return;
         const info=original.dataset;
-        const result=await request(endpoint,{method:"PUT",body:JSON.stringify({unit:currentUnit,personId:Number(info.person),profileId:Number(info.profile),email,validFrom:info.validFrom||null,validUntil:info.validUntil||null})});
-        toast(result.status==="PENDING_APPROVAL"?"Convite atualizado e encaminhado para aprovação.":"Convite atualizado.");
+        const result=await request(endpoint,{method:"PUT",body:JSON.stringify({unit:Number(info.unit)||currentUnit,personId:Number(info.person),profileId:Number(info.profile),email,validFrom:info.validFrom||null,validUntil:info.validUntil||null})});
+        toast(result.status==="PENDING_APPROVAL"?"Convite atualizado e encaminhado para aprovação.":result.status==="SENT"?"Convite enviado para o novo endereço.":result.code?`Convite atualizado. Envio por e-mail indisponível. Código: ${result.code}`:"Convite atualizado. Envio por e-mail indisponível.");
       }
       await render();
     }catch(error){reportError(error);}
