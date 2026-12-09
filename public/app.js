@@ -2617,7 +2617,7 @@ function stockOverviewPanel(movements,items,people,uniforms) {
   const pool=ranked.slice(0,Math.min(8,ranked.length));
   const offset=pool.length?Math.floor(Date.now()/3600000)%pool.length:0;
   const topItems=(pool.length?[...pool.slice(offset),...pool.slice(0,offset)]:[]).slice(0,4);
-  const cards=topItems.map(item=>`<article class="metric"><span>${esc(item.name)}</span><strong>${item.balance}</strong><small>${esc(item.measure)}</small></article>`).join("");
+  const cards=topItems.map(item=>`<article class="metric"><span>${esc(item.name)}</span><strong>${esc(new Intl.NumberFormat("pt-BR",{maximumFractionDigits:6}).format(item.balance))}</strong><small>${esc(item.measure)}</small></article>`).join("");
   const headers=movementHeaders(false);
   const rows=stockMovementRows(filterStockMovements(movements,params().get("from")||"",params().get("to")||"",""),items,people,false);
   const emptyRow=`<tr>${headers.map(()=>"<td>—</td>").join("")}</tr>`;

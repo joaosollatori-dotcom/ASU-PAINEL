@@ -3528,5 +3528,6 @@ html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
   .stock-heading-actions .stock-live-filter { gap: .625rem; }
   .stock-heading-actions .stock-live-filter label { flex-direction: row-reverse; width: auto; }
   .stock-heading-actions .stock-live-filter input[type="date"] { width: 8rem; }
+  .overview.stock-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .stock-summary .metric { min-height: 6.5rem; padding: 1rem; }
 }
