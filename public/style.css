@@ -3520,3 +3520,13 @@ html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
 .print-sheet-plan > div { border-bottom: 1px solid #e5e7eb; padding-bottom: .35em; }
 .print-sheet-plan dt { font-weight: 700; }
 .print-sheet-plan dd { margin: .15em 0 0; overflow-wrap: anywhere; }
+.stock-summary .metric::after { content: none; }
+@media screen and (min-width: 1100px) {
+  .stock-heading-actions,
+  .stock-heading-actions .stock-live-filter,
+  .stock-heading-actions .stock-live-filter label { align-items: center; }
+  .stock-heading-actions .stock-live-filter { gap: .625rem; }
+  .stock-heading-actions .stock-live-filter label { flex-direction: row-reverse; width: auto; }
+  .stock-heading-actions .stock-live-filter input[type="date"] { width: 8rem; }
+  .stock-summary .metric { min-height: 6.5rem; padding: 1rem; }
+}
