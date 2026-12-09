@@ -1265,6 +1265,7 @@ test('planejamento de aulas anexa arquivos e lista os existentes',async()=>{
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('2 arquivo(s)'));
   const uploads=writes.filter(item=>item.path.endsWith('/lesson-plans/99/attachments'));
   assert.equal(uploads.length,2);
+  assert.ok(writes.some(item=>item.path.endsWith('/lesson-plans/99/submit')));
   assert.match(uploads[0].body,/filename="plano.pdf"/);
   assert.match(uploads[1].body,/filename="imagem.png"/);
 });
