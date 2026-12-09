@@ -112,10 +112,14 @@ app.route('/', enrollment);
 app.route('/', academics);
 app.route('/', resources);
 
-app.notFound((c) => {
+app.notFound(async (c) => {
   const path = new URL(c.req.url).pathname;
   if (path.startsWith('/api/')) {
     return c.json({ timestamp: new Date().toISOString(), status: 404, message: 'Rota não encontrada. Verifique o endereço ou volte ao início.', details: {}, requestId: c.get('requestId') }, 404);
+  }
+  if (c.req.method === 'GET' || c.req.method === 'HEAD') {
+    const asset = await c.env.ASSETS.fetch(c.req.raw);
+    if (asset.status !== 404) return asset;
   }
   const index = new URL(c.req.url);
   index.pathname = '/index.html';
