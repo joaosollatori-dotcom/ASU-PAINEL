@@ -780,6 +780,10 @@ test('uniformes usa ícones para entregar e devolver',async()=>{
   const returnDialog=page.locator('#uniform-return-dialog[open]');
   await returnDialog.waitFor();
   assert.match(await returnDialog.innerText(),/Beto Aluno/);
+  const stateField=await returnDialog.locator('[name="conditionOnReturn"]').boundingBox();
+  const notesField=await returnDialog.locator('[name="notes"]').boundingBox();
+  assert.ok(notesField.y>stateField.y+stateField.height,'observações abaixo do estado do item');
+  assert.ok(Math.abs(stateField.width-notesField.width)<2,'campos ocupam a mesma largura');
   await returnDialog.getByRole('button',{name:'Cancelar'}).click();
   await page.waitForFunction(()=>!location.search.includes('modal='));
 });

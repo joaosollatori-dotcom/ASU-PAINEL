@@ -3538,3 +3538,16 @@ dialog.enrollment-action-card {
   padding: 1.25rem;
   margin: auto;
 }
+
+@media screen and (min-width: 1100px) {
+  html body #uniform-return-dialog #uniform-return-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html body #uniform-swap-dialog #uniform-swap-form {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+  html body #uniform-swap-dialog #uniform-swap-form .uniform-form-actions,
+  html body #uniform-return-dialog #uniform-return-form .uniform-form-actions {
+    border-top: 0;
+  }
+}
