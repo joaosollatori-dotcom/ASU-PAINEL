@@ -211,9 +211,11 @@ academics.get('/api/v1/units/:unitId/intelligence/insights', requirePermission('
   c.json(await insights(c.get('db'), Number(c.req.param('unitId')))),
 );
 
-academics.get('/api/v1/units/:unitId/intelligence/insights/:key', requirePermission('intelligence.read'), async (c) =>
-  c.json(await insightReport(c.get('db'), Number(c.req.param('unitId')), c.req.param('key'))),
-);
+academics.get('/api/v1/units/:unitId/intelligence/insights/:key', requirePermission('intelligence.read'), async (c) => {
+  const key = c.req.param('key');
+  if (!key) throw new NotFoundError('Ponto de atenção não encontrado. Escolha um card válido.');
+  return c.json(await insightReport(c.get('db'), Number(c.req.param('unitId')), key));
+});
 
 academics.get('/api/v1/units/:unitId/portal', async (c) =>
   c.json(await portal(c.get('db'), c.get('auth'), Number(c.req.param('unitId')))),

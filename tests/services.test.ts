@@ -545,7 +545,7 @@ test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
   const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
   assert.equal(rls.rows[0].relrowsecurity, false);
   const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
-  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'daily-diary-20261203', 'evaluation-modes-20261203', 'evaluation-text-20261203170000', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'occurrence-kind-stock-audience-20261203180000', 'pedagogical-20261203']);
+  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'daily-diary-20261203', 'evaluation-modes-20261203', 'evaluation-text-20261203170000', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'notification-views-20261204', 'occurrence-kind-stock-audience-20261203180000', 'pedagogical-20261203', 'portal-schema-columns-20261205']);
 });
 
 test('planejamento preenche as colunas legadas e aceita referências opcionais', async () => {

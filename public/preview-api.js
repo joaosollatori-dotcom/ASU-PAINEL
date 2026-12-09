@@ -42,6 +42,15 @@ window.createPreviewApi = function createPreviewApi() {
   const clone = value => structuredClone(value);
   const bodyOf = options => options.body ? JSON.parse(options.body) : {};
   const unitData = id => data[id] || (data[id] = {people:[],years:[],classes:[],subjects:[],enrollments:[],applications:[],diary:{},items:[],movements:[]});
+  data[1].calendars = [
+    {id:1810,unit:1,yearId:111,name:"Calendário anual",startsOn:"2026-02-01",endsOn:"2026-12-15",events:[
+      {date:"2026-02-01",title:"Início do ano letivo",type:"AULA"},
+      {date:"2026-12-15",title:"Encerramento do ano letivo",type:"EVENTO"}
+    ]}
+  ];
+  data[1].events = [
+    {id:1820,unit:1,title:"Apresentação cultural",startsAt:`${due}T14:00:00`,location:"ASU - Mutuns",status:"PLANEJADO",checklist:""}
+  ];
   const byId = (items,id) => items.find(item => item.id === Number(id));
   const classesView = id => {
     const d=unitData(id);
@@ -103,12 +112,40 @@ window.createPreviewApi = function createPreviewApi() {
     const unit=Number(parts[3]);
     const d=unitData(unit);
     const area=parts[4];
+    if (area === "notification-views") {
+      d.viewedNotifications ||= [];
+      if (method === "POST") d.viewedNotifications = [...new Set([...d.viewedNotifications, ...(payload.keys || [])])];
+      return clone({keys:d.viewedNotifications});
+    }
+    if (area === "intelligence" && parts[5] === "insights") {
+      const reports = [
+        {key:"photos",title:"Fotos pendentes",description:"Sem foto na ficha",severity:"warning",count:d.people.filter(person => person.category === "Aluno" && !person.photo).length},
+        {key:"documents",title:"Documentos pendentes",description:"Documentação incompleta",severity:"warning",count:d.enrollments.filter(item => item.status === "Ativa" && item.documentStatus !== "Completo").length},
+        {key:"teachers",title:"Sem educador",description:"Atividades sem vínculo",severity:"warning",count:d.subjects.filter(item => !item.teacher).length},
+        {key:"events",title:"Próximos eventos",description:"Eventos planejados",severity:"info",count:(d.events || []).length}
+      ];
+      const key = parts[6];
+      if (!key) return clone(reports.filter(report => report.count > 0));
+      const report = reports.find(item => item.key === key);
+      if (!report) throw new Error("Relatório não encontrado.");
+      const rows = {
+        photos:d.people.filter(person => person.category === "Aluno" && !person.photo).map(person => [person.name]),
+        documents:d.enrollments.filter(item => item.status === "Ativa" && item.documentStatus !== "Completo").map(item => [byId(d.people,item.student)?.name || "—"]),
+        teachers:d.subjects.filter(item => !item.teacher).map(item => [item.name]),
+        events:(d.events || []).map(item => [item.title])
+      };
+      return clone({...report,headers:[key === "events" ? "Evento" : key === "teachers" ? "Matéria" : "Participante"],rows:rows[key]});
+    }
+    if (method === "GET" && area === "events") return clone(d.events || []);
+    if (method === "GET" && area === "gallery") return clone(d.gallery || []);
     if(area==="people") {
       if(method==="POST"){const person={id:nextId(),unit,...payload};d.people.push(person);return clone(person);}
       const category=url.searchParams.get("category"); return clone(d.people.filter(person=>!category||person.category===category));
     }
     if(area==="academic") {
       const resource=parts[5];const id=Number(parts[6]);
+      if (method === "GET" && resource === "calendars") return clone(d.calendars || []);
+      if (method === "GET" && resource === "schedules") return clone(d.schedules || []);
       if(method==="DELETE"&&resource==="classes"){
         if(d.enrollments.some(item=>item.schoolClass===id))throw new Error("Não é possível excluir uma turma com matrículas.");
         d.subjects=d.subjects.filter(item=>item.schoolClass!==id);d.classes=d.classes.filter(item=>item.id!==id);return clone({});

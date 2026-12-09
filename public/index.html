@@ -20,15 +20,19 @@
       } catch {}
     })();
   </script>
-  <link rel="stylesheet" href="/style.css?v=now-20261208-18">
-  <script src="/preview-api.js?v=asu-hig-20261204-2" defer></script>
-  <script src="/app.js?v=now-20261208-02" defer></script>
+  <link rel="stylesheet" href="/style.css?v=now-20261209-1">
+  <script src="/preview-api.js?v=now-20261208-01" defer></script>
+  <script src="/app.js?v=now-20261209-4" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#app">Pular para o conteúdo</a>
 
   <div class="premium-shell app-shell">
     <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
+      <a class="desktop-brand" href="#inicio" aria-label="Now — Visão geral">
+        <span class="desktop-brand-mark" aria-hidden="true">N</span>
+        <span><strong>NOW</strong><small>Gestão de Projetos Sociais</small></span>
+      </a>
       <nav id="main-nav" aria-label="Menu principal"></nav>
 
       <div class="sidebar-footer" id="sidebar-footer">
@@ -81,29 +85,13 @@
           </button>
           <div class="topbar-heading">
             <strong class="current-school" id="module-title">Now</strong>
-            <div class="advanced-search" id="advanced-search" hidden>
-              <svg class="advanced-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <div class="page-search" id="page-search" hidden>
+              <svg class="page-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="7"></circle>
                 <path d="m20 20-4-4"></path>
               </svg>
-              <input type="search" id="advanced-search-input" placeholder="Buscar aluno, turma ou origem..." aria-label="Buscar na lista" autocomplete="off">
-              <button type="button" class="advanced-search-toggle" id="advanced-search-toggle" aria-label="Abrir filtros avançados" aria-expanded="false" aria-controls="advanced-search-panel" title="Filtros avançados">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M4 6h16M7 12h10m-7 6h4"></path>
-                </svg>
-                <span class="advanced-filter-count" id="advanced-filter-count" hidden></span>
-              </button>
-              <div class="advanced-search-panel" id="advanced-search-panel" role="region" aria-label="Filtros avançados" hidden>
-                <div class="advanced-search-head">
-                  <strong>Filtros avançados</strong>
-                  <button type="button" class="icon-action" id="advanced-search-close" aria-label="Fechar filtros" title="Fechar filtros"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-                </div>
-                <div class="advanced-filter-slot" id="advanced-filter-slot"></div>
-                <div class="advanced-filter-actions" id="advanced-filter-actions">
-                  <button type="button" class="icon-action advanced-filter-reset" id="advanced-filter-reset" aria-label="Limpar busca e filtros" title="Limpar busca e filtros"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M5.5 15a7 7 0 0 0 11.5 2.5M18.5 9A7 7 0 0 0 7 6.5"/></svg></button>
-                </div>
-                <span class="sr-only" id="advanced-search-status" role="status"></span>
-              </div>
+              <input type="search" id="page-search-input" placeholder="Buscar aluno, turma ou origem..." aria-label="Buscar na lista" autocomplete="off">
+              <span class="sr-only" id="page-search-status" role="status"></span>
             </div>
           </div>
 
