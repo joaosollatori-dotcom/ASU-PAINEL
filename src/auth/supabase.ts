@@ -182,7 +182,7 @@ export async function logout(config: AppConfig, accessToken: string | null): Pro
   try {
     await call(
       config,
-      '/auth/v1/logout',
+      '/auth/v1/logout?scope=local',
       {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}` },

@@ -18,7 +18,7 @@ import { addAttachment, attachmentFile, attachments, create as createLessonPlan,
 import { addOccurrence, create as createLessonRecord, get as getLessonRecord, removeOccurrence, updateOccurrence } from '../src/services/lesson-records';
 import { insights } from '../src/services/intelligence';
 import { createUnit, dashboard } from '../src/services/network';
-import { contextFor, users, profiles, permissionCatalog, auditLog, invitations, profilePermissions, userPermissions, me, requestAccess, createInvitation as createAccessInvitation } from '../src/auth/access-service';
+import { contextFor, users, profiles, permissionCatalog, auditLog, invitations, profilePermissions, userPermissions, me, ownSessions, revokeOwnSession, createSession, requestAccess, createInvitation as createAccessInvitation } from '../src/auth/access-service';
 import type { AppConfig } from '../src/env';
 import { addRoles, changeRole, createPerson, roles, search as searchPeople, updatePerson } from '../src/services/people';
 import { developmentContext } from '../src/auth/context';
@@ -391,6 +391,36 @@ test('painel e insights', async () => {
   assert.equal(typeof panel.totals, 'object');
   const list = await insights(db, 1);
   assert.ok(Array.isArray(list));
+});
+
+test('sessões podem ser encerradas apenas pelo titular e não são reativadas por renovação', async () => {
+  const userId = crypto.randomUUID();
+  await pglite.query('INSERT INTO auth.users(id) VALUES($1)', [userId]);
+  const result = await pglite.query<{ id: number }>("INSERT INTO app_users(user_id, display_name) VALUES($1,'Sessões') RETURNING id", [userId]);
+  const owner = { ...developmentContext(), userId, appUserId: Number(result.rows[0].id), dev: false };
+  const other = { ...owner, appUserId: owner.appUserId + 1000 };
+  const response = { get: () => null, header: () => {} } as any;
+  const config = { sessionHours: 24, cookieSameSite: 'Lax', cookieSecure: false } as AppConfig;
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const session = (id: string, version: number) => ({
+    accessToken: `e30.${Buffer.from(JSON.stringify({ session_id: id, version })).toString('base64url')}.c2ln`,
+    refreshToken: 'test-refresh', userId, email: 'sessoes@asu.local', expiresIn: 3600,
+  });
+  const firstSession = session(first, 1);
+  const secondSession = session(second, 1);
+  const renewedSession = session(second, 2);
+  response.get = (key: string) => key === 'userAgent' ? 'Browser' : null;
+  await createSession(response, db, config, owner, firstSession);
+  await createSession(response, db, config, owner, secondSession);
+  await createSession(response, db, config, owner, renewedSession, true);
+  assert.deepEqual((await ownSessions(db, owner, firstSession.accessToken)).map(item=>[item.id,item.current]), [[first,true],[second,false]]);
+  assert.deepEqual(await ownSessions(db, other, secondSession.accessToken), []);
+  await assert.rejects(revokeOwnSession(db, other, firstSession.accessToken, second), NotFoundError);
+  await assert.rejects(revokeOwnSession(db, owner, firstSession.accessToken, first), NotFoundError);
+  await revokeOwnSession(db, owner, firstSession.accessToken, second);
+  await assert.rejects(createSession(response, db, config, owner, renewedSession, true), /Sessão encerrada/);
+  assert.deepEqual((await ownSessions(db, owner, firstSession.accessToken)).map(item=>item.id), [first]);
 });
 
 test('contexto de acesso por usuário', async () => {

@@ -2664,7 +2664,13 @@ async function stockPage(forcedTab) {
   return pageTitle(titles[tab],panel.actions)+tabs+panel.content+(panel.dialogs||"");
 }
 
-function profilePage() {
+async function profilePage() {
+  const sessions=await request("/api/v1/auth/me/sessions",{cache:false}).then(value=>Array.isArray(value)?value:null).catch(()=>null);
+  const deviceLabel=agent=>{
+    const platform=/Android/i.test(agent)?"Android":/iPhone/i.test(agent)?"iPhone":/iPad/i.test(agent)?"iPad":/Windows/i.test(agent)?"Windows":/Macintosh/i.test(agent)?"Mac":/Linux/i.test(agent)?"Linux":"Dispositivo";
+    const browser=/Edg/i.test(agent)?"Edge":/Firefox|FxiOS/i.test(agent)?"Firefox":/Chrome|CriOS/i.test(agent)?"Chrome":/Safari/i.test(agent)?"Safari":"";
+    return [browser,platform].filter(Boolean).join(" · ");
+  };
   const photo = auth?.hasPhoto ? `<span class="avatar avatar-large"><img src="${esc(myPhotoUrl(Date.now()))}" alt=""></span>` : `<span class="avatar avatar-large" aria-hidden="true">${esc(initials(auth?.name))}</span>`;
   const removePhoto=auth?.hasPhoto?`<button type="button" class="icon-action danger" id="remove-profile-photo" aria-label="Remover foto do perfil" title="Remover foto do perfil">${icons.trash}</button>`:"";
   const roles=[...new Set((auth?.profiles||[]).map(item=>item.name).filter(Boolean))];
@@ -2676,6 +2682,10 @@ function profilePage() {
     <div class="my-profile-edit-grid">
       <section class="my-profile-section"><h2>Suas informações</h2><p class="my-profile-section-note">Mantenha seus dados de contato atualizados.</p><form class="my-profile-form" id="profile-form"><label>Nome completo *<input name="name" required value="${esc(auth?.name||"")}" maxlength="120"></label><label>Telefone<input name="phone" type="tel" value="${esc(auth?.phone||"")}" maxlength="30" autocomplete="tel"></label><label>Data de nascimento<input name="birth" type="date" value="${esc(auth?.birth||"")}" autocomplete="bday"></label><label>E-mail<input value="${esc(auth?.email||"")}" disabled></label><small class="my-profile-field-note">O e-mail é gerenciado pela autenticação.</small><small id="profile-save-status" role="status"></small></form></section>
     </div>
+    <section class="my-profile-section profile-sessions">
+      <h2>Sessões ativas</h2>
+      ${sessions===null?'<p>Não foi possível consultar as sessões. Atualize a página para tentar novamente.</p>':!sessions.length?'<p>Nenhuma sessão registrada.</p>':`<ul>${sessions.map(session=>`<li><div><strong>${esc(deviceLabel(session.userAgent||""))}</strong><small>${session.current?"Este dispositivo":`Última renovação em ${esc(formatDateTime(session.lastSeenAt||session.createdAt))}`}</small></div><button type="button" class="icon-action" data-end-profile-session="${esc(session.id)}" data-session-current="${session.current}" aria-label="Encerrar sessão de ${esc(deviceLabel(session.userAgent||""))}" title="Encerrar sessão">${icons.close}</button></li>`).join("")}</ul>`}
+    </section>
   </section>`;
 }
 
@@ -3285,6 +3295,16 @@ async function bind(route) {
   document.querySelectorAll("[data-delete-gallery]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Remover mídia",message:"A mídia será removida da galeria da unidade.",confirmLabel:"Remover mídia"}))return;try{await request(`/api/v1/units/${currentUnit}/gallery/${button.dataset.deleteGallery}`,{method:"DELETE"});toast("Mídia removida.");await render();}catch(error){reportError(error);}});
   const resetForm=$("#reset-form");
   if(resetForm){const submit=resetForm.querySelector('button[type="submit"]');const phrase=resetForm.elements.confirmation;const acknowledgement=resetForm.elements.acknowledge;const sync=()=>{submit.disabled=phrase.value!=="RESETAR"||!acknowledgement.checked;};phrase.addEventListener("input",sync);acknowledgement.addEventListener("change",sync);resetForm.onsubmit=async event=>{event.preventDefault();if(phrase.value!=="RESETAR"||!acknowledgement.checked)return;if(!confirm("ALERTA FINAL: isso apagará permanentemente os dados operacionais de TODAS as unidades. Esta ação não pode ser desfeita. Continuar?"))return;try{await request("/api/v1/access/maintenance/reset",{method:"POST",body:JSON.stringify({confirmation:phrase.value})});auth=null;location.hash="entrar";toast("Reset concluído. A sessão foi encerrada.");await render();}catch(error){reportError(error);}};}
+  app.querySelectorAll("[data-end-profile-session]").forEach(button=>button.onclick=async()=>{
+    const dialogLabel=button.getAttribute("aria-label");
+    if(!await confirmActionDialog({title:"Encerrar sessão?",message:esc(dialogLabel),confirmLabel:"Encerrar sessão"}))return;
+    if(button.dataset.sessionCurrent==="true"){await logout();return;}
+    try{
+      await request(`/api/v1/auth/me/sessions/${encodeURIComponent(button.dataset.endProfileSession)}`,{method:"DELETE"});
+      toast("Sessão encerrada.");
+      await render();
+    }catch(error){reportError(error);}
+  });
   const profileForm=$("#profile-form");
   if(profileForm){
     let timer, saving=false, revision=0;

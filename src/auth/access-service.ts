@@ -1,4 +1,5 @@
 import type { Context } from 'hono';
+import { decodeJwt } from 'jose';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AppConfig } from '../env';
 import type { AppEnv } from '../types';
@@ -445,22 +446,62 @@ function cookieOptions(config: AppConfig, path: string, maxAge?: number) {
   } as const;
 }
 
+const sessionUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function providerSessionId(accessToken: string): string {
+  let id: unknown;
+  try { id = decodeJwt(accessToken).session_id; } catch { /* Rejeita a sessão abaixo. */ }
+  if (typeof id !== 'string' || !sessionUuid.test(id)) {
+    throw new UnauthorizedError('Sessão inválida. Faça login novamente.');
+  }
+  return id;
+}
+
+export async function ownSessions(db: Database, context: AuthContext, token: string | null) {
+  if (context.dev || !token) return [];
+  const currentHash = await sha256Hex(token);
+  return query(db, sql`
+    SELECT id, user_agent "userAgent", created_at "createdAt", last_seen_at "lastSeenAt",
+      (token_hash = ${currentHash}) "current"
+    FROM user_sessions WHERE app_user = ${context.appUserId} AND revoked_at IS NULL AND expires_at > now()
+    ORDER BY (token_hash = ${currentHash}) DESC, last_seen_at DESC NULLS LAST, created_at DESC
+  `);
+}
+
+export async function revokeOwnSession(db: Database, context: AuthContext, token: string | null, id: string): Promise<void> {
+  if (context.dev || !token || !sessionUuid.test(id)) throw new NotFoundError('Sessão não encontrada.');
+  const currentHash = await sha256Hex(token);
+  const revoked = await scalar(db, sql`
+    UPDATE user_sessions SET revoked_at = now()
+    WHERE id = ${id}::uuid AND app_user = ${context.appUserId} AND token_hash <> ${currentHash} AND revoked_at IS NULL
+    RETURNING id
+  `);
+  if (!revoked) throw new NotFoundError('Sessão não encontrada. Use Sair para encerrar a sessão deste dispositivo.');
+}
+
 export async function createSession(
   c: Context<AppEnv>,
   db: Database,
   config: AppConfig,
   context: AuthContext,
   session: supabase.SupabaseSession,
+  rotating = false,
 ): Promise<void> {
+  const id = providerSessionId(session.accessToken);
   const tokenHash = await sha256Hex(session.accessToken);
   const ip = c.get('ip');
   const userAgent = c.get('userAgent');
   const expiresIn = Math.max(60, session.expiresIn);
-  await db.execute(sql`
+  const stored = await scalar(db, sql`
     INSERT INTO user_sessions(id, app_user, token_hash, user_agent, ip_address, expires_at)
-    VALUES (${crypto.randomUUID()}::uuid, ${context.appUserId}, ${tokenHash}, ${userAgent},
+    VALUES (${id}::uuid, ${context.appUserId}, ${tokenHash}, ${userAgent},
       ${ip && ip.trim() ? ip.trim() : null}::inet, now() + (${expiresIn} * interval '1 second'))
+    ON CONFLICT (id) DO UPDATE SET token_hash = EXCLUDED.token_hash, expires_at = EXCLUDED.expires_at, last_seen_at = now()
+    WHERE user_sessions.app_user = EXCLUDED.app_user AND user_sessions.revoked_at IS NULL
+      AND (${rotating} OR user_sessions.token_hash = EXCLUDED.token_hash)
+    RETURNING id
   `);
+  if (!stored) throw new UnauthorizedError('Sessão encerrada. Faça login novamente.');
   await db.execute(sql`UPDATE app_users SET last_login_at = now(), updated_at = now() WHERE id = ${context.appUserId}`);
   setCookie(c, 'asu_session', session.accessToken, cookieOptions(config, '/', expiresIn));
   setCookie(
@@ -700,6 +741,11 @@ export async function magic(
   const context = await contextFor(db, user.id, user.email);
   if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail. Solicite um convite ou acesso ao administrador.');
   await requireActiveAccess(context);
+  const tokenHash = await sha256Hex(accessToken);
+  const legacy = await row<Row>(db, sql`SELECT id, revoked_at FROM user_sessions WHERE token_hash = ${tokenHash}`);
+  if (legacy?.revoked_at || (legacy && legacy.id !== providerSessionId(accessToken))) {
+    throw new UnauthorizedError('Sessão já utilizada. Solicite um novo link de acesso.');
+  }
   const expires = expiresIn == null ? 3600 : Math.max(60, expiresIn);
   await createSession(c, db, config, context, {
     accessToken,
@@ -765,13 +811,25 @@ export async function refreshSession(
   const context = await contextFor(db, session.userId, session.email);
   if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail. Solicite um convite ou acesso ao administrador.');
   await requireActiveAccess(context);
-  const oldToken = getCookie(c, 'asu_session');
-  if (!blank(oldToken)) {
-    await db.execute(sql`
-      UPDATE user_sessions SET revoked_at = now() WHERE token_hash = ${await sha256Hex(oldToken!)} AND revoked_at IS NULL
+  const id = providerSessionId(session.accessToken);
+  const current = await row<Row>(db, sql`
+    SELECT revoked_at FROM user_sessions WHERE id = ${id}::uuid AND app_user = ${context.appUserId}
+  `);
+  if (!current) {
+    const oldToken = getCookie(c, 'asu_session');
+    if (!oldToken || providerSessionId(oldToken) !== id) {
+      throw new UnauthorizedError('Sessão expirada. Faça login novamente.');
+    }
+    const adopted = await scalar(db, sql`
+      UPDATE user_sessions SET id = ${id}::uuid
+      WHERE app_user = ${context.appUserId} AND token_hash = ${await sha256Hex(oldToken)} AND revoked_at IS NULL
+      RETURNING id
     `);
+    if (!adopted) throw new UnauthorizedError('Sessão encerrada. Faça login novamente.');
+  } else if (current.revoked_at) {
+    throw new UnauthorizedError('Sessão encerrada. Faça login novamente.');
   }
-  await createSession(c, db, config, context, session);
+  await createSession(c, db, config, context, session, true);
   return me(db, context, selectedUnit(c));
 }
 
@@ -787,10 +845,10 @@ export async function logout(
     return { message: 'Sessão de desenvolvimento encerrada.' };
   }
   const token = c.get('token') ?? getCookie(c, 'asu_session');
-  await supabase.logout(config, token ?? null);
   if (!blank(token)) {
     await db.execute(sql`UPDATE user_sessions SET revoked_at = now() WHERE token_hash = ${await sha256Hex(token!)}`);
   }
+  await supabase.logout(config, token ?? null);
   deleteCookie(c, 'asu_session', { path: '/' });
   deleteCookie(c, 'asu_refresh', { path: '/api/v1/auth' });
   deleteCookie(c, 'asu_unit', { path: '/' });

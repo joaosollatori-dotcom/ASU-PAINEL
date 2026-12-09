@@ -237,6 +237,28 @@ test('busca global encontra pessoas e ações de outros módulos',async()=>{
   assert.match(page.url(),/educator=new/);
   assert.deepEqual(errors,[]);
 });
+test('meu perfil salva automaticamente e encerra outra sessão com confirmação',async()=>{
+  const id='00000000-0000-0000-0000-000000000002';
+  let active=true;
+  await page.route('**/api/v1/auth/me/sessions',route=>route.fulfill({json:active?[{
+    id,userAgent:'Mozilla Chrome Linux',current:false,lastSeenAt:'2026-12-09T06:10:00Z'
+  }]:[]}));
+  await page.route(`**/api/v1/auth/me/sessions/${id}`,route=>{
+    active=false;
+    return route.fulfill({status:204});
+  });
+  await page.route('**/api/v1/auth/me',route=>route.fulfill({json:{
+    ...authFixture,...(route.request().method()==='PUT'?route.request().postDataJSON():{})
+  }}));
+  await open('perfil');
+  await page.locator('#profile-form [name="name"]').fill('Nome atualizado');
+  await page.getByText('Informações salvas.').waitFor();
+  assert.equal(await page.locator('.my-profile-identity h2').textContent(),'Nome atualizado');
+  await page.getByRole('button',{name:'Encerrar sessão de Chrome · Linux'}).click();
+  await page.getByRole('button',{name:'Encerrar sessão',exact:true}).click();
+  await page.getByText('Nenhuma sessão registrada.').waitFor();
+  assert.equal(active,false);
+});
 test('filtros de pessoas ficam na página e combinam critérios',async()=>{
   await open('pessoas');
   assert.equal(await page.locator('#app #people-filter').count(),1);

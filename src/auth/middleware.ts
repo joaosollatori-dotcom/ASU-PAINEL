@@ -29,7 +29,6 @@ const PUBLIC_PATHS = new Set([
   '/api/v1/auth/access-request',
 ]);
 
-const sessionCache = new Map<string, { valid: boolean; expiresAt: number }>();
 const userCache = new Map<string, { user: supabase.SupabaseUser; expiresAt: number }>();
 
 export async function databaseMiddleware(c: Context<AppEnv>, next: Next): Promise<void> {
@@ -132,25 +131,13 @@ export async function authMiddleware(c: Context<AppEnv>, next: Next): Promise<vo
   const user = await userFromToken(token, cfg);
   if (!user.id) throw new UnauthorizedError('Sessão inválida.');
   const tokenHash = await sha256Hex(token);
-  const now = Date.now();
-  const cachedSession = sessionCache.get(tokenHash);
-  let valid: boolean;
-  if (cachedSession && cachedSession.expiresAt > now) {
-    valid = cachedSession.valid;
-  } else {
-    markDiagnosticStage(c, 'auth.session_lookup');
-    const rows = await c.get('db').execute(sql`
-      SELECT (revoked_at IS NOT NULL) revoked, (expires_at < now()) expired
-      FROM user_sessions WHERE token_hash = ${tokenHash} ORDER BY created_at DESC LIMIT 1
-    `);
-    const session = Array.from(rows as unknown as Record<string, unknown>[])[0];
-    valid = Boolean(session) && !session.revoked && !session.expired;
-    sessionCache.set(tokenHash, { valid, expiresAt: now + 15_000 });
-    if (sessionCache.size > 1_000) {
-      for (const [key, entry] of sessionCache) if (entry.expiresAt <= now) sessionCache.delete(key);
-    }
-  }
-  if (!valid) throw new UnauthorizedError('Sessão expirada. Faça login novamente.');
+  markDiagnosticStage(c, 'auth.session_lookup');
+  const rows = await c.get('db').execute(sql`
+    SELECT 1 FROM user_sessions
+    WHERE token_hash = ${tokenHash} AND revoked_at IS NULL AND expires_at > now()
+    LIMIT 1
+  `);
+  if (!Array.from(rows as unknown as unknown[]).length) throw new UnauthorizedError('Sessão expirada. Faça login novamente.');
   markDiagnosticStage(c, 'auth.context_lookup');
   const context = await contextFor(c.get('db'), user.id, user.email);
   if (!context) throw new AccessDeniedError('Não há acesso configurado para este e-mail. Solicite um convite ou acesso ao administrador.');

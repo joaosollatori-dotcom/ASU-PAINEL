@@ -3494,3 +3494,24 @@ dialog.compact-notice-dialog .actions { justify-content: flex-end; }
 .permission-search:focus-within { border-color: var(--border); box-shadow: 0 0 0 2px var(--separator); }
 #diary-filter { margin: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
 .enrollment-action-form [data-save-enrollment] { width: 100%; }
+.profile-sessions ul { list-style: none; display: grid; gap: .25rem; margin: .75rem 0 0; padding: 0; }
+.profile-sessions li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .75rem 0; border-top: 1px solid var(--separator); }
+.profile-sessions li div { display: grid; gap: .25rem; }
+.profile-sessions small { font-size: .8125rem; color: var(--text-secondary); }
+@media screen and (min-width: 961px) {
+  dialog.stock-movement-dialog { width: min(48rem, 90vw); }
+  dialog.stock-movement-dialog .stock-movement-fields { gap: .75rem; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
+  dialog.stock-movement-dialog .stock-movement-form { gap: .875rem; }
+  dialog.stock-movement-dialog .stock-movement-heading strong,
+  dialog.stock-item-dialog .stock-item-heading strong { font-size: 1rem; }
+  dialog.stock-movement-dialog :is(label, small, input, select, button),
+  dialog.stock-item-dialog :is(label, small, input, select, button) { font-size: .875rem; }
+  dialog.stock-movement-dialog :is(input:not([type="checkbox"]), select),
+  dialog.stock-item-dialog :is(input:not([type="checkbox"]), select) { min-height: 2.5rem; }
+}
+#settings-year-filter select { height: 2.125rem; min-height: 2.125rem; }
+:is(#phase-form, #required-document-form) .settings-secondary,
+:is(#phase-form, #required-document-form) .settings-primary { border-radius: var(--radius-md); }
+:is(#phase-form, #required-document-form) .settings-field select { appearance: auto; }
+:is(#phase-form, #required-document-form) .settings-switch-row--compact { grid-template-columns: minmax(0, 1fr) auto; }
+html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
