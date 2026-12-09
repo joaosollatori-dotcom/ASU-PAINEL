@@ -41,6 +41,7 @@ const resolveRoute = (source = location) => {
   const hashRoute = hash && !hash.startsWith("access_token=") && !hash.startsWith("error=") && /^[a-z][a-z0-9-]*(?:\?|$)/i.test(hash);
   const pathParts = (hashRoute ? hash.split("?")[0] : source.pathname).split("/").filter(Boolean).map(part => decodeURIComponent(part));
   let route = hashRoute ? pathParts[0] : (pathParts[0] || "inicio");
+  if(route==="conexao")route="status";
   const nested = hashRoute ? [] : pathParts.slice(1);
   const query = new URLSearchParams(hashRoute ? hash.split("?").slice(1).join("?") : source.search);
   const stockTabs = new Set(["materiais", "movimentos", "solicitacoes", "estoque"]);
@@ -63,7 +64,7 @@ const routePath = (route, query = new URLSearchParams(), nested = []) => {
 const currentUrl = () => `${location.pathname}${location.search}${location.hash}`;
 const canonicalizeRouteUrl = () => {
   const state = resolveRoute();
-  if (!state.hashRoute || !state.recognized) return;
+  if ((!state.hashRoute && location.pathname!=="/conexao") || !state.recognized) return;
   const next = routePath(state.route, state.query, state.nested);
   history.replaceState(null, "", next);
   activeUrl = next;
@@ -75,6 +76,62 @@ const navigateRoute = (route, query = new URLSearchParams(), nested = [], { repl
   activeUrl = next;
   render();
 };
+
+let routedDialog = null;
+const modalTriggers = {
+  "novo-ano":"[data-open-year]",
+  "nova-turma":"[data-open-class]",
+  "nova-materia":"[data-open-subject-dialog]",
+  "novo-calendario":"[data-open-calendar]",
+  "novo-horario":"[data-open-schedule]",
+  "novo-evento":"[data-open-event]",
+  "nova-midia":"[data-open-gallery]",
+  "nova-inscricao":"[data-new-application]",
+  "novo-convite":"[data-open-invite]",
+  "nova-solicitacao":"[data-open-uniform]",
+  "novo-material":"[data-open-item]",
+  "nova-movimentacao":"[data-open-stock-movement]",
+  "novo-documento":"[data-open-document]",
+  "nova-fase":"[data-open-phase-modal]",
+  "novo-documento-obrigatorio":"[data-open-required-document]",
+  "vincular-responsavel":"[data-open-student-guardian]",
+  "novo-registro":"[data-open-record]",
+  "novo-lancamento-historico":"[data-open-history-bulk]",
+};
+const editModalTriggers = {
+  calendario:"data-edit-calendar",
+  horario:"data-edit-schedule",
+  evento:"data-edit-event",
+  midia:"data-edit-gallery",
+  movimentacao:"data-edit-movement",
+  registro:"data-edit-record",
+  convite:"data-edit-invitation",
+};
+
+function clearDialogRoute(dialog) {
+  if(routedDialog?.dialog!==dialog)return;
+  const {key,url}=routedDialog;
+  routedDialog=null;
+  if(currentUrl()!==url)return;
+  const state=resolveRoute();
+  state.query.delete(key);
+  const baseUrl=routePath(state.route,state.query,state.nested);
+  history.replaceState(null,"",baseUrl);
+  if(pendingFormView?.url===url)pendingFormView.url=baseUrl;
+  if(lastFormView?.url===url)lastFormView.url=baseUrl;
+  activeUrl=currentUrl();
+}
+
+function showRoutedDialog(dialog,key,value) {
+  const state=resolveRoute();
+  state.query.set(key,value);
+  const url=routePath(state.route,state.query,state.nested);
+  if(currentUrl()!==url)history.pushState(null,"",url);
+  activeUrl=url;
+  routedDialog={dialog,key,url};
+  dialog.addEventListener("close",()=>clearDialogRoute(dialog),{once:true});
+  dialog.showModal();
+}
 const personLabel = person => `${person.name}${person.birth ? ` · ${formatDate(person.birth)}` : ""}`;
 const ageFromBirth = birth => {
   if(!birth)return null;
@@ -392,6 +449,7 @@ function applyPrintSettings(settings) {
   updatePrintMeta(settings);
 }
 function openPrintDialog(defaults={}) {
+  if(document.querySelector(".print-dialog[open]"))return;
   const tables=[...document.querySelectorAll("#app table")];
   const table=tables.length===1?tables[0]:null;
   const headers=table?[...table.querySelectorAll("thead th")].map(header=>header.textContent.trim()):[];
@@ -487,7 +545,7 @@ function openPrintDialog(defaults={}) {
     if(typeof defaults.onPrint==="function")defaults.onPrint();
     else window.print();
   };
-  dialog.showModal();
+  showRoutedDialog(dialog,"print",defaults.planId?`plan-${defaults.planId}`:"preview");
   updatePreview();
   form.elements.title.focus({preventScroll:true});
 }
@@ -512,8 +570,9 @@ function avatar(person, unit, extra = "") {
   if (person?.hasPhoto) return `<span class="avatar ${extra}"><img src="${esc(personPhotoUrl(unit || person.unit, person.id))}" alt="" loading="lazy"></span>`;
   return `<span class="avatar ${extra}" aria-hidden="true">${esc(initials(person?.name || "AS"))}</span>`;
 }
-function photoField(name, label, person, unit) {
-  return `<div class="photo-field"><div class="photo-preview">${person ? avatar(person, unit) : `<span class="avatar" aria-hidden="true">?</span>`}</div><label>${esc(label)}<input type="file" name="${name}" accept="image/png,image/jpeg,image/webp"><small>JPEG, PNG ou WebP · até 2 MB.</small></label></div>`;
+function photoField(name, label, person, unit, description = "JPEG, PNG ou WebP · até 2 MB.") {
+  const picture=person?.hasPhoto?`<img src="${esc(personPhotoUrl(unit,person.id))}" alt="">`:icons.profile;
+  return `<div class="person-photo-upload"><span class="person-photo-avatar" aria-hidden="true">${picture}</span><span class="person-photo-copy"><strong>${esc(label)}</strong><small>${esc(description)}</small></span><label class="person-photo-button">Enviar foto<input type="file" name="${name}" accept="image/png,image/jpeg,image/webp" aria-label="Enviar ${esc(label.toLocaleLowerCase("pt-BR"))}"></label></div>`;
 }
 async function uploadPhoto(path, file) {
   if (!file || !file.size) return;
@@ -601,7 +660,7 @@ const navGroups = {
   "Inscrições": [["prematriculas","Pré-matrículas"],["matriculas","Matrículas"],["documentos-aluno","Documentos"],["uniformes","Uniformes"],["config-matriculas","Configuração"]],
   "Pedagógico": [["calendario","Calendário Letivo"],["calendario?tab=schedules","Horários"],["aulas","Planejamento de Aulas"],["revisao","Revisão Pedagógica"],["diario","Diário de Classe"],["resultados","Resultados"],["galeria","Galeria de Mídias"]],
   "Almoxarifado": [["almox-materiais","Materiais"],["almox-movimentos","Movimentos"],["almox-solicitacoes","Solicitações"],["almox-estoque","Estoque"]],
-  "Sistema e API": [["status","Status da Plataforma"],["conexao","Conexão com a API"],["manutencao","Resete Operacional"]],
+  "Sistema e API": [["status","Status da Plataforma"],["manutencao","Resete Operacional"]],
   "Administração": [["usuarios","Usuários"],["convites","Convites"],["solicitacoes","Solicitações de Acesso"],["perfis","Perfis"],["permissoes","Permissões"],["auditoria","Auditoria"]]
 };
 
@@ -765,7 +824,7 @@ const table = (headers, rows, options = {}) => {
 };
 const input = (name,label,type="text",required=true,extra="") => `<label>${esc(label)}${required?" *":""}<input name="${name}" type="${type}" ${required?"required":""} ${extra}></label>`;
 const fileField = (name,label,{required=true,accept="",help="",multiple=false}={}) => `<label class="file-field"><span data-file-label>${esc(label)}${required?" *":""}</span><span class="file-control"><input name="${name}" type="file" ${required?"required":""} ${multiple?"multiple":""} ${accept?`accept="${esc(accept)}"`:""}><span class="file-action">Escolher arquivo</span><span class="file-name" data-file-name>Nenhum arquivo selecionado</span></span>${help?`<small>${esc(help)}</small>`:""}</label>`;
-const textarea = (name,label,value="",required=false,className="") => `<label${className?` class="${esc(className)}"`:""}>${esc(label)}${required?" *":""}<textarea name="${name}" ${required?"required":""}>${esc(value)}</textarea></label>`;
+const textarea = (name,label,value="",required=false,className="",placeholder="") => `<label${className?` class="${esc(className)}"`:""}>${esc(label)}${required?" *":""}<textarea name="${name}"${required?" required":""}${placeholder?` placeholder="${esc(placeholder)}"`:""}>${esc(value)}</textarea></label>`;
 const tagField = (name, label, values = [], { multiline = false, required = false, max = 0 } = {}) => {
   const items = Array.isArray(values) ? values : String(values || "").split("\n").map(item => item.trim()).filter(Boolean);
   const serialized = items.join(multiline ? "\n" : ", ");
@@ -788,10 +847,10 @@ const resourceField = (materials, selectedIds = []) => `<div class="resource-fie
       ${input("materialDraftSource", "Origem", "text", false)}
       ${input("materialDraftAuthor", "Autor", "text", false)}
       ${input("materialDraftYoutube", "YouTube", "text", false)}
-      ${input("materialDraftInstagram", "Instagram", "text", false)}
       ${input("materialDraftSite", "Site", "text", false)}
+      ${input("materialDraftInstagram", "Instagram", "text", false)}
+      ${input("materialDraftEmail", "E-mail", "email", false)}
       ${fileField("materialDraftFiles", "Arquivos", { required: false, multiple: true, accept: ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt", help: "Até 10 MB por arquivo." })}
-      <div class="actions"><button type="button" data-save-material>Cadastrar material</button></div>
     </div>
   </div>
   <input type="hidden" name="materialIds" value="${selectedIds.join(",")}">
@@ -1173,17 +1232,17 @@ function openRoleDialog(button) {
   dialog.querySelector('input[name="role"]:checked')?.focus({preventScroll:true});
 }
 
-function confirmActionDialog({title,message,confirmLabel="Excluir",cancelLabel="Cancelar",closable=true,compact=false,details="",stock=false}) {
+function confirmActionDialog({title,message,confirmLabel="Excluir",cancelLabel="Cancelar",closable=true,compact=false,details="",stock=false,uniform=false,reason="",requiredReason=false,emailField=false,alternate=false,primary=false}) {
   return new Promise(resolve=>{
     const dialog=document.createElement("dialog");
-    dialog.className=`confirm-action-dialog${compact?" confirm-action-dialog--compact":""}${stock?" confirm-action-dialog--stock":""}`;
+    dialog.className=`confirm-action-dialog${compact?" confirm-action-dialog--compact":""}${stock?" confirm-action-dialog--stock":""}${uniform?" confirm-action-dialog--uniform":""}${reason?" confirm-action-dialog--reason":""}`;
     dialog.setAttribute("aria-labelledby","confirm-action-title");
-    dialog.innerHTML=`<header><strong id="confirm-action-title">${esc(title)}</strong>${closable?`<button type="button" class="icon-action" data-close aria-label="Fechar">${icons.close}</button>`:""}</header><p>${message}</p>${details}<form><button type="button" class="button-secondary" data-cancel>${esc(cancelLabel)}</button><button type="submit" class="confirm-action-danger">${esc(confirmLabel)}</button></form>`;
+    dialog.innerHTML=`<header><strong id="confirm-action-title">${esc(title)}</strong>${closable?`<button type="button" class="icon-action" data-close aria-label="Fechar">${icons.close}</button>`:""}</header><p>${message}</p>${details}<form>${reason?`<label class="confirm-action-reason">${esc(reason)}${emailField?`<input type="email" name="reason" autocomplete="email" required>`:`<textarea name="reason" rows="3" ${requiredReason?"required":""}></textarea>`}</label>`:""}<div class="confirm-action-buttons"><button type="button" class="button-secondary" data-cancel>${esc(cancelLabel)}</button><button type="submit" class="${primary?"":"confirm-action-danger"}">${esc(confirmLabel)}</button></div></form>`;
     document.body.append(dialog);
-    let answer=false;
+    let answer=reason?null:false;
     dialog.onclose=()=>{dialog.remove();resolve(answer);};
-    dialog.querySelectorAll("[data-close],[data-cancel]").forEach(control=>control.addEventListener("click",()=>dialog.close()));
-    dialog.querySelector("form").onsubmit=event=>{event.preventDefault();answer=true;dialog.close();};
+    dialog.querySelectorAll("[data-close],[data-cancel]").forEach(control=>control.addEventListener("click",()=>{if(alternate&&control.hasAttribute("data-cancel"))answer="alternate";dialog.close();}));
+    dialog.querySelector("form").onsubmit=event=>{event.preventDefault();const text=reason?String(new FormData(event.target).get("reason")||"").trim():"";if(requiredReason&&!text){event.target.elements.reason.focus();return;}answer=reason?text:true;dialog.close();};
     dialog.showModal();
   });
 }
@@ -1253,36 +1312,74 @@ function openEnrollmentCreateCard(studentId, classId) {
   dialog.onclick=event=>{if(event.target===dialog)dialog.close();};
   dialog.querySelector("[data-close-enrollment-create]")?.addEventListener("click",()=>dialog.close());
   dialog.onclose=()=>dialog.remove();
-  dialog.showModal();
+  showRoutedDialog(dialog,"new","1");
   dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));await request(`/api/v1/units/${currentUnit}/enrollments`,{method:"POST",body:JSON.stringify({student:Number(raw.student),schoolClass:Number(raw.schoolClass),origin:raw.origin})});dialog.close();toast("Matrícula registrada.");await render();}catch(error){reportError(error);}};
   dialog.querySelector("select")?.focus({preventScroll:true});
-  const state=resolveRoute();
-  if(state.query.has("new")){state.query.delete("new");navigateRoute(state.route,state.query,state.nested,{replace:true});}
 }
 
 function setupPageSearch(route) {
-  const widget=$("#page-search"), title=$("#module-title"), input=$("#page-search-input"), status=$("#page-search-status");
-  if(!widget||!title||!input||!status)return;
+  const widget=$("#page-search"), title=$("#module-title"), input=$("#page-search-input"), status=$("#page-search-status"), results=$("#page-search-results");
+  if(!widget||!title||!input||!status||!results)return;
   const active=Boolean(auth)&&!["rematricula","verificar","solicitar-acesso"].includes(route);
   title.hidden=active;
   widget.hidden=!active;
+  input.value="";
+  results.hidden=true;
   if(!active)return;
-  const galleryView=route==="galeria"||(route==="calendario"&&params().get("tab")==="gallery");
-  const routeLabel=routeTitles[route]||"nesta página";
-  input.placeholder=route==="matriculas"?"Buscar aluno, turma ou origem...":route==="prematriculas"?"Buscar aluno, responsável, origem ou situação...":route==="disciplinas"?"Buscar matéria, turma ou educador...":route==="alunos"?"Buscar participante, responsável ou contato...":route==="pessoas"?"Buscar pessoa, e-mail, contato ou categoria...":galleryView?"Buscar título, descrição ou evento...":`Buscar em ${routeLabel}...`;
-  input.setAttribute("aria-label",`Buscar em ${routeLabel}`);
-  const applySearch=()=>{
-    const term=input.value.toLocaleLowerCase("pt-BR").trim();
+  input.placeholder=route==="alunos"?"Buscar participante, página ou ação...":"Buscar na plataforma...";
+  input.setAttribute("aria-label","Buscar na plataforma");
+  const entries=Object.values(navGroups).flat()
+    .filter(([key])=>hasPermission(routePermission[navKeyRoute(key)])&&(key!=="manutencao"||isNetworkAdmin()))
+    .map(([key,label])=>({label,href:navHref(key),detail:"Página"}));
+  const actions=[
+    ["Cadastrar participante","/alunos?new=1","people.create"],
+    ["Cadastrar educador","/anos?tab=educadores&educator=new","people.update"],
+    ["Cadastrar ano letivo","/anos?modal=novo-ano","academic.manage"],
+    ["Cadastrar matéria","/anos?tab=materias&modal=nova-materia","academic.manage"],
+    ["Cadastrar matrícula","/matriculas?new=1","enrollment.create"],
+    ["Cadastrar planejamento","/aulas?new=1","lessons.manage"],
+    ["Cadastrar evento","/calendario?tab=events&modal=novo-evento","events.manage"],
+    ["Cadastrar material","/almoxarifado/materiais?modal=novo-material","stock.manage"],
+  ].filter(([,href,permission])=>hasPermission(permission)&&hasPermission(routePermission[resolveRoute(new URL(href,location.origin)).route]))
+    .map(([label,href])=>({label,href,detail:"Ação"}));
+  let sequence=0;
+  let peopleRequest;
+  const close=()=>{results.hidden=true;};
+  const renderResults=(matches,visible)=>{
+    results.innerHTML=matches.map(({label,href,detail})=>`<li><a href="${esc(href)}"><span>${esc(label)}</span><small>${esc(detail)}</small></a></li>`).join("")||`<li class="page-search-empty">${visible?`${visible} resultado(s) nesta página.`:"Nenhum resultado encontrado."}</li>`;
+    status.textContent=matches.length?`${matches.length} resultado(s) na plataforma.`:results.textContent;
+    results.hidden=!widget.contains(document.activeElement);
+  };
+  const applySearch=async()=>{
+    const id=++sequence;
+    const term=normalizeName(input.value.trim());
     let visible=0;
     for(const row of document.querySelectorAll("#app .table-wrap tbody tr")){
-      row.hidden=Boolean(term)&&!row.textContent.toLocaleLowerCase("pt-BR").includes(term);
+      row.hidden=Boolean(term)&&!normalizeName(row.textContent).includes(term);
       if(!row.hidden)visible++;
     }
-    status.textContent=term?(visible?`${visible} resultado(s) encontrado(s).`:"Nenhum resultado para esta busca."):"";
+    if(!term){close();status.textContent="";return;}
+    const matches=[...actions,...entries].filter(item=>normalizeName(item.label).includes(term)).slice(0,8);
+    renderResults(matches,visible);
+    if(term.length<2||!hasPermission("people.read"))return;
+    peopleRequest??=request(`/api/v1/units/${currentUnit}/people`).catch(()=>{peopleRequest=null;return [];});
+    const people=await peopleRequest;
+    if(id!==sequence||input.oninput!==applySearch)return;
+    const found=people.filter(person=>normalizeName(person.name||"").includes(term)).slice(0,8).map(person=>({
+      label:person.name,detail:person.category,href:person.category==="Aluno"?`/alunos?student=${person.id}`:`/pessoas?person=${person.id}&edit=1`
+    }));
+    renderResults([...found,...matches].slice(0,8),visible);
   };
-  input.value="";
   input.oninput=applySearch;
-  applySearch();
+  input.onfocus=applySearch;
+  widget.onfocusout=event=>{if(!widget.contains(event.relatedTarget))close();};
+  widget.onkeydown=event=>{
+    if(event.key==="Escape"&&!results.hidden){event.preventDefault();close();}
+    if(event.key==="Enter"&&event.target===input&&!results.hidden){
+      const first=results.querySelector("a");
+      if(first){event.preventDefault();first.click();}
+    }
+  };
 }
 
 function syncCompactControls() {
@@ -1564,7 +1661,7 @@ const navKeyRoute = key => key.split("?")[0];
 const navTabDefaults = {calendario:"calendar",anos:"anos"};
 const accessTabs = [{key:"usuarios",label:"Usuários"},{key:"convites",label:"Convites"},{key:"solicitacoes",label:"Solicitações"},{key:"perfis",label:"Perfis"},{key:"permissoes",label:"Permissões"},{key:"auditoria",label:"Auditoria"}];
 const accessRouteKeys = new Set(accessTabs.map(item=>item.key));
-const navHref = key => key.includes("?")?`/${navKeyRoute(key)}?${key.split("?")[1]}`:key.startsWith("almox-")?routePath("almoxarifado",new URLSearchParams({tab:key.slice(6)})):accessRouteKeys.has(key)?routePath("usuarios",new URLSearchParams({tab:key})):`/${key}${["alunos","documentos-aluno","uniformes","matriculas"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}`;
+const navHref = key => key.includes("?")?`/${navKeyRoute(key)}?${key.split("?")[1]}`:key.startsWith("almox-")?routePath("almoxarifado",new URLSearchParams({tab:key.slice(6)})):accessRouteKeys.has(key)?routePath("usuarios",new URLSearchParams({tab:key})):`/${key}${["alunos","uniformes","matriculas"].includes(key)&&params().get("student")?`?student=${Number(params().get("student"))}`:""}`;
 const navKeyActive = key => (key.includes("?")||navTabDefaults[key])?(currentRouteKey()===navKeyRoute(key)&&(new URLSearchParams(key.split("?")[1]||"").get("tab")||navTabDefaults[navKeyRoute(key)])===(params().get("tab")||navTabDefaults[navKeyRoute(key)])):key.startsWith("almox-")?currentRouteKey()==="almoxarifado"&&(params().get("tab")||"estoque")===key.slice(6):accessRouteKeys.has(key)?currentRouteKey()==="usuarios"&&(params().get("tab")||"usuarios")===key:currentRouteKey()===key;
 let navFlyoutGroups = [];
 let navFlyoutTimer = null;
@@ -1690,15 +1787,25 @@ async function dashboard() {
   const cards = [["Alunos cadastrados",data.totals.students,"alunos"],["Turmas",data.totals.classes,"turmas"],["Matrículas ativas",data.totals.activeEnrollments,"matriculas"],["Matérias sem professor",data.totals.subjectsWithoutTeacher,"disciplinas"]]
     .map(([label,value,route])=>`<a class="dash-card" href="#${route}" aria-label="${label}: ${value}. Consultar"><span class="dash-card-label">${label}</span><strong>${value}</strong><svg class="dash-card-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></a>`).join("");
   const rows=data.units.map(unit=>`<tr class="dash-unit-row ${Number(unit.id)===currentUnit?"is-current":""}" data-switch-unit="${unit.id}" tabindex="0" role="button" aria-label="Alternar para ${esc(unit.name)}"><td>${esc(unit.name)}</td><td>${unit.students}</td><td>${unit.classes}</td><td>${unit.active_enrollments}</td><td>${unit.subjects_without_teacher}</td></tr>`).join("");
-  const alerts=insights.length?`<section class="dash-section attention-block"><header class="dash-section-head"><h2>Pontos de atenção</h2><span>Pendências operacionais</span></header><div class="dash-grid">${insights.map(item=>`<a class="dash-card dash-insight insight-${esc(item.severity)}" href="#inicio?attention=${encodeURIComponent(item.key)}" aria-label="Imprimir ${esc(item.title)}: ${item.count} registros"><span class="dash-card-label">${esc(item.title)}</span><strong>${item.count}</strong><small>${esc(item.description)}</small></a>`).join("")}</div></section>`:"";
+  const attentionLabels={
+    photos:["Fotos pendentes","Sem foto na ficha"],
+    documents:["Documentos pendentes","Documentação incompleta"],
+    teachers:["Sem educador","Atividades sem vínculo"],
+    events:["Próximos eventos","Eventos programados"],
+  };
+  const attentionCards=insights.map(item=>{
+    const [title,caption]=attentionLabels[item.key]||[item.title,item.description];
+    return `<a class="dash-card dash-insight insight-${esc(item.severity)}" href="#inicio?attention=${encodeURIComponent(item.key)}" aria-label="${esc(title)}: ${item.count} registros. ${esc(caption)}"><span class="dash-card-label">${esc(title)}</span><strong>${item.count}</strong><small>${esc(caption)}</small></a>`;
+  }).join("");
+  const alerts=attentionCards?`<section class="dash-section attention-block"><header class="dash-section-head"><h2>Pontos de atenção</h2><span>Pendências operacionais</span></header><div class="dash-grid">${attentionCards}</div></section>`:"";
   const portalData=await request(`/api/v1/units/${currentUnit}/portal`).catch(()=>null);
   const portalBlock=portalBlockFor(portalData);
   return pageTitle("Visão geral",`<span class="heading-unit">${esc(unit.name||"")}</span>`)+`<main class="dashboard-page dash">${previewMode?'<p class="notice preview-notice"><strong>Modo de visualização:</strong> os dados são demonstrativos e reiniciam ao atualizar a página.</p>':""}${portalBlock}<section class="dash-grid">${cards}</section>${alerts}<section class="dash-section dash-units"><header class="dash-section-head"><h2>Resumo por unidade</h2><span>Clique para alternar</span></header>${table(["Unidade","Alunos","Turmas","Matrículas ativas","Sem professor"],rows)}</section></main>`;
 }
 
 function portalBlockFor(data) {
-  if(!data) return "";
-  const kindLabels={STUDENT:"Área do aluno",TEACHER:"Área do educador",SECRETARY:"Área da secretaria",UNIT_DIRECTOR:"Área da direção",NETWORK_ADMIN:"Área da administração"};
+  if(!data||data.kind==="NETWORK_ADMIN") return "";
+  const kindLabels={STUDENT:"Área do aluno",TEACHER:"Área do educador",SECRETARY:"Área da secretaria",UNIT_DIRECTOR:"Área da direção"};
   const title=kindLabels[data.kind]||"Meu painel";
   if(data.kind==="STUDENT"){
     const subjects=(data.subjects||[]).map(item=>`<li>${esc(item.name)} · ${esc(item.teacherName||"Sem educador")}</li>`).join("");
@@ -1710,7 +1817,7 @@ function portalBlockFor(data) {
     return `<section class="dashboard-block dashboard-portal"><h2>${title}</h2><div class="form-grid"><div><h3>Minhas turmas</h3><ul>${(data.classes||[]).map(item=>`<li>${esc(item.name)}</li>`).join("")||"<li>Nenhuma turma vinculada.</li>"}</ul></div><div><h3>Pendências</h3><ul>${(data.pendingPlans||[]).map(item=>`<li>${esc(item.title)} · ${esc(item.status)}</li>`).join("")||"<li>Nenhuma pendência.</li>"}</ul></div></div><h3>Agenda</h3>${table(["Data","Início","Turma","Matéria","Planejamento"],agenda||`<tr><td colspan="5">Sem aulas programadas.</td></tr>`)}</section>`;
   }
   const counts=data.counts||{};
-  const countLabels={students:"Alunos",activeEnrollments:"Matrículas ativas",applications:"Inscrições",pendingDocuments:"Documentos pendentes",classes:"Turmas",teachers:"Educadores",pendingPlans:"Planejamentos pendentes",approvedPlans:"Planejamentos aprovados",units:"Unidades",users:"Usuários",auditEvents:"Eventos de auditoria"};
+  const countLabels={students:"Alunos",activeEnrollments:"Matrículas ativas",applications:"Inscrições",pendingDocuments:"Documentos pendentes",classes:"Turmas",teachers:"Educadores",pendingPlans:"Planejamentos pendentes",approvedPlans:"Planejamentos aprovados"};
   const cards=Object.entries(counts).map(([key,value])=>`<article class="metric"><span>${esc(countLabels[key]||key)}</span><strong>${value}</strong></article>`).join("");
   const queue=(data.pendingPlans||[]).slice(0,8).map(item=>`<tr><td><a href="#aulas?plan=${item.id}">${esc(item.title)}</a></td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.status)}</td></tr>`).join("");
   return `<section class="dashboard-block dashboard-portal"><h2>${title}</h2><section class="overview">${cards}</section>${queue?table(["Planejamento","Educador","Situação"],queue):""}</section>`;
@@ -1735,13 +1842,13 @@ async function peoplePage() {
   });
   const rows=visible.map(person=>`<tr><td>${esc(person.category)}</td><td>${esc(person.name)}</td><td>${esc(person.phone||"—")}</td><td class="row-actions"><a class="icon-action" href="#${person.category==="Aluno"?`alunos?student=${person.id}`:`pessoas?person=${person.id}&edit=1`}" aria-label="Abrir ficha de ${esc(person.name)}" title="Abrir ficha">${icons.profile}</a><button type="button" class="icon-action" data-change-role="${person.id}" data-name="${esc(person.name)}" data-category="${esc(person.category||"Outro")}" aria-label="Alterar papel de ${esc(person.name)}" title="Alterar papel">${icons.roles}</button></td></tr>`).join("");
   const actions=`<div class="actions page-heading-actions people-heading-actions"><button type="button" class="icon-action" data-toggle-person-form aria-label="Cadastrar ou complementar pessoa" title="Cadastrar ou complementar" aria-expanded="false" aria-controls="person-form">${icons.plus}</button><button type="button" class="icon-action" data-print-people aria-label="Imprimir lista de pessoas e responsáveis" title="Imprimir">${icons.print}</button></div>`;
-  const filterForm=`<form class="panel filter-panel" id="people-filter"><label>Categoria<select name="category"><option value="">Todas</option>${personRoleOptions.map(item=>`<option ${category===item?"selected":""}>${item}</option>`).join("")}</select></label><label>Contato<select name="contact"><option value="">Todos</option><option value="com" ${contact==="com"?"selected":""}>Com contato</option><option value="sem" ${contact==="sem"?"selected":""}>Sem contato</option></select></label><label>Nascimento<select name="birth"><option value="">Todos</option><option value="com" ${birth==="com"?"selected":""}>Informado</option><option value="sem" ${birth==="sem"?"selected":""}>Pendente</option></select></label><label>E-mail<select name="email"><option value="">Todos</option><option value="com" ${email==="com"?"selected":""}>Com e-mail</option><option value="sem" ${email==="sem"?"selected":""}>Sem e-mail</option></select></label><label>Foto<select name="photo"><option value="">Todas</option><option value="com" ${photo==="com"?"selected":""}>Com foto</option><option value="sem" ${photo==="sem"?"selected":""}>Sem foto</option></select></label><button>Aplicar filtros</button></form>`;
-  const dialog=`<dialog id="person-dialog" class="person-dialog${selected?"":" person-create-dialog"}" aria-labelledby="person-dialog-title"><header class="person-dialog-heading"><div><strong id="person-dialog-title">${selected?"Editar pessoa":"Cadastrar pessoa"}</strong><small>${selected?"Atualize os dados do vínculo.":"Responsável, educador ou outro vínculo"}</small></div><button type="button" class="icon-action" data-close-person aria-label="Fechar">${icons.close}</button></header><form class="stacked-form application-quick-form" id="person-form" data-person="${selected?.id||""}"><div class="person-photo-upload"><span class="person-photo-avatar" aria-hidden="true">${selected?icons.profile:"—"}</span><span class="person-photo-copy"><strong>Foto da pessoa</strong><small>${selected?.hasPhoto?"Envie uma foto para substituir a atual.":"Opcional"}</small></span><label class="person-photo-button">Enviar foto<input name="photo" type="file" accept="image/*"></label></div><div class="form-grid"><label>Categoria *<select name="category" required>${personRoleOptions.filter(item=>item!=="Aluno").map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,`${value(selected?.name)} placeholder="Nome completo"`)}${input("phone","Contato","tel",true,`${value(selected?.phone)} placeholder="(00) 90000-0000"`)}${input("birth","Nascimento","date",true,`${value(selected?.birth)} placeholder="dd/mm/aaaa"`)}${input("email","E-mail","email",false,`${value(selected?.email)} placeholder="nome@exemplo.org"`)}<span id="education-field">${input("education","Formação do educador","text",false,value(selected?.education))}</span></div><div class="actions person-dialog-actions"><span class="person-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> ${selected?"salvar":"cadastrar"} <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel" data-close-person>Cancelar</button><button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button></div></form></dialog>`;
-  return pageTitle("Pessoas e responsáveis", actions, "Pessoas")+filterForm+table(["Categoria","Pessoa","Contato","Ações"],rows)+dialog;
+  const filterForm=`<form class="filter-panel" id="people-filter"><label>Categoria<select name="category"><option value="">Todas</option>${personRoleOptions.map(item=>`<option ${category===item?"selected":""}>${item}</option>`).join("")}</select></label><label>Contato<select name="contact"><option value="">Todos</option><option value="com" ${contact==="com"?"selected":""}>Com contato</option><option value="sem" ${contact==="sem"?"selected":""}>Sem contato</option></select></label><label>Nascimento<select name="birth"><option value="">Todos</option><option value="com" ${birth==="com"?"selected":""}>Informado</option><option value="sem" ${birth==="sem"?"selected":""}>Pendente</option></select></label><label>E-mail<select name="email"><option value="">Todos</option><option value="com" ${email==="com"?"selected":""}>Com e-mail</option><option value="sem" ${email==="sem"?"selected":""}>Sem e-mail</option></select></label><label>Foto<select name="photo"><option value="">Todas</option><option value="com" ${photo==="com"?"selected":""}>Com foto</option><option value="sem" ${photo==="sem"?"selected":""}>Sem foto</option></select></label></form>`;
+  const dialog=`<dialog id="person-dialog" class="person-dialog${selected?"":" person-create-dialog"}" aria-labelledby="person-dialog-title"><header class="person-dialog-heading"><div><strong id="person-dialog-title">${selected?"Editar pessoa":"Cadastrar pessoa"}</strong><small>${selected?"Atualize os dados do vínculo.":"Responsável, educador ou outro vínculo"}</small></div><button type="button" class="icon-action" data-close-person aria-label="Fechar">${icons.close}</button></header><form class="stacked-form application-quick-form" id="person-form" data-person="${selected?.id||""}">${photoField("photo","Foto da pessoa",selected,currentUnit,selected?.hasPhoto?"Envie uma foto para substituir a atual.":"JPEG, PNG ou WebP · até 2 MB.")}<div class="form-grid"><label>Categoria *<select name="category" required>${personRoleOptions.filter(item=>item!=="Aluno").map(item=>`<option ${selected?.category===item?"selected":""}>${item}</option>`).join("")}</select></label>${input("name","Nome","text",true,`${value(selected?.name)} placeholder="Nome completo"`)}${input("phone","Contato","tel",true,`${value(selected?.phone)} placeholder="(00) 90000-0000"`)}${input("birth","Nascimento","date",true,`${value(selected?.birth)} placeholder="dd/mm/aaaa"`)}${input("email","E-mail","email",false,`${value(selected?.email)} placeholder="nome@exemplo.org"`)}<label id="education-field">Formação do educador<input name="education" type="text" ${value(selected?.education)}></label></div><div class="actions person-dialog-actions"><span class="person-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> ${selected?"salvar":"cadastrar"} <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel" data-close-person>Cancelar</button><button>${selected?"Salvar alterações":"Cadastrar pessoa"}</button></div></form></dialog>`;
+  return `<div class="page-heading people-page-heading"><div><h1><span class="title-long">Pessoas e responsáveis</span><span class="title-short">Pessoas</span></h1></div>${filterForm}${actions}</div>`+table(["Categoria","Pessoa","Contato","Ações"],rows)+dialog;
 }
 
-function guardianFields(prefix, label, guardian = {}) {
-  return `<fieldset><legend>${esc(label)}</legend><div class="form-grid">
+function guardianFields(prefix, label, guardian = {}, relationshipField = "") {
+  return `<fieldset><legend>${esc(label)}</legend>${photoField(`${prefix}Photo`,`Foto — ${label}`,guardian,currentUnit)}<div class="form-grid guardian-editor-fields">${relationshipField}
     ${input(`${prefix}Name`,"Nome completo","text",false,value(guardian.name))}
     ${input(`${prefix}Cpf`,"CPF","text",false,value(guardian.cpf))}
     ${input(`${prefix}RgNumber`,"RG","text",false,value(guardian.rgNumber))}
@@ -1749,18 +1856,18 @@ function guardianFields(prefix, label, guardian = {}) {
     ${input(`${prefix}Email`,"E-mail","email",false,value(guardian.email))}
     ${input(`${prefix}Occupation`,"Profissão","text",false,value(guardian.occupation))}
     ${input(`${prefix}Workplace`,"Local de trabalho","text",false,value(guardian.workplace))}
-    <label class="check-field"><input name="${prefix}Legal" type="checkbox" ${checked(guardian.legalResponsible)}> Responsável legal</label>
+    <div class="guardian-editor-options"><label class="check-field"><input name="${prefix}Legal" type="checkbox" ${checked(guardian.legalResponsible)}> Responsável legal</label>
     <input type="hidden" name="${prefix}Financial" value="${guardian.financialResponsible?"on":""}">
-    <label class="check-field"><input name="${prefix}Pickup" type="checkbox" ${checked(guardian.authorizedPickup)}> Autorizado a buscar</label>
-    <label class="check-field"><input name="${prefix}Lives" type="checkbox" ${checked(guardian.livesWithStudent)}> Mora com o aluno</label>
+    <label class="print-option guardian-pickup-switch"><input name="${prefix}Pickup" type="checkbox" role="switch" ${checked(guardian.authorizedPickup)}><span>Autorizado a buscar</span></label>
+    <label class="check-field"><input name="${prefix}Lives" type="checkbox" ${checked(guardian.livesWithStudent)}> Mora com o aluno</label></div>
     <input type="hidden" name="${prefix}Priority" value="${guardian.priority||1}"><input type="hidden" name="${prefix}Notes" value="${esc(guardian.notes||'')}">
-  </div>${photoField(`${prefix}Photo`,`Foto — ${label}`,guardian,currentUnit)}</fieldset>`;
+  </div></fieldset>`;
 }
 
 function healthField(name,label,stored="") {
   const states=["Não informado","Não perguntado","Não sabe informar","Não possui (declarado)","Descrição informada"];
   const state=!stored?"Não informado":states.includes(stored)?stored:"Descrição informada";
-  return `<div><label>${esc(label)} — informação<select name="${name}State">${states.map(item=>`<option ${item===state?"selected":""}>${item}</option>`).join("")}</select></label>${input(name,"Descrição complementar","text",false,value(state==="Descrição informada"?stored:""))}</div>`;
+  return `<div class="student-health-field"><label>${esc(label)} — informação<select name="${name}State">${states.map(item=>`<option ${item===state?"selected":""}>${item}</option>`).join("")}</select></label>${input(name,"Descrição complementar","text",false,`${value(state==="Descrição informada"?stored:"")} aria-label="Descrição complementar — ${esc(label)}"`)}</div>`;
 }
 function healthValue(raw,name) { return !raw[name+"State"]||raw[name+"State"]==="Descrição informada" ? raw[name]||"" : raw[name+"State"]; }
 
@@ -1795,17 +1902,17 @@ function studentFields(detail = null) {
     ${input("city","Cidade","text",false,value(student.city))}
     ${input("state","UF","text",false,`${value(student.state)} maxlength="2"`)}
   </div></fieldset>
-  <fieldset><legend>Saúde e emergência</legend><div class="form-grid">
+  <fieldset><legend>Saúde e emergência</legend><div class="form-grid student-emergency-fields">
     ${input("emergencyContactName","Contato de emergência","text",false,value(student.emergencyContactName))}
     ${input("emergencyContactPhone","Telefone de emergência","tel",false,value(student.emergencyContactPhone))}
     ${input("bloodType","Tipo sanguíneo","text",false,value(student.bloodType))}
+  </div><div class="form-grid student-health-fields">
     ${healthField("allergies","Alergias",student.allergies)}
     ${healthField("medications","Medicamentos",student.medications)}
     ${healthField("disabilities","Deficiências",student.disabilities)}
     ${healthField("specialNeeds","Necessidades e adaptações",student.specialNeeds)}
-    <label class="check-field"><input name="transportRequired" type="checkbox" ${checked(student.transportRequired)}> Necessita transporte escolar</label>
-  </div>${textarea("notes","Observações importantes",student.notes||"")}</fieldset>
-  ${guardianFields("mother","Mãe",mother)}${guardianFields("father","Pai",father)}<fieldset><legend>Outro responsável</legend>${input("otherRelationship","Vínculo (ex.: avó, tutor)","text",false,`${value(other.relationship)} ${other.id?"readonly":""}`)}${guardianFields("other","Dados do responsável",other)}</fieldset>`;
+  </div><label class="check-field"><input name="transportRequired" type="checkbox" ${checked(student.transportRequired)}> Necessita transporte escolar</label>${textarea("notes","Observações importantes",student.notes||"")}</fieldset>
+  ${guardianFields("mother","Mãe",mother)}${guardianFields("father","Pai",father)}${guardianFields("other","Outro responsável",other,input("otherRelationship","Vínculo (ex.: avó, tutor)","text",false,`${value(other.relationship)} ${other.id?"readonly":""}`))}`;
 }
 
 function buildGuardian(raw,prefix) {
@@ -1919,9 +2026,9 @@ async function studentsPage() {
     </main><dialog id="student-guardian-dialog" class="settings-dialog guardian-link-dialog" aria-labelledby="student-guardian-title"><header class="guardian-link-heading"><div><h2 id="student-guardian-title">Vincular responsável</h2><p>Relação com ${esc(student.name)}</p></div><button type="button" class="icon-action" data-close-guardian aria-label="Fechar">${icons.close}</button></header><form class="panel guardian-link-form" id="guardian-link-form" data-student="${studentId}"><fieldset class="guardian-link-section" aria-label="Pessoa, vínculo e prioridade"><div class="guardian-link-fields"><label class="guardian-link-person">Pessoa<select name="person" required>${personOptions(people.filter(item=>item.id!==studentId))}</select></label><label>Vínculo<input name="relationship" placeholder="Ex.: mãe, avó, tutor" required></label><label>Prioridade de contato<input name="priority" type="number" min="1" value="1" required></label></div></fieldset><fieldset class="guardian-link-section"><legend>Permissões e convivência</legend><div class="guardian-link-options"><label class="guardian-link-choice"><span><strong>Responsável legal</strong><small>Representação e autorização formal</small></span><input type="checkbox" name="legalResponsible"></label><label class="guardian-link-choice"><span><strong>Autorizado a buscar</strong><small>Retirada na unidade</small></span><input type="checkbox" name="authorizedPickup"></label><label class="guardian-link-choice"><span><strong>Mesmo domicílio</strong><small>Reside com o participante</small></span><input type="checkbox" name="livesWithStudent"></label></div></fieldset><div class="actions guardian-link-actions"><span class="guardian-link-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Salvar vínculo</button></div></form></dialog>`;
   }
   const editActions=`<div class="actions page-heading-actions student-editor-actions" data-heading-actions>
-    ${studentId?`<button type="button" class="icon-action" data-print-report aria-label="Imprimir ficha do participante" title="Imprimir ficha">${icons.print}</button>`:`<a class="icon-action" href="#alunos" aria-label="Voltar aos participantes" title="Voltar aos participantes">${icons.back}</a><button type="button" class="icon-action" data-save-student aria-label="Salvar participante" title="Salvar participante">${icons.save}</button>`}
+    ${studentId?`<button type="button" class="icon-action" data-print-report aria-label="Imprimir ficha do participante" title="Imprimir ficha">${icons.print}</button>`:`<a class="icon-action" href="#alunos" aria-label="Voltar aos participantes" title="Voltar aos participantes">${icons.back}</a>`}
   </div>`;
-  const autosaveStatus=studentId?`<p class="student-autosave-status" id="student-autosave-status" role="status" aria-live="polite">${icons.save}<span>Salvo automaticamente</span></p>`:"";
+  const autosaveStatus=studentId?`<p class="student-autosave-status" id="student-autosave-status" role="status" aria-live="polite"><span>Salvo automaticamente</span></p>`:"";
   const formActions=studentId?"":`<div class="actions"><button type="submit">Salvar participante</button></div>`;
   return pageTitle(studentId?`Editar participante · ${personLabel(detail.student)}`:"Novo participante",editActions,studentId?"Editar participante":"Novo participante")+`<main class="student-editor">${autosaveStatus}<form class="stacked-form student-editor-form" id="student-form" data-student="${studentId||""}">${studentFields(detail)}${formActions}</form></main>`;
 }
@@ -2076,7 +2183,7 @@ async function applicationsPage() {
   const defaultYear=years.find(item=>Number(item.name)===currentYear+1)||years.find(item=>Number(item.name)===currentYear)||years[0];
   const defaultYearId=defaultYear?.id||"";
   const defaultClasses=classes.filter(item=>item.year===defaultYearId);
-  const filterForm=`<form class="panel filter-panel" id="application-filter"><label>Situação<select name="status"><option value="">Todas (sem arquivadas)</option>${["Deferida","Indeferida","Recebida","Em análise","Convertida","Cancelada"].map(item=>`<option value="${item}" ${statusFilter===item?"selected":""}>${item==="Indeferida"?"Arquivadas / indeferidas":item==="Deferida"?"Deferidas":item}</option>`).join("")}</select></label><button>Filtrar inscrições</button></form>`;
+  const filterForm=`<form class="panel filter-panel" id="application-filter"><label>Situação<select name="status"><option value="">Todas (sem arquivadas)</option>${["Deferida","Indeferida","Recebida","Em análise","Convertida","Cancelada"].map(item=>`<option value="${item}" ${statusFilter===item?"selected":""}>${item==="Indeferida"?"Arquivadas / indeferidas":item==="Deferida"?"Deferidas":item}</option>`).join("")}</select></label></form>`;
   const defaultGroups=[...new Set(defaultClasses.map(applicationGroupName).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const dialog=canCreate?`<dialog id="application-dialog" class="application-dialog" aria-labelledby="application-dialog-title"><header class="application-dialog-heading"><span class="application-dialog-mark" aria-hidden="true">${icons.reenroll}</span><div><strong id="application-dialog-title">Nova inscrição</strong><small>Dados iniciais da pré-matrícula</small></div><span class="application-dialog-context">Pré-matrícula</span><button class="icon-action application-dialog-close" type="button" data-close-application aria-label="Fechar">${icons.close}</button></header><form class="stacked-form application-quick-form" id="application-form">
       <div class="application-process-grid"><label>Ano letivo *<select name="year" required>${options(years,defaultYearId)}</select></label><label>Turma pretendida *<select name="desiredGroup" required>${defaultGroups.map(group=>`<option value="${esc(group)}">${esc(group)}</option>`).join("")}</select></label><label>Classe<select name="desiredSection"><option value="">Selecione</option></select></label><label>Tipo *<select name="kind" required><option>Nova matrícula</option><option>Rematrícula</option></select></label>${input("origin","Origem","text",false,'value="Portal de pré-matrícula"')}</div>
@@ -2101,25 +2208,19 @@ async function unitHistoryPage() {
   const matchesClass=item=>{const schoolClass=classById.get(item.schoolClass);return (!groupFilter||(schoolClass?.groupName||schoolClass?.name)===groupFilter)&&(!sectionFilter||schoolClass?.section===sectionFilter);};
   const yearEnrollments=enrollments.filter(item=>item.year===yearId);
   const visibleEnrollments=yearEnrollments.filter(matchesClass);
-  const allActive=yearEnrollments.filter(item=>item.status==="Ativa");
-  const active=visibleEnrollments.filter(item=>item.status==="Ativa");
-  const concluded=visibleEnrollments.filter(item=>item.status==="Concluída");
-  const others=visibleEnrollments.filter(item=>!["Ativa","Concluída"].includes(item.status));
   const enrolledStudents=new Set(yearEnrollments.map(item=>item.student));
   const availableStudents=students.filter(item=>item.category==="Aluno"&&!enrolledStudents.has(item.id));
   const yearClasses=classes.filter(item=>item.year===yearId);
-  const cards=[["Matrículas",visibleEnrollments.length],["Ativas",active.length],["Concluídas",concluded.length],["Outras situações",others.length]].map(([label,value])=>`<article class="metric"><span>${label}</span><strong>${value}</strong></article>`).join("");
   const rows=visibleEnrollments.map(item=>`<tr><td><a href="#alunos?student=${item.student}">${esc(item.studentName)}</a></td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.status)}</td><td>${esc(formatDate(item.enrolledOn))}</td></tr>`).join("");
   const bulkForm=yearClasses.length
     ? `<form class="history-bulk-form" id="history-bulk-form" data-year="${yearId}"><div class="history-bulk-fields"><label class="history-bulk-class">Turma do ano *<select name="schoolClass" required>${options(yearClasses)}</select><small>Turma em que o participante frequentou o ano.</small></label><fieldset class="history-bulk-selection"><legend>Participantes sem matrícula neste ano *</legend><div class="history-bulk-selection-head"><label class="history-bulk-search"><span class="sr-only">Buscar participante</span><input id="history-bulk-search" type="search" placeholder="Buscar pelo nome" autocomplete="off" ${availableStudents.length?"":"disabled"}></label><div class="history-bulk-count"><strong id="history-bulk-selected-count" aria-live="polite">0 selecionados</strong><small>de ${availableStudents.length} participantes</small></div></div><div class="history-bulk-student-list" id="history-bulk-student-list">${availableStudents.length?availableStudents.map(item=>`<label class="history-bulk-student"><input type="checkbox" name="students" value="${item.id}"><span>${esc(personLabel(item))}</span></label>`).join(""):`<p class="history-bulk-empty-list">Todos os participantes já têm matrícula neste ano.</p>`}</div><p class="history-bulk-selection-status" id="history-bulk-selection-status" role="status" aria-live="polite">Selecione um ou mais participantes.</p></fieldset></div><div class="actions history-bulk-actions"><button type="submit" ${availableStudents.length?"":"disabled"}>Registrar no histórico</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form>`
     : `<div class="history-bulk-empty"><span class="history-bulk-empty-mark" aria-hidden="true">${icons.unit}</span><strong>Não há turmas cadastradas em ${esc(selectedYear?.name||"")}.</strong><p>Cadastre uma turma para escolher onde registrar os participantes.</p><a href="#turmas?new=1">Cadastrar turma</a><div class="actions history-bulk-actions"><button type="button" class="button-secondary modal-cancel">Fechar</button></div></div>`;
   const bulkDialog=`<dialog id="history-bulk-dialog" class="history-bulk-dialog" aria-labelledby="history-bulk-title" aria-describedby="history-bulk-description"><header class="history-bulk-heading"><span class="history-bulk-mark" aria-hidden="true">${icons.history}</span><div><strong id="history-bulk-title">Lançar participantes no histórico de ${esc(selectedYear?.name||"")}</strong><small id="history-bulk-description">Inclua quem já frequentou o ano, mas ainda não aparece no histórico.</small></div></header><div class="history-bulk-outcome"><span aria-hidden="true">${icons.check}</span><p>O lançamento ficará como <strong>Concluída</strong> e não ocupará vaga.</p></div>${bulkForm}</dialog>`;
-  const yearFilter=`<form class="heading-year-filter filter-panel" id="history-year-filter" data-secondary-action><select name="year" aria-label="Ano letivo">${options(years,yearId)}</select></form>`;
   const groups=[...new Set(yearClasses.map(item=>item.groupName||item.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const sections=[...new Set(yearClasses.map(item=>item.section).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
-  const historyFilter=`<form class="panel filter-panel" id="history-filter"><input type="hidden" name="year" value="${yearId}"><label>Turma<select name="group"><option value="">Todas</option>${groups.map(group=>`<option ${groupFilter===group?"selected":""}>${esc(group)}</option>`).join("")}</select></label><label>Classe<select name="section"><option value="">Todas</option>${sections.map(section=>`<option ${sectionFilter===section?"selected":""}>${esc(section)}</option>`).join("")}</select></label><button>Filtrar histórico</button></form>`;
-  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><a class="icon-action" data-secondary-action href="#matriculas" aria-label="Voltar às matrículas" title="Voltar às matrículas">${icons.back}</a>${yearFilter}${previewMode?"":`<button type="button" class="icon-action" data-print-report aria-label="Imprimir relatório do ano" title="Imprimir relatório do ano">${icons.print}</button>`}<button type="button" class="icon-action" data-open-history-bulk aria-label="Lançar participantes no histórico de ${esc(selectedYear?.name||"")}" title="Lançar participantes no histórico">${icons.plus}</button><button type="button" class="icon-action danger" data-close-year="${yearId}" ${allActive.length?"":"disabled"} aria-label="Encerrar ano letivo (${allActive.length} ativas)" title="Encerrar ano letivo (${allActive.length} ativas)">${icons.lock}</button></div>`;
-  return pageTitle("Histórico", headingActions)+`<section class="overview history-overview">${cards}</section>${historyFilter}
+  const historyFilter=`<form class="filter-panel heading-filters" id="history-filter"><label>Ano<select name="year">${options(years,yearId)}</select></label><label>Turma<select name="group"><option value="">Todas</option>${groups.map(group=>`<option ${groupFilter===group?"selected":""}>${esc(group)}</option>`).join("")}</select></label><label>Classe<select name="section"><option value="">Todas</option>${sections.map(section=>`<option ${sectionFilter===section?"selected":""}>${esc(section)}</option>`).join("")}</select></label></form>`;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions>${historyFilter}${previewMode?"":`<button type="button" class="icon-action" data-print-report aria-label="Imprimir relatório do ano" title="Imprimir relatório do ano">${icons.print}</button>`}<button type="button" class="icon-action" data-open-history-bulk aria-label="Lançar participantes no histórico de ${esc(selectedYear?.name||"")}" title="Lançar participantes no histórico">${icons.plus}</button></div>`;
+  return pageTitle("Histórico", headingActions)+`
     ${table(["Participante","Turma","Origem","Situação","Data"],rows)}
     ${bulkDialog}`;
 }
@@ -2181,7 +2282,7 @@ async function uniformsPanel() {
   const stockData=items.map(({name,variations})=>({name,variations:variations||[]}));
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-uniform aria-label="Registrar solicitação" title="Registrar solicitação">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="Imprimir uniformes" title="Imprimir uniformes">${icons.print}</button></div>`;
   const headers=["Aluno","Item","Tamanho","Qtd.","Solicitado","Entregue","Devolvido","Situação","Ações"];
-  const form=`<form class="panel" id="uniform-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Aluno *<div class="picker-with-list"><input name="student" list="uniform-student-options" required autocomplete="off" placeholder="Digite ou selecione o aluno" value="${esc(selectedStudent?.name||"")}"><select data-uniform-pick="student" aria-label="Selecionar aluno"><option value="">...</option>${students.map(student=>`<option value="${esc(student.name)}">${esc(student.name)}</option>`).join("")}</select></div><datalist id="uniform-student-options">${students.map(student=>`<option value="${esc(student.name)}" data-id="${student.id}"></option>`).join("")}</datalist></label><label>Item *<div class="picker-with-list"><input name="item" list="uniform-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><select data-uniform-pick="item" aria-label="Selecionar item"><option value="">...</option>${itemNames.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join("")}</select></div><datalist id="uniform-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<div class="picker-with-list"><input name="size" list="uniform-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><select data-uniform-pick="size" aria-label="Selecionar tamanho"><option value="">...</option>${initialSizes.map(size=>`<option value="${esc(size)}">${esc(size)}</option>`).join("")}</select></div><datalist id="uniform-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}<label>Observações<input name="notes" placeholder="Observações adicionais (opcional)"></label><div class="actions uniform-form-actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit" class="uniform-submit" aria-label="Solicitar"><span>Solicitar</span></button></div></form>`;
+  const form=`<form class="panel" id="uniform-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Aluno *<div class="picker-with-list"><input name="student" list="uniform-student-options" required autocomplete="off" placeholder="Digite ou selecione o aluno" value="${esc(selectedStudent?.name||"")}"><select data-uniform-pick="student" aria-label="Selecionar aluno"><option value="">...</option>${students.map(student=>`<option value="${esc(student.name)}">${esc(student.name)}</option>`).join("")}</select></div><datalist id="uniform-student-options">${students.map(student=>`<option value="${esc(student.name)}" data-id="${student.id}"></option>`).join("")}</datalist></label><label>Item *<div class="picker-with-list"><input name="item" list="uniform-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><select data-uniform-pick="item" aria-label="Selecionar item"><option value="">...</option>${itemNames.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join("")}</select></div><datalist id="uniform-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<div class="picker-with-list"><input name="size" list="uniform-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><select data-uniform-pick="size" aria-label="Selecionar tamanho"><option value="">...</option>${initialSizes.map(size=>`<option value="${esc(size)}">${esc(size)}</option>`).join("")}</select></div><datalist id="uniform-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}<label>Observações<input name="notes" placeholder="Observações adicionais"></label><div class="actions uniform-form-actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit" class="uniform-submit" aria-label="Solicitar"><span>Solicitar</span></button></div></form>`;
   const dialog=`<dialog id="uniform-dialog" class="uniform-dialog" aria-labelledby="uniform-dialog-title"><header class="uniform-dialog-heading"><div><strong id="uniform-dialog-title">Registrar solicitação</strong><small>Solicite uniforme ou item para um participante da unidade.</small></div><button type="button" class="icon-action" data-close-uniform aria-label="Fechar">${icons.close}</button></header>${form}</dialog>`;
   const swapDialog=`<dialog id="uniform-swap-dialog" class="uniform-dialog" aria-labelledby="uniform-swap-title"><header class="uniform-dialog-heading"><div><strong id="uniform-swap-title">Alternar uniforme</strong><small>Ajuste o item, tamanho ou quantidade da solicitação.</small></div><button type="button" class="icon-action" data-close-uniform-swap aria-label="Fechar">${icons.close}</button></header><form class="panel" id="uniform-swap-form" data-stock-items="${esc(JSON.stringify(stockData))}"><label>Item *<input name="item" list="uniform-swap-item-options" required autocomplete="off" placeholder="Digite ou selecione o item"><datalist id="uniform-swap-item-options">${itemNames.map(name=>`<option value="${esc(name)}"></option>`).join("")}</datalist></label><label>Tamanho *<input name="size" list="uniform-swap-size-options" required autocomplete="off" placeholder="Digite ou selecione o tamanho"><datalist id="uniform-swap-size-options">${initialSizes.map(size=>`<option value="${esc(size)}"></option>`).join("")}</datalist></label>${input("quantity","Quantidade","number",true,'min="1" max="20" value="1"')}<div class="actions uniform-form-actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit" class="uniform-submit" aria-label="Alterar">Alterar</button></div></form></dialog>`;
   const returnDialog=`<dialog id="uniform-return-dialog" class="uniform-return-dialog" aria-labelledby="uniform-return-title"><header class="uniform-dialog-heading"><div><strong id="uniform-return-title">Registrar devolução</strong><small id="uniform-return-summary"></small></div><button type="button" class="icon-action" data-close-uniform-return aria-label="Fechar">${icons.close}</button></header><form id="uniform-return-form" data-uniform=""><label>Estado do item<select name="conditionOnReturn"><option>Bom estado</option><option>Com avaria</option><option>Danificado</option></select></label><label>Condição na devolução<textarea name="notes" rows="3" placeholder="Descreva o estado de conservação ou observações da devolução."></textarea></label><div class="actions uniform-form-actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit" class="uniform-submit">Confirmar devolução</button></div></form></dialog>`;
@@ -2255,7 +2356,7 @@ async function subjectsPage() {
 function yearsPanel(years) {
   const canManage=hasPermission("academic.manage");
   window.academicRows=years;
-  const rows=years.map(year=>`<tr><td>${esc(year.name)}</td><td>${year.minGrade.toFixed(1)}</td><td>${year.minAttendance.toFixed(1)}%</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-academic="${year.id}" data-resource="years" aria-label="Editar período ${esc(year.name)}" title="Editar período">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-year="${year.id}" data-name="${esc(year.name)}" aria-label="Excluir ano letivo ${esc(year.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const rows=years.map(year=>`<tr><td>${esc(year.name)}</td><td>${year.minGrade.toFixed(1)}</td><td>${year.minAttendance.toFixed(1)}%</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-academic="${year.id}" data-resource="years" aria-label="Editar período ${esc(year.name)}" title="Editar período">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-year="${year.id}" data-name="${esc(year.name)}" aria-label="Excluir ano letivo ${esc(year.name)}" title="Excluir">${icons.trash}</button>`:""}${hasPermission("enrollment.update")&&/^\d{4}$/.test(year.name)?`<button type="button" class="icon-action" data-close-year="${esc(year.name)}" aria-label="Encerrar ano letivo ${esc(year.name)}" title="Encerrar ano letivo">${icons.check}</button>`:""}</td></tr>`).join("");
   const actions=`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-year aria-label="Cadastrar ano letivo" title="Cadastrar ano letivo">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir anos letivos" title="Imprimir anos letivos">${icons.print}</button></div>`;
   const dialog=canManage?`<dialog id="year-dialog" class="settings-dialog year-create-dialog" aria-labelledby="year-dialog-title"><header class="year-dialog-heading"><div><strong id="year-dialog-title">Cadastrar ano letivo</strong><small>Parâmetros de aprovação</small></div><button type="button" class="icon-action" data-close-year-dialog aria-label="Fechar">${icons.close}</button></header><form class="stacked-form application-quick-form" id="year-form"><div class="form-grid">${input("name","Ano letivo","text",true)}${input("minGrade","Média mínima","number",true,'min="0" max="10" step="0.1"')}${input("minAttendance","Frequência mínima (%)","number",true,'min="0" max="100" step="0.1"')}</div><div class="actions year-dialog-actions"><span class="year-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Cadastrar ano letivo</button></div></form></dialog>`:"";
   return {content:table(["Ano","Média mínima","Frequência mínima","Ações"],rows),actions,dialog};
@@ -2285,8 +2386,19 @@ function vacanciesPanel(classes) {
 function educatorsPanel(people) {
   const canManage=hasPermission("people.update");
   const educators=people.filter(item=>["Professor","Voluntário","Outro"].includes(item.category));
+  const educatorKey=params().get("educator");
+  if(educatorKey&&educatorKey!=="new"){
+    const educator=educators.find(item=>String(item.id)===educatorKey);
+    const back=`<a class="icon-action" href="/anos?tab=educadores" aria-label="Voltar aos educadores" title="Voltar aos educadores">${icons.back}</a>`;
+    if(!educator)return {title:"Educador não encontrado",content:'<p class="notice">Este educador não está disponível na unidade selecionada.</p>',actions:back};
+    const fields=[["Categoria",educator.category],["Telefone",educator.phone],["E-mail",educator.email],["Formação",educator.education]];
+    const rows=fields.map(([label,value])=>`<tr><td>${label}</td><td>${esc(value||"—")}</td></tr>`).join("");
+    const edit=canManage?`<a class="icon-action" href="/pessoas?person=${educator.id}&edit=1" aria-label="Editar pessoa" title="Editar pessoa">${icons.edit}</a>`:"";
+    const print=`<button type="button" class="icon-action" data-print-report aria-label="Imprimir ficha de ${esc(educator.name)}" title="Imprimir ficha">${icons.print}</button>`;
+    return {title:educator.name,content:table(["Dados do educador","Informação"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions>${back}${edit}${print}</div>`};
+  }
   const eligible=people.filter(item=>!["Aluno","Fornecedor"].includes(item.category));
-  const rows=educators.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.category)}</td><td>${esc(item.phone||item.email||"—")}</td><td class="row-actions"><a class="icon-action" href="#pessoas?person=${item.id}" aria-label="Abrir ficha de ${esc(item.name)}" title="Abrir ficha">${icons.open}</a></td></tr>`).join("");
+  const rows=educators.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.category)}</td><td>${esc(item.phone||item.email||"—")}</td><td class="row-actions"><a class="icon-action" href="/anos?tab=educadores&educator=${item.id}" aria-label="Abrir ficha de ${esc(item.name)}" title="Abrir ficha">${icons.open}</a></td></tr>`).join("");
   const form=canManage?`<form class="stacked-form application-quick-form educator-create-form" id="educator-form"><div class="educator-create-layout"><label>Pessoa existente *<select name="person" required ${eligible.length?"":"disabled"}><option value="">Selecione uma pessoa</option>${eligible.map(item=>`<option value="${item.id}" data-name="${esc(item.name)}" data-category="${esc(item.category)}" data-contact="${esc(item.phone||item.email||"")}">${esc(item.name)}</option>`).join("")}</select><small>Aluno e Fornecedor não podem ser vinculados como educadores.</small></label><section class="educator-person-preview" aria-live="polite"><span class="educator-preview-label">Dados da pessoa</span><strong data-educator-name>Nenhuma pessoa selecionada</strong><span data-educator-category>Os dados aparecem após a seleção.</span><small data-educator-contact></small></section></div><div class="actions educator-create-actions"><button type="button" class="button-secondary modal-cancel" data-close-educator>Cancelar</button><button type="submit" ${eligible.length?"":"disabled"}>Tornar educador</button></div></form>`:"";
   const dialog=canManage?`<dialog id="educator-dialog" class="settings-dialog educator-dialog" aria-labelledby="educator-dialog-title" aria-describedby="educator-dialog-description"><header class="educator-dialog-heading"><div><strong id="educator-dialog-title">Novo educador</strong><small id="educator-dialog-description">Vincule uma pessoa cadastrada para atuar nas matérias.</small></div><button type="button" class="icon-action" data-close-educator aria-label="Fechar">${icons.close}</button></header>${form}</dialog>`:"";
   return {content:table(["Educador","Categoria","Contato","Ações"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-educator aria-label="Cadastrar educador" title="Cadastrar educador">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir educadores" title="Imprimir educadores">${icons.print}</button></div>`,dialog};
@@ -2306,7 +2418,7 @@ async function academicYearsPage(forcedTab) {
   const panel=tab==="turmas"?await classesPanel():tab==="vagas"?vacanciesPanel(classes):tab==="materias"?subjectsPanel(subjects,classes,teachers):tab==="educadores"?educatorsPanel(people):yearsPanel(years);
   const titles={anos:"Anos letivos",turmas:"Turmas",vagas:"Vagas",materias:"Matérias",educadores:"Educadores"};
   const tabs=moduleTabs(allowed.map(key=>({key,label:titles[key],href:`#anos?tab=${key}`})),tab,"Seções de anos letivos");
-  return pageTitle(titles[tab],panel.actions,tab==="materias"?"Matérias":tab==="educadores"?"Educadores":tab==="turmas"?"Turmas":"")+`${tabs}${panel.content}${panel.dialog||""}`;
+  return pageTitle(panel.title||titles[tab],panel.actions,tab==="materias"?"Matérias":tab==="educadores"?"Educadores":tab==="turmas"?"Turmas":"")+`${tabs}${panel.content}${panel.dialog||""}`;
 }
 
 
@@ -2341,21 +2453,30 @@ async function enrollmentsPage() {
   const groups=[...new Set(classes.map(item=>item.groupName||item.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const sections=[...new Set(classes.map(item=>item.section).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const historyFilter=showUnlinked
-    ? `<label>Vínculo<select name="link">${linkOptions}</select></label><button>Filtrar cadastros</button>`
-    : `<label>Ano<select name="year"><option value="">Todos</option>${historyYears.map(year=>`<option ${yearFilter===year?"selected":""}>${esc(year)}</option>`).join("")}</select></label><label>Turma<select name="group"><option value="">Todas</option>${groups.map(group=>`<option ${groupFilter===group?"selected":""}>${esc(group)}</option>`).join("")}</select></label><label>Classe<select name="section"><option value="">Todas</option>${sections.map(section=>`<option ${sectionFilter===section?"selected":""}>${esc(section)}</option>`).join("")}</select></label><label>Situação<select name="status"><option value="">Todas</option>${["Ativa","Cancelada","Transferida"].map(status=>`<option ${statusFilter===status?"selected":""}>${status}</option>`).join("")}</select></label><label>Vínculo<select name="link">${linkOptions}</select></label><button>Filtrar histórico</button>`;
+    ? `<label>Vínculo<select name="link">${linkOptions}</select></label>`
+    : `<label>Ano<select name="year"><option value="">Todos</option>${historyYears.map(year=>`<option ${yearFilter===year?"selected":""}>${esc(year)}</option>`).join("")}</select></label><label>Turma<select name="group"><option value="">Todas</option>${groups.map(group=>`<option ${groupFilter===group?"selected":""}>${esc(group)}</option>`).join("")}</select></label><label>Classe<select name="section"><option value="">Todas</option>${sections.map(section=>`<option ${sectionFilter===section?"selected":""}>${esc(section)}</option>`).join("")}</select></label><label>Situação<select name="status"><option value="">Todas</option>${["Ativa","Cancelada","Transferida"].map(status=>`<option ${statusFilter===status?"selected":""}>${status}</option>`).join("")}</select></label><label>Vínculo<select name="link">${linkOptions}</select></label>`;
   const unlinkedSection=showUnlinked
     ? `<h2>Cadastros sem matrícula ativa (${unlinkedStudents.length})</h2>${table(["Participante","Nascimento","Contato","E-mail","Ações"],unlinkedRows)}`
     : "";
-  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-new-enrollment aria-label="Nova matrícula" title="Nova matrícula">${icons.plus}</button><button type="button" class="icon-action" data-secondary-action data-print-report aria-label="Imprimir relatório" title="Imprimir relatório">${icons.print}</button><a class="icon-action" data-secondary-action href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`, "Matrículas")+`<form class="panel filter-panel" id="enrollment-history-filter">${historyFilter}</form>${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
+  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions" data-heading-actions><form class="filter-panel heading-filters" id="enrollment-history-filter">${historyFilter}</form><button type="button" class="icon-action" data-new-enrollment aria-label="Nova matrícula" title="Nova matrícula">${icons.plus}</button><button type="button" class="icon-action" data-secondary-action data-print-report aria-label="Imprimir relatório" title="Imprimir relatório">${icons.print}</button><a class="icon-action" data-secondary-action href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`, "Matrículas")+`${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
+}
+
+let dismissedDiarySubject="";
+const lastDiaryKey=()=>auth?.userId?`now:last-diary:${auth.userId}:${currentUnit}`:null;
+function readLastDiary(){
+  const key=lastDiaryKey();
+  try{return key?JSON.parse(localStorage.getItem(key)):null;}catch{return null;}
 }
 
 async function diaryPage({embedded=false}={}) {
   const classes=await request(`/api/v1/units/${currentUnit}/academic/classes`);
   const params=resolveRoute().query;
-  const classId=Number(params.get("class")||classes[0]?.id||0);
+  const last=readLastDiary();
+  const previousClass=classes.find(item=>item.id===last?.classId);
+  const classId=Number(params.get("class")||previousClass?.id||classes[0]?.id||0);
   const selectedClass=classes.find(item=>item.id===classId);
   const subjects=classId?await request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${classId}`):[];
-  const subjectId=Number(params.get("subject")||0);
+  const subjectId=Number(params.get("subject")||subjects.find(item=>classId===last?.classId&&item.id===last.subjectId)?.id||subjects.find(item=>evaluationModeValues(item.evaluationModes||item.evaluationMode).includes("Notas"))?.id||0);
   const selectedSubject=subjects.find(item=>item.id===subjectId);
   const evaluationMode=selectedSubject?.evaluationMode;
   const evaluationModeList=evaluationModeValues(selectedSubject?.evaluationModes||selectedSubject?.evaluationMode);
@@ -2393,8 +2514,8 @@ async function diaryPage({embedded=false}={}) {
     : `<form id="marks-form" data-class="${classId}" data-subject="${subjectId}" data-date="${date}"><div class="diary-table">${table(["Aluno","Nota","Presença","Aula (planejamento)","Ações"],editableRows,{headerClasses:["","","","diary-print-col",""]})}</div><p class="field-hint">Alunos com falta não exigem nota. O lançamento é salvo automaticamente.</p></form>`;
   const recordRows=records.map(item=>`<tr><td>${item.date?esc(formatDate(item.date)):"—"}</td><td>${esc(item.planTitle||"—")}</td><td>${esc(item.content||"—")}</td><td>${esc(item.homeworkText||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-record="${item.id}" aria-label="Editar registro da aula" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-diary-record="${item.id}" aria-label="Excluir registro da aula" title="Excluir">${icons.trash}</button></td></tr>`).join("");
   const recordTable=`<h2>Registros da aula</h2>${table(["Data","Planejamento","Conteúdo","Tarefa","Ações"],recordRows)}`;
-  const recordForm=`<form id="diary-record-form" data-record="${record?.id||""}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-teacher="${record?.teacherId||""}"><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.filter(item=>Number(item.subjectId)===subjectId).map(item=>`<option value="${item.id}" ${Number(record?.planId)===item.id?"selected":""}>${esc(item.title)}</option>`).join("")}</select></label>${textarea("content","Conteúdo realizado",record?.content||"")}${textarea("activities","Atividades",record?.activities||"")}${textarea("homework","Tarefa de casa",record?.homeworkText||"")}${textarea("notes","Observações",record?.notes||"")}</div><div class="actions"><button type="submit">Salvar registro</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form>`;
-  const recordDialog=`<dialog id="diary-record-dialog" class="settings-dialog" aria-labelledby="diary-record-title"><div class="enrollment-action-head"><div><strong id="diary-record-title">Registro da aula</strong><small>Preencha o que aconteceu nesta aula.</small></div></div>${recordForm}</dialog>`;
+  const recordForm=`<form id="diary-record-form" data-record="${record?.id||""}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-teacher="${record?.teacherId||""}"><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.filter(item=>Number(item.subjectId)===subjectId).map(item=>`<option value="${item.id}" ${Number(record?.planId)===item.id?"selected":""}>${esc(item.title)}</option>`).join("")}</select></label>${textarea("content","Conteúdo realizado",record?.content||"",false,"","Descreva o conteúdo trabalhado...")}${textarea("activities","Atividades",record?.activities||"",false,"","Dinâmicas ou exercícios...")}${textarea("homework","Tarefa de casa",record?.homeworkText||"",false,"","Atividade para casa...")}${textarea("notes","Observações",record?.notes||"",false,"","Notas adicionais da turma...")}</div><div class="actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Salvar registro</button></div></form>`;
+  const recordDialog=`<dialog id="diary-record-dialog" class="settings-dialog" aria-labelledby="diary-record-title"><div class="enrollment-action-head"><div><strong id="diary-record-title">Registro da aula</strong><small>Preencha o que aconteceu nesta aula.</small></div><button type="button" class="icon-action" aria-label="Fechar" data-close-diary-record>${icons.close}</button></div>${recordForm}</dialog>`;
   const entryDialog=`<dialog id="diary-entry-dialog" class="settings-dialog" aria-labelledby="diary-entry-title"><div class="enrollment-action-head"><div><strong id="diary-entry-title">Editar nota e presença</strong><small id="diary-entry-name"></small></div></div><form id="diary-entry-form" data-enrollment=""><label>Nota<input name="grade" type="number" min="0" max="10" step="0.1" placeholder="Não exigida em caso de falta"></label><label>Presença<select name="attendance" required><option value="P">Presente</option><option value="F">Falta</option></select></label><div class="actions"><button type="submit">Salvar</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`;
   const occurrenceDialog=`<dialog id="diary-occurrence-dialog" class="diary-occurrence-dialog" aria-labelledby="diary-occurrence-title"><header class="diary-occurrence-heading"><div><strong id="diary-occurrence-title">Lançar ocorrência</strong><small>Registre uma ocorrência vinculada à aula.</small></div><button type="button" class="icon-action" data-close-diary-occurrence aria-label="Fechar">${icons.close}</button></header><form id="diary-occurrence-form" data-occurrence="" data-record="" data-kind="OCORRENCIA"><input type="hidden" name="kind" value="OCORRENCIA"><div class="diary-occurrence-fields"><label>Participante<select name="studentId"><option value="">Sem participante</option>${enrollments.filter(item=>Number(item.schoolClass)===classId&&item.status==="Ativa").map(item=>`<option value="${item.student}">${esc(item.studentName)}</option>`).join("")}</select></label><label>Gravidade<select name="severity"><option value="BAIXA">Baixa</option><option value="MEDIA">Média</option><option value="ALTA">Alta</option></select></label><label class="diary-occurrence-description">Descrição<textarea name="description" required placeholder="Descreva a ocorrência..."></textarea></label></div><div class="actions diary-occurrence-actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Salvar</button></div></form></dialog>`;
   const plusKind=tab==="advertencia"?"ADVERTENCIA":"OCORRENCIA";
@@ -2402,9 +2523,15 @@ async function diaryPage({embedded=false}={}) {
   const plusAction=tab==="registro"
     ? `<button type="button" class="icon-action" data-open-diary-record aria-label="${plusLabel}" title="${plusLabel}">${icons.plus}</button>`
     : `<button type="button" class="icon-action" data-open-diary-occurrence data-kind="${plusKind}" ${classId&&subjectId?"":"disabled"} aria-label="${plusLabel}" title="${plusLabel}">${icons.plus}</button>`;
-  const headingActions=`<div class="actions page-heading-actions" data-heading-actions>${plusAction}<button type="button" class="icon-action" data-print-report aria-label="Imprimir diário de classe" title="Imprimir">${icons.print}</button><span id="diary-autosave" class="autosave-indicator" hidden aria-live="polite">${icons.save}<span>Salvo</span></span></div>`;
-  const notice=!classId?"Cadastre ou selecione uma turma.":!subjects.length?"Esta turma não possui matéria cadastrada. Abra a turma e adicione uma matéria.":!subjectId?"Selecione uma matéria para abrir o diário de classe.":!day.students.length?"Esta turma não possui inscrições ativas. Abra Inscrições para incluir participantes.":"";
-  const filter=`<form class="panel filter-panel diary-filter" id="diary-filter"><input type="hidden" name="tab" value="${tab}"><label class="diary-class-field">Turma<select name="class">${options(classes,classId)}</select></label><label class="diary-subject-field">Matéria<select name="subject">${options(subjects,subjectId)}</select></label><label class="diary-status-field">Aula realizada<select name="hadClass" id="diary-had-class"><option value="true" ${day.hadClass?"selected":""}>Sim</option><option value="false" ${day.hadClass?"":"selected"}>Não</option></select></label><label>Data<input name="date" type="date" value="${esc(date)}"></label><button>Abrir</button></form>`;
+  const filter=`<form class="filter-panel heading-filters diary-filter" id="diary-filter"><input type="hidden" name="tab" value="${tab}"><label class="diary-class-field">Turma<select name="class">${options(classes,classId)}</select></label><label class="diary-subject-field">Matéria<select name="subject">${options(subjects,subjectId)}</select></label><label class="diary-status-field">Aula realizada<select name="hadClass" id="diary-had-class"><option value="true" ${day.hadClass?"selected":""}>Sim</option><option value="false" ${day.hadClass?"":"selected"}>Não</option></select></label><label>Data<input name="date" type="date" value="${esc(date)}"></label></form>`;
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions>${filter}${plusAction}<button type="button" class="icon-action" data-print-report aria-label="Imprimir diário de classe" title="Imprimir">${icons.print}</button><span id="diary-autosave" class="autosave-indicator" hidden aria-live="polite">${icons.save}<span>Salvo</span></span></div>`;
+  const needsSubject=Boolean(classId&&!subjects.length);
+  const subjectDialog=needsSubject?`<dialog id="diary-subject-dialog" data-class="${classId}" class="settings-dialog compact-notice-dialog" aria-labelledby="diary-subject-title">
+    <header class="enrollment-action-head"><strong id="diary-subject-title">Matéria da turma</strong></header>
+    <div data-missing-subject><p>Esta turma ainda não possui matéria cadastrada.</p><div class="actions"><button type="button" class="button-secondary modal-cancel">Fechar</button>${hasPermission("academic.manage")?'<button type="button" data-create-diary-subject>Adicionar matéria</button>':""}</div></div>
+    ${hasPermission("academic.manage")?`<div data-diary-subject-create hidden><form id="diary-subject-form" data-class="${classId}"><label>Nome da matéria *<input name="name" required maxlength="120"></label><small>Acompanhamento por notas e frequência. Os demais dados podem ser complementados em Matérias.</small><div class="actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Adicionar matéria</button></div></form></div>`:""}
+   </dialog>`:"";
+  const notice=!classId?"Cadastre ou selecione uma turma.":needsSubject?"":!subjectId?"Selecione uma matéria para abrir o diário de classe.":!day.students.length?"Esta turma não possui inscrições ativas. Abra Inscrições para incluir participantes.":"";
   const content=tab==="ocorrencias"
     ? table(["Participante","Gravidade","Descrição","Registrada em","Ações"],occurrenceRows("OCORRENCIA"))
     : tab==="advertencia"
@@ -2412,7 +2539,7 @@ async function diaryPage({embedded=false}={}) {
     : tab==="registro"
     ? recordTable
     : marksBlock;
-  const body=`${tabNav}${filter}${notice?`<p class="notice">${esc(notice)}</p>`:""}<section id="diary-workspace" data-closed="${closed}" data-complete="${complete}" data-closed-key="${esc(closedKey)}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-tab="${tab}">${content}</section>${entryDialog}${recordDialog}${occurrenceDialog}`;
+  const body=`${tabNav}${notice?`<p class="notice">${esc(notice)}</p>`:""}<section id="diary-workspace" data-closed="${closed}" data-complete="${complete}" data-closed-key="${esc(closedKey)}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-tab="${tab}">${content}</section>${entryDialog}${recordDialog}${occurrenceDialog}${subjectDialog}`;
   return embedded?{content:body,actions:headingActions}:pageTitle("Diário de classe", headingActions)+body;
 }
 
@@ -2543,13 +2670,11 @@ function profilePage() {
   const roles=[...new Set((auth?.profiles||[]).map(item=>item.name).filter(Boolean))];
   const classes=auth?.classes||[];
   const classCopy=classes.length?classes.map(item=>`${item.name} · ${item.unitName}`).join(", "):"sem turmas vinculadas";
-  const thanks=["Obrigado por contribuir com o cuidado e o desenvolvimento da nossa comunidade.","Seu trabalho ajuda a transformar oportunidades em conquistas. Obrigado por fazer parte.","Agradecemos por caminhar junto e fortalecer este projeto todos os dias.","Sua presença faz diferença na vida de muitas pessoas. Obrigado por estar aqui."];
-  const thankYou=thanks[Math.floor(Math.random()*thanks.length)];
   return pageTitle("Meu perfil")+`<section class="my-profile">
     <header class="my-profile-identity"><div class="my-profile-avatar-wrap"><button type="button" class="my-profile-avatar-button" id="profile-photo-trigger" aria-label="Alterar foto do perfil" title="Alterar foto do perfil">${photo}<span class="my-profile-avatar-edit" aria-hidden="true">${icons.edit}</span></button><input type="file" id="profile-photo-input" accept="image/png,image/jpeg,image/webp" aria-label="Selecionar foto do perfil" hidden>${removePhoto}</div><div><h2>${esc(auth?.name||"Usuário")}</h2><p>${esc(auth?.email||"")}</p></div></header>
-    <section class="my-profile-welcome" aria-label="Apresentação do perfil"><div><p class="my-profile-eyebrow">Acesso à plataforma</p><h2>Olá, ${esc(auth?.name||"usuário")}.</h2><p>Você é <strong>${esc(roles.join(" e ")||"usuário")}</strong>${classes.length?` das turmas <strong>${esc(classCopy)}</strong>`:` e está ${esc(classCopy)}.`}</p><p class="my-profile-thanks">${esc(thankYou)}</p></div></section>
+    <section class="my-profile-section"><h2>Acesso à plataforma</h2><p><strong>${esc(roles.join(", ")||"Usuário")}</strong> · ${esc(classCopy)}</p></section>
     <div class="my-profile-edit-grid">
-      <section class="my-profile-section"><h2>Suas informações</h2><p class="my-profile-section-note">Mantenha seus dados de contato atualizados.</p><form class="my-profile-form" id="profile-form"><label>Nome completo *<input name="name" required value="${esc(auth?.name||"")}" maxlength="120"></label><label>Telefone<input name="phone" type="tel" value="${esc(auth?.phone||"")}" maxlength="30" autocomplete="tel"></label><label>Data de nascimento<input name="birth" type="date" value="${esc(auth?.birth||"")}" autocomplete="bday"></label><label>E-mail<input value="${esc(auth?.email||"")}" disabled></label><small class="my-profile-field-note">O e-mail é gerenciado pela autenticação.</small><button type="submit">Salvar informações</button></form></section>
+      <section class="my-profile-section"><h2>Suas informações</h2><p class="my-profile-section-note">Mantenha seus dados de contato atualizados.</p><form class="my-profile-form" id="profile-form"><label>Nome completo *<input name="name" required value="${esc(auth?.name||"")}" maxlength="120"></label><label>Telefone<input name="phone" type="tel" value="${esc(auth?.phone||"")}" maxlength="30" autocomplete="tel"></label><label>Data de nascimento<input name="birth" type="date" value="${esc(auth?.birth||"")}" autocomplete="bday"></label><label>E-mail<input value="${esc(auth?.email||"")}" disabled></label><small class="my-profile-field-note">O e-mail é gerenciado pela autenticação.</small><small id="profile-save-status" role="status"></small></form></section>
     </div>
   </section>`;
 }
@@ -2579,16 +2704,13 @@ async function lessonPlansPanel() {
   const versionList = selected ? await request(`/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/versions`).catch(()=>[]) : [];
   const reviewList = selected ? await request(`/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/reviews`).catch(()=>[]) : [];
   const canManage = hasPermission("lessons.manage");
-  const canReview = hasPermission("lessons.review");
-  const canApprove = hasPermission("lessons.approve");
   const statusLabels={RASCUNHO:"Rascunho",ENVIADO:"Enviado",EM_ANALISE:"Em análise",APROVADO:"Aprovado",DEVOLVIDO:"Devolvido",ARQUIVADO:"Arquivado"};
   const levelLabels={ANNUAL:"Anual",PERIOD:"Período",MONTHLY:"Mensal",WEEKLY:"Semanal",LESSON:"Aula"};
   const classOptions = options(classes, selected?.classId, "Selecione a turma");
   const teacherOptions = options(people.filter(item => ["Professor", "Voluntário", "Outro"].includes(item.category)).map(item => ({id:item.id, name:`${item.name} — ${item.category}`})), selected?.teacherId, "Selecione o educador");
   const subjectOptions = `<option value="">Selecione a matéria</option>`+subjectList.map(item=>`<option value="${item.id}" data-class="${item.schoolClass}" ${Number(selected?.subjectId)===item.id?"selected":""}>${esc(`${item.className} — ${item.name}`)}</option>`).join("");
   const parentOptions = options(plans.filter(item=>item.id!==selected?.id).map(item=>({id:item.id,name:`${levelLabels[item.level]||item.level} — ${item.title}`})), selected?.parentId, "Sem planejamento superior");
-  const rows = visiblePlans.map(item => `<tr><td>${esc(item.title)}</td><td>${esc(levelLabels[item.level]||item.level||"Aula")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.section||"—")}</td><td>${esc(item.subjectName||"—")}</td><td>${esc(item.teacherName||"—")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${item.referenceStart||item.referenceEnd?`${item.referenceStart?esc(formatDate(item.referenceStart)):"—"} – ${item.referenceEnd?esc(formatDate(item.referenceEnd)):"—"}`:"—"}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>v${item.currentVersion||1}${item.approvedVersion?` · aprovada v${item.approvedVersion}`:""}</td><td class="plan-objective" title="${esc(item.objective||"")}">${esc(item.objective||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-print-plan="${item.id}" aria-label="Imprimir planejamento ${esc(item.title)}" title="Imprimir">${icons.print}</button><button type="button" class="icon-action" data-edit-plan="${item.id}" aria-label="Editar planejamento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action" data-reuse-plan="${item.id}" aria-label="Reutilizar planejamento ${esc(item.title)}" title="Reutilizar">${icons.swap}</button>${canManage&&["RASCUNHO","DEVOLVIDO"].includes(item.status)?`<button type="button" class="icon-action" data-submit-plan="${item.id}" aria-label="Enviar para revisão" title="Enviar para revisão">${icons.check||icons.open}</button>`:""}${canReview&&item.status==="ENVIADO"?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.edit}</button>`:""}${canApprove&&["ENVIADO","EM_ANALISE"].includes(item.status)?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}${canManage?`<button type="button" class="icon-action danger" data-delete-plan="${item.id}" aria-label="Excluir planejamento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
-  const workflow = selected ? `<div class="actions">${canManage&&["RASCUNHO","DEVOLVIDO"].includes(selected.status)?`<button type="button" class="button-secondary" data-submit-plan="${selected.id}">Enviar para revisão</button>`:""}${canReview&&selected.status==="ENVIADO"?`<button type="button" class="button-secondary" data-start-review="${selected.id}">Iniciar análise</button>`:""}${canApprove&&["ENVIADO","EM_ANALISE"].includes(selected.status)?`<button type="button" data-approve-plan="${selected.id}">Aprovar</button><button type="button" class="button-secondary" data-return-plan="${selected.id}">Devolver</button>`:""}${canReview?`<button type="button" class="button-secondary" data-comment-plan="${selected.id}">Comentar</button>`:""}</div>` : "";
+  const rows = visiblePlans.map(item => `<tr><td>${esc(item.title)}</td><td>${esc(levelLabels[item.level]||item.level||"Aula")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.section||"—")}</td><td>${esc(item.subjectName||"—")}</td><td>${esc(item.teacherName||"—")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${item.referenceStart||item.referenceEnd?`${item.referenceStart?esc(formatDate(item.referenceStart)):"—"} – ${item.referenceEnd?esc(formatDate(item.referenceEnd)):"—"}`:"—"}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>v${item.currentVersion||1}${item.approvedVersion?` · aprovada v${item.approvedVersion}`:""}</td><td class="plan-objective" title="${esc(item.objective||"")}">${esc(item.objective||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-print-plan="${item.id}" aria-label="Imprimir planejamento ${esc(item.title)}" title="Imprimir">${icons.print}</button><button type="button" class="icon-action" data-edit-plan="${item.id}" aria-label="Editar planejamento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action" data-reuse-plan="${item.id}" aria-label="Reutilizar planejamento ${esc(item.title)}" title="Reutilizar">${icons.swap}</button>${canManage?`<button type="button" class="icon-action danger" data-delete-plan="${item.id}" aria-label="Excluir planejamento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   const attachmentRows = attachments.map(item=>`<tr><td>${esc(item.fileName)}</td><td>${Math.max(1,Math.round(item.sizeBytes/1024))} KB</td><td class="row-actions"><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/attachments/${item.id}/download" aria-label="Baixar ${esc(item.fileName)}" title="Baixar">${icons.download||icons.open}</a>${canManage?`<button type="button" class="icon-action danger" data-delete-plan-attachment="${item.id}" data-plan="${selected.id}" data-name="${esc(item.fileName)}" aria-label="Excluir ${esc(item.fileName)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   const attachmentBlock = `<section class="dashboard-block lesson-attachments">
     <div class="lesson-attachments-head"><h2>Arquivos do planejamento</h2><span class="attachment-counter" data-attachment-counter>${attachments.length}/5</span></div>
@@ -2603,9 +2725,9 @@ async function lessonPlansPanel() {
   const dialog = "";
   const versionBlock = selected && Array.isArray(versionList) && versionList.length ? `<section class="dashboard-block"><h2>Versões</h2>${table(["Versão","Situação","Criada em"],versionList.map(item=>`<tr><td>v${item.version}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
   const reviewBlock = selected && Array.isArray(reviewList) && reviewList.length ? `<section class="dashboard-block"><h2>Histórico de revisão</h2>${table(["Ação","Comentário","Quando"],reviewList.map(item=>`<tr><td>${esc(item.action)}</td><td>${esc(item.comment||"—")}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
-  const editor = canManage&&form&&(params().get("plan")||params().get("new")==="1")?`<nav class="lesson-plan-breadcrumb" aria-label="Navegação"><a href="#aulas">Pedagógico</a><span>/</span><a href="#aulas">Planejamento de aulas</a><span>/</span><span>${selected?"Editar planejamento":"Novo planejamento"}</span></nav>${form}${workflow}${versionBlock}${reviewBlock}`:"";
+  const editor = canManage&&form&&(params().get("plan")||params().get("new")==="1")?`<nav class="lesson-plan-breadcrumb" aria-label="Navegação"><a href="#aulas">Pedagógico</a><span>/</span><a href="#aulas">Planejamento de aulas</a><span>/</span><span>${selected?"Editar planejamento":"Novo planejamento"}</span></nav>${form}${versionBlock}${reviewBlock}`:"";
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions><form class="heading-year-filter filter-panel" id="lesson-plan-date-filter" data-secondary-action><input type="date" name="date" aria-label="Data da aula" value="${esc(dateFilter)}"></form>${canManage?`<button type="button" class="icon-action" data-open-lesson-plan aria-label="Lançar planejamento de aula" title="Lançar planejamento">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir planejamentos" title="Imprimir">${icons.print}</button></div>`;
-  const emptyContent = `<strong>Nenhum registro encontrado</strong><div class="lesson-plan-empty-details"><p>${dateFilter ? "Ajuste o filtro de data para ver outros planejamentos." : "Ainda não há planejamentos para esta unidade."}</p>${canManage ? '<button type="button" data-open-lesson-plan>Novo planejamento</button>' : ""}</div>`;
+  const emptyContent = `<strong>Nenhum registro encontrado</strong><div class="lesson-plan-empty-details"><p>${dateFilter ? "Ajuste o filtro de data para ver outros planejamentos." : "Ainda não há planejamentos para esta unidade."}</p></div>`;
   const planTable = table(["Título","Nível","Turma","Classe","Matéria","Educador","Data","Referência","Situação","Versão","Objetivo","Ações"],rows,{emptyContent});
   return {content:`${canManage?"":attachmentBlock}${versionBlock}${reviewBlock}${planTable}`,actions:headingActions,dialog,editor:selected||params().get("new")==="1"?editor:""};
 }
@@ -2625,8 +2747,8 @@ async function lessonPlansPage(forcedTab) {
   const shortTitle={plans:"Planejamento",revisao:"Revisão",diario:"Diário",registros:"Registros",resultados:"Resultados"}[tab]||"";
   const href=key=>{const query=new URLSearchParams();query.set("tab",key);for(const name of ["date","class","subject"]){const value=params().get(name);if(value)query.set(name,value);}return `#aulas?${query.toString()}`;};
   const tabs=moduleTabs(visibleTabs.map(key=>({key,label:titles[key],href:href(key)})),tab,"Seções de planejamento");
-  if(tab==="plans"&&panel.editor){const editing=Boolean(params().get("plan"));return pageTitle(editing?"Editar planejamento":"Novo planejamento",`<button type="button" class="button-secondary" data-close-lesson-plan>Cancelar</button>`)+panel.editor;}
-  return pageTitle(titles[tab],panel.actions,shortTitle)+`${tabs}${panel.content}${planPanel.dialog||""}${tab!=="plans"&&panel.dialog?panel.dialog:""}`;
+  const editor=tab==="plans"&&panel.editor?`<dialog id="lesson-plan-dialog" class="settings-dialog" aria-labelledby="lesson-plan-title"><header class="enrollment-action-head"><strong id="lesson-plan-title">${params().get("plan")?"Editar planejamento":"Novo planejamento"}</strong><button type="button" class="icon-action" data-close-lesson-plan title="Fechar" aria-label="Fechar">${icons.close}</button></header>${panel.editor}</dialog>`:"";
+  return pageTitle(titles[tab],panel.actions,shortTitle)+`${tabs}${panel.content}${editor}${planPanel.dialog||""}${tab!=="plans"&&panel.dialog?panel.dialog:""}`;
 }
 
 async function eventsPanel() {
@@ -2656,10 +2778,10 @@ async function galleryPanel() {
     return `<article class="gallery-card">${media}<div class="gallery-card-content"><strong>${esc(item.title)}</strong><small>${item.eventDate?esc(formatDate(item.eventDate)):"—"}${item.eventTitle?` · ${esc(item.eventTitle)}`:""}</small>${item.description?`<p>${esc(item.description)}</p>`:""}${canManage?`<div class="gallery-card-actions"><button type="button" class="icon-action" data-edit-gallery="${item.id}" aria-label="Editar mídia ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-gallery="${item.id}" aria-label="Remover mídia ${esc(item.title)}" title="Remover">${icons.trash}</button></div>`:""}</div></article>`;
   };
   const groups=[...items.reduce((map,item)=>{const key=item.eventTitle||"Sem evento";if(!map.has(key))map.set(key,[]);map.get(key).push(item);return map;},new Map())].map(([title,group])=>`<section class="gallery-group"><h2>${esc(title)}</h2><div class="gallery-grid">${group.map(renderCard).join("")}</div></section>`).join("");
-  const filterForm=`<form class="panel filter-panel" id="gallery-event-filter-form"><label>Evento<select id="gallery-event-filter" name="eventId"><option value="">Todos os eventos</option>${events.map(event=>`<option value="${event.id}" ${event.id===eventId?"selected":""}>${esc(event.title)}</option>`).join("")}</select></label><button>Filtrar</button></form>`;
+  const filterForm=`<form class="filter-panel heading-filters" id="gallery-event-filter-form"><label>Evento<select id="gallery-event-filter" name="eventId"><option value="">Todos os eventos</option>${events.map(event=>`<option value="${event.id}" ${event.id===eventId?"selected":""}>${esc(event.title)}</option>`).join("")}</select></label></form>`;
   const form = canManage ? `<form class="stacked-form application-quick-form gallery-form" id="gallery-form"><section class="gallery-form-section"><div class="gallery-form-section-heading"><strong>Informações</strong><small>Defina o título e onde a mídia será exibida.</small></div><div class="form-grid gallery-form-grid">${input("title","Título da mídia","text",true)}${textarea("description","Descrição")}<label>Evento<select name="eventId"><option value="">Sem evento</option>${events.map(event=>`<option value="${event.id}" ${event.id===eventId?"selected":""}>${esc(event.title)}</option>`).join("")}</select></label><label>Data<input type="date" name="eventDate"></label><label>Tipo<select name="mediaType"><option value="IMAGE">Imagem</option><option value="VIDEO">Vídeo</option></select></label></div></section><section class="gallery-form-section gallery-media-section"><div class="gallery-form-section-heading"><strong>Arquivo ou link</strong><small>Envie um arquivo ou informe uma URL. Imagens até 5 MB; vídeos até 50 MB.</small></div>${fileField("file","Arquivo de imagem ou vídeo",{required:false,accept:"image/*,video/*",help:"JPEG, PNG, WebP, GIF, MP4, WebM, OGG ou MOV."})}<label>URL da imagem ou vídeo<input name="url" type="url" placeholder="https://..."></label><small class="gallery-edit-source" hidden>O arquivo atual será mantido se você não enviar outro arquivo ou alterar a URL.</small></section><div class="actions gallery-form-actions"><button type="button" class="button-secondary modal-cancel" data-close-gallery>Cancelar</button><button type="submit">Adicionar à galeria</button></div></form>` : "";
   const dialog = canManage ? `<dialog id="gallery-dialog" class="settings-dialog gallery-dialog" aria-labelledby="gallery-dialog-title"><header class="gallery-dialog-heading"><div><strong id="gallery-dialog-title">Adicionar mídia</strong><small>Publique imagens e vídeos na galeria da unidade.</small></div><button type="button" class="icon-action" data-close-gallery aria-label="Fechar">${icons.close}</button></header>${form}</dialog>` : "";
-  return {content:filterForm+(groups||'<p class="empty-state">Nenhuma mídia cadastrada.</p>'),actions:`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-gallery aria-label="Adicionar mídia" title="Adicionar mídia">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir galeria" title="Imprimir galeria">${icons.print}</button></div>`,dialog};
+  return {content:(groups||'<p class="empty-state">Nenhuma mídia cadastrada.</p>'),actions:`<div class="actions page-heading-actions" data-heading-actions>${filterForm}${canManage?`<button type="button" class="icon-action" data-open-gallery aria-label="Adicionar mídia" title="Adicionar mídia">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir galeria" title="Imprimir galeria">${icons.print}</button></div>`,dialog};
 }
 
 async function eventsPage() {
@@ -2713,10 +2835,10 @@ async function connectionPage() {
   const historyStart=new Date(checkedAt);historyStart.setDate(historyStart.getDate()-89);
   const historyDays=Array.from({length:90},(_,index)=>{const date=new Date(historyStart);date.setDate(date.getDate()+index);return date;});
   const liveIssues=[{name:"API do painel",ok:worker.ok},{name:"Banco de dados",ok:database.ok},{name:"Estrutura do banco",ok:schemaStatus}].filter(item=>!item.ok);
-  const component=(key,name,result,detail)=>`<article class="status-component" data-status-component="${key}"><div class="status-component-name"><strong>${name}</strong><span class="status-state ${result.ok?"is-operational":"is-down"}">${result.ok?"Operacional":"Indisponível"}</span></div><div class="status-history-track" role="img" aria-label="Sem histórico diário registrado para ${name}">${historyDays.map(date=>`<span class="status-history-day is-unknown" title="${esc(dayLabel(date))}: sem registro"></span>`).join("")}</div><p>${esc(detail)}</p><span class="status-latency">${result.ok?`${result.latency} ms`:"Indisponível"}</span></article>`;
+  const component=(key,name,result,detail)=>`<article class="status-component" data-status-component="${key}"><div class="status-component-name"><strong>${name}</strong><span class="status-state ${result.ok?"is-operational":result.degraded?"is-degraded":"is-down"}">${result.ok?"Operacional":result.degraded?"Instável":"Indisponível"}</span></div><div class="status-history-track" role="img" aria-label="Disponibilidade de ${name}: consulta atual e dias sem registro">${historyDays.map((date,index)=>`<span class="status-history-day ${index===89?(result.ok?"is-operational":result.degraded?"is-degraded":"is-down"):"is-unknown"}" title="${esc(dayLabel(date))}: ${index===89?(result.ok?"operacional":result.degraded?"instável":"indisponível"):"sem registro"}"></span>`).join("")}</div><p>${esc(detail)}</p><span class="status-latency">${result.ok?`${result.latency} ms`:"Indisponível"}</span></article>`;
   const form=githubPages?`<form class="panel" id="connection-form">${input("url","URL da API","url",true,`value="${esc(apiBase)}" placeholder="https://api.exemplo.com"`)}<button>Salvar e conectar</button></form>`:"";
   const incidentContent=liveIssues.length?`<article class="status-live-incident"><div class="status-live-incident-heading"><span class="status-incident-mark" aria-hidden="true"></span><div><strong>Falha em andamento</strong><span>Investigando · detectada em ${esc(checkedAt.toLocaleString("pt-BR"))}</span></div></div><p>Serviços afetados: ${liveIssues.map(item=>esc(item.name)).join(", ")}.</p></article>`:`<div class="status-empty-history"><span aria-hidden="true">${icons.history}</span><div><strong>Histórico de incidentes indisponível</strong><p>Esta tela consulta o estado atual dos serviços, mas ainda não registra falhas e resoluções anteriores.</p></div></div>`;
-  return pageTitle("Status da plataforma")+`<section class="status-page"><header class="status-overview ${state}"><div class="status-overview-title"><span class="status-hero-dot" aria-hidden="true"></span><div><h2>${state==="operational"?"Todos os sistemas operacionais":"Instabilidade detectada"}</h2><p>Última verificação: ${esc(checkedAt.toLocaleString("pt-BR"))}</p></div></div><button type="button" class="icon-action" data-refresh-status aria-label="Atualizar status" title="Atualizar status">${icons.refresh}</button></header><section class="status-group status-uptime" id="historico-disponibilidade" aria-labelledby="status-services-title"><div class="status-group-heading"><div><h2 id="status-services-title">Disponibilidade dos serviços</h2><p>Histórico dos últimos 90 dias</p></div><a href="#historico-incidentes">Ver histórico de incidentes</a></div>${component("api", "API do painel",worker,worker.ok?`Respondendo normalmente · HTTP ${worker.status}`:"Não foi possível alcançar o Worker")}${component("database","Banco de dados",database,database.ok?"Conexão real com o banco confirmada":"Sem conexão com o banco de dados")}${component("schema","Estrutura do banco",{ok:schemaStatus,latency:schema.latency},schemaStatus?`${checks.filter(([,exists])=>exists).length} componentes verificados`:"Estrutura incompleta ou sem resposta")}<div class="status-history-axis"><span>${esc(dayLabel(historyStart))}</span><span>Hoje</span></div></section><section class="status-group status-incidents" id="historico-incidentes" aria-labelledby="status-incidents-title"><div class="status-group-heading"><div><h2 id="status-incidents-title">Incidentes anteriores</h2><p>Falhas, atualizações e resoluções</p></div></div>${incidentContent}</section>${checks.length?`<details class="status-details"><summary>Componentes verificados na estrutura do banco (${checks.length})</summary><ul>${checks.map(([name,ok])=>`<li><span class="status-dot ${ok?"is-operational":"is-down"}"></span>${esc(name.replaceAll("_"," "))}<strong>${ok?"Disponível":"Ausente"}</strong></li>`).join("")}</ul></details>`:""}${form}${previewMode?'<p class="muted">Status consultado na API pública configurada para este painel.</p>':""}</section>`;
+  return pageTitle("Status da plataforma")+`<section class="status-page"><header class="status-overview ${state}"><div class="status-overview-title"><span class="status-hero-dot" aria-hidden="true"></span><div><h2>${state==="operational"?"Todos os sistemas operacionais":"Instabilidade detectada"}</h2><p>Última verificação: ${esc(checkedAt.toLocaleString("pt-BR"))}</p></div></div><button type="button" class="icon-action" data-refresh-status aria-label="Atualizar status" title="Atualizar status">${icons.refresh}</button></header><section class="status-group status-uptime" id="historico-disponibilidade" aria-labelledby="status-services-title"><div class="status-group-heading"><div><h2 id="status-services-title">Disponibilidade dos serviços</h2><p>Histórico dos últimos 90 dias</p></div><button type="button" class="button-secondary" data-status-incidents>Ver histórico de incidentes</button></div>${component("api", "API do painel",worker,worker.ok?`Respondendo normalmente · HTTP ${worker.status}`:"Não foi possível alcançar o Worker")}${component("database","Banco de dados",database,database.ok?"Conexão real com o banco confirmada":"Sem conexão com o banco de dados")}${component("schema","Estrutura do banco",{ok:schemaStatus,degraded:schema.ok&&!schemaStatus,latency:schema.latency},schemaStatus?`${checks.filter(([,exists])=>exists).length} componentes verificados`:"Estrutura incompleta ou sem resposta")}<div class="status-history-axis"><span>${esc(dayLabel(historyStart))}</span><span>Hoje</span></div></section><section class="status-group status-incidents" id="historico-incidentes" aria-labelledby="status-incidents-title"><div class="status-group-heading"><div><h2 id="status-incidents-title">Incidentes anteriores</h2><p>Falhas, atualizações e resoluções</p></div></div>${incidentContent}</section>${checks.length?`<details class="status-details"><summary>Componentes verificados na estrutura do banco (${checks.length})</summary><ul>${checks.map(([name,ok])=>`<li><span class="status-dot ${ok?"is-operational":"is-down"}"></span>${esc(name.replaceAll("_"," "))}<strong>${ok?"Disponível":"Ausente"}</strong></li>`).join("")}</ul></details>`:""}${form}${previewMode?'<p class="muted">Status consultado na API pública configurada para este painel.</p>':""}</section>`;
 }
 
 
@@ -2753,7 +2875,7 @@ async function academicStructurePage(forcedTab) {
     const calendarDialog=canManage&&tab==="calendar"?`<dialog id="calendar-dialog" class="settings-dialog calendar-dialog" aria-labelledby="calendar-dialog-title"><header class="calendar-dialog-heading"><div><strong id="calendar-dialog-title">Novo calendário</strong><small id="calendar-dialog-description">Organize o período letivo e os eventos importantes.</small></div><button type="button" class="icon-action" data-close-calendar aria-label="Fechar">${icons.close}</button></header><form class="calendar-form" id="calendar-form" data-calendar=""><section class="calendar-form-section"><div class="calendar-form-section-heading"><strong>Identificação</strong><small>Informe o ano letivo e o nome deste calendário.</small></div><div class="form-grid calendar-details-grid"><label>Ano letivo *<select name="year" required>${years.map(year=>`<option value="${year.id}">${esc(year.name)}</option>`).join("")}</select></label><label>Nome do calendário *<input name="name" required autocomplete="off"></label></div></section><section class="calendar-form-section"><div class="calendar-form-section-heading"><strong>Período</strong><small>Defina as datas de início e fim do calendário.</small></div><div class="form-grid calendar-range-grid"><label>Início<input type="date" name="startsOn"></label><label>Fim<input type="date" name="endsOn"></label></div></section><section class="calendar-form-section calendar-event-builder"><div class="calendar-form-section-heading"><strong>Eventos do calendário</strong><small>Adicione feriados, recessos, aulas e outras datas importantes.</small></div><div class="form-grid calendar-event-entry"><label>Data *<input type="date" name="eventDate" value="${today}" required></label><label>Nome do evento *<input name="eventTitle" autocomplete="off" required placeholder="Digite e pressione Enter"></label><label>Tipo *<select name="eventType" required>${eventTypes.map(([value,label])=>`<option value="${value}">${label}</option>`).join("")}</select></label><button type="button" class="icon-action" data-add-calendar-event aria-label="Adicionar evento" title="Adicionar evento">${icons.plus}</button></div><div class="table-wrap"><table><thead><tr><th>Data</th><th>Evento</th><th>Tipo</th><th>Ações</th></tr></thead><tbody id="calendar-event-rows"><tr><td colspan="4" class="empty-state">Nenhum evento adicionado.</td></tr></tbody></table></div></section><div class="actions calendar-form-actions"><span class="calendar-form-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button id="calendar-submit" type="submit" formnovalidate>Salvar calendário</button></div></form></dialog>`:"";
     const scheduleDialog=canManage&&tab==="schedules"?`<dialog id="schedule-dialog" class="settings-dialog" aria-labelledby="schedule-dialog-title"><div class="enrollment-action-head"><div><strong id="schedule-dialog-title">Novo horário</strong><small>Defina a turma, a matéria e o horário semanal.</small></div></div><form id="schedule-form" data-schedule=""><div class="form-grid"><label>Turma *<select name="classId" required>${classes.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Matéria *<select name="subjectId" required><option value="">Selecione a matéria</option>${subjectList.map(item=>`<option value="${item.id}" data-class="${item.schoolClass}">${esc(item.className)} — ${esc(item.name)}</option>`).join("")}</select></label><label>Dia *<select name="weekday" required>${weekdays.slice(1).map((label,index)=>`<option value="${index+1}">${label}</option>`).join("")}</select></label><label>Início *<input type="time" name="startsAt" value="08:00" required></label><label>Fim *<input type="time" name="endsAt" value="09:00" required></label></div><div class="actions"><button type="submit">Salvar horário</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`:"";
     const content=tab==="schedules"
-      ? `<section class="dashboard-block calendar-list"><header><h2>Horários</h2><span>${scheduleList.length} ${scheduleList.length===1?"registro":"registros"}</span></header>${table(["Turma","Matéria","Dia","Horário","Sala","Ações"],scheduleRows)}</section>`
+      ? `<section class="dashboard-block calendar-list">${table(["Turma","Matéria","Dia","Horário","Sala","Ações"],scheduleRows)}</section>`
       : `<section class="dashboard-block calendar-list"><header><h2>Calendários</h2><span>${calendarList.length} ${calendarList.length===1?"registro":"registros"}</span></header>${table(["Calendário","Início","Fim","Eventos","Ações"],calendarRows)}</section>`;
     panel={content,actions,dialog:`${calendarDialog}${scheduleDialog}`};
   }
@@ -2763,14 +2885,11 @@ async function academicStructurePage(forcedTab) {
 
 async function reviewQueuePanel() {
   const queue=await request(`/api/v1/units/${currentUnit}/lesson-plans/queue`).catch(()=>[]);
-  const date=params().get("date")||"";
-  const visible=date?queue.filter(item=>item.scheduledOn===date):queue;
   const canApprove=hasPermission("lessons.approve");
   const canReview=hasPermission("lessons.review");
-  const canManage=hasPermission("lessons.manage");
-  const rows=visible.map(item=>`<tr><td><a href="#aulas?tab=plans&plan=${item.id}">${esc(item.title)}</a></td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.level||"LESSON")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${esc(item.status)}</td><td>v${item.currentVersion||1}</td><td class="row-actions">${canReview?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.edit}</button><button type="button" class="icon-action" data-comment-plan="${item.id}" aria-label="Comentar" title="Comentar">${icons.profile}</button>`:""}${canApprove?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}</td></tr>`).join("");
-  const actions=`<div class="actions page-heading-actions" data-heading-actions><form class="heading-year-filter filter-panel" id="lesson-plan-date-filter" data-secondary-action><input type="date" name="date" aria-label="Data da aula" value="${esc(date)}"></form>${canManage?`<button type="button" class="icon-action" data-open-lesson-plan aria-label="Lançar planejamento de aula" title="Lançar planejamento">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir revisão pedagógica" title="Imprimir">${icons.print}</button></div>`;
-  return {content:table(["Planejamento","Educador","Turma","Nível","Data","Situação","Versão","Ações"],rows||`<tr><td colspan="8">Nenhum planejamento aguardando revisão.</td></tr>`),actions};
+  const rows=queue.map(item=>`<tr><td><a href="#aulas?tab=plans&plan=${item.id}">${esc(item.title)}</a></td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.level||"LESSON")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${esc(item.status)}</td><td>v${item.currentVersion||1}</td><td class="row-actions">${canReview?`${item.status==="ENVIADO"?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.open}</button>`:""}<button type="button" class="icon-action" data-comment-plan="${item.id}" aria-label="Comentar" title="Comentar">${icons.profile}</button>`:""}${canApprove?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}</td></tr>`).join("");
+  const actions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-print-report aria-label="Imprimir revisão pedagógica" title="Imprimir">${icons.print}</button></div>`;
+  return {content:table(["Planejamento","Educador","Turma","Nível","Data","Situação","Versão","Ações"],rows,{emptyContent:`<strong>Nenhum planejamento aguardando revisão.</strong><p class="review-empty-description">Os planejamentos enviados pelos educadores aparecem aqui para aprovação ou solicitação de ajustes.</p>`}),actions};
 }
 
 async function reviewQueuePage() {
@@ -2804,20 +2923,20 @@ async function bind(route) {
   const yearDialog=$("#year-dialog");
   if(yearDialog){
     const yearForm=$("#year-form");
-    app.querySelectorAll("[data-open-year]").forEach(button=>button.onclick=()=>{yearForm.reset();yearDialog.showModal();yearForm.elements.name.focus({preventScroll:true});});
+    app.querySelectorAll("[data-open-year]").forEach(button=>button.onclick=()=>{yearForm.reset();showRoutedDialog(yearDialog,"modal","novo-ano");yearForm.elements.name.focus({preventScroll:true});});
     app.querySelectorAll("[data-close-year-dialog]").forEach(button=>button.onclick=()=>yearDialog.close());
   }
   const subjectDialog=$("#subject-dialog");
   if(subjectDialog){
     const subjectForm=$("#subject-form");
-    app.querySelectorAll("[data-open-subject-dialog]").forEach(button=>button.onclick=()=>{subjectForm.reset();subjectDialog.showModal();subjectForm.querySelector('[name="name"]')?.focus({preventScroll:true});});
+    app.querySelectorAll("[data-open-subject-dialog]").forEach(button=>button.onclick=()=>{subjectForm.reset();showRoutedDialog(subjectDialog,"modal","nova-materia");subjectForm.querySelector('[name="name"]')?.focus({preventScroll:true});});
     app.querySelectorAll("[data-close-subject-dialog]").forEach(button=>button.onclick=()=>subjectDialog.close());
   }
   const classDialog=$("#class-dialog");
   if(classDialog){
     const classForm=$("#class-form");
     bindVariationFields(classDialog);
-    app.querySelectorAll("[data-open-class]").forEach(button=>button.onclick=()=>{classForm.reset();classDialog.showModal();classForm.elements.name.focus({preventScroll:true});});
+    app.querySelectorAll("[data-open-class]").forEach(button=>button.onclick=()=>{classForm.reset();showRoutedDialog(classDialog,"modal","nova-turma");classForm.elements.name.focus({preventScroll:true});});
     app.querySelectorAll("[data-close-class-dialog]").forEach(button=>button.onclick=()=>classDialog.close());
   }
   const unitForm=$("#unit-form");
@@ -2845,7 +2964,7 @@ async function bind(route) {
   const guardianForm=$("#guardian-link-form");
   const guardianDialog=$("#student-guardian-dialog");
   guardianDialog?.querySelector("[data-close-guardian]")?.addEventListener("click",()=>guardianDialog.close());
-  app.querySelector("[data-open-student-guardian]")?.addEventListener("click",()=>{guardianForm?.reset();const title=$("#student-guardian-title");if(title)title.textContent="Vincular responsável";guardianDialog?.showModal();guardianForm?.elements.person?.focus({preventScroll:true});});
+  app.querySelector("[data-open-student-guardian]")?.addEventListener("click",()=>{guardianForm?.reset();const title=$("#student-guardian-title");if(title)title.textContent="Vincular responsável";if(guardianDialog)showRoutedDialog(guardianDialog,"modal","vincular-responsavel");guardianForm?.elements.person?.focus({preventScroll:true});});
   if(guardianForm)guardianForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(guardianForm));await request(`/api/v1/units/${currentUnit}/students/${guardianForm.dataset.student}/guardians`,{method:"PUT",body:JSON.stringify({...raw,person:Number(raw.person),priority:Number(raw.priority),legalResponsible:raw.legalResponsible==="on",authorizedPickup:raw.authorizedPickup==="on",livesWithStudent:raw.livesWithStudent==="on"})});saved(guardianForm);guardianDialog?.close();toast("Vínculo salvo.");await render();}catch(error){reportError(error);}};
   app.querySelectorAll("[data-change-role]").forEach(button=>button.onclick=()=>openRoleDialog(button));
   app.querySelector("[data-print-participants]")?.addEventListener("click",openPrintDialog);
@@ -2876,17 +2995,24 @@ async function bind(route) {
   const educatorDialog=$("#educator-dialog");
   if(educatorDialog&&educatorForm){
     const updateEducatorPreview=()=>{const option=educatorForm.elements.person.selectedOptions[0];const selected=Boolean(educatorForm.elements.person.value);educatorForm.querySelector("[data-educator-name]").textContent=selected?option.dataset.name:"Nenhuma pessoa selecionada";educatorForm.querySelector("[data-educator-category]").textContent=selected?option.dataset.category:"Os dados aparecem após a seleção.";educatorForm.querySelector("[data-educator-contact]").textContent=selected?option.dataset.contact:"";educatorForm.querySelector(".educator-person-preview")?.classList.toggle("has-selection",selected);};
+    const openEducator=()=>{
+      educatorForm.reset();
+      updateEducatorPreview();
+      showRoutedDialog(educatorDialog,"educator","new");
+      educatorForm.elements.person.focus({preventScroll:true});
+    };
     educatorForm.elements.person.onchange=updateEducatorPreview;
-    app.querySelectorAll("[data-open-educator]").forEach(button=>button.onclick=()=>{educatorForm.reset();updateEducatorPreview();educatorDialog.showModal();educatorForm.elements.person?.focus({preventScroll:true});});
+    app.querySelector("[data-open-educator]").onclick=openEducator;
     app.querySelectorAll("[data-close-educator]").forEach(button=>button.onclick=()=>educatorDialog.close());
-    educatorForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(educatorForm));await request(`/api/v1/units/${currentUnit}/people/${Number(raw.person)}/role`,{method:"PUT",body:JSON.stringify({role:"Professor"})});saved(educatorForm);educatorDialog.close();pendingFormView=null;lastFormView=null;toast("Pessoa vinculada como educador.");await render();}catch(error){reportError(error);}};
+    educatorForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(educatorForm));await request(`/api/v1/units/${currentUnit}/people/${Number(raw.person)}/role`,{method:"PUT",body:JSON.stringify({role:"Professor"})});saved(educatorForm);clearDialogRoute(educatorDialog);educatorDialog.close();pendingFormView=null;lastFormView=null;toast("Pessoa vinculada como educador.");await render();}catch(error){reportError(error);}};
+    if(params().get("educator")==="new")openEducator();
   }
   const itemForm=$("#item-form");
   const itemDialog=$("#item-dialog");
   const openItemDialog=(edit=false)=>{
     if(!itemForm||!itemDialog)return;
     if(!edit){clearFormFields(itemForm);itemForm.dataset.item="";itemDialog.querySelector("#item-dialog-title").textContent="Cadastrar material";itemForm.querySelector('button[type="submit"]').textContent="Cadastrar material";itemForm.querySelector("[data-variations-field]")?.setAttribute("hidden","");}
-    itemDialog.showModal();itemForm.elements.name?.focus({preventScroll:true});
+    if(edit)itemDialog.showModal();else showRoutedDialog(itemDialog,params().has("new")?"new":"modal",params().has("new")?params().get("new"):"novo-material");itemForm.elements.name?.focus({preventScroll:true});
   };
   if(itemDialog&&itemForm){
     app.querySelectorAll("[data-open-item]").forEach(button=>button.onclick=()=>openItemDialog(false));
@@ -2900,7 +3026,7 @@ async function bind(route) {
   if(movementForm){
     movementForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(movementForm));const payload={...raw,item:Number(raw.item),quantity:Number(raw.quantity),person:raw.person?Number(raw.person):null};const editing=movementForm.dataset.movement;await request(editing?`/api/v1/units/${currentUnit}/stock/movements/${editing}`:`/api/v1/units/${currentUnit}/stock/movements`,{method:editing?"PUT":"POST",body:JSON.stringify(payload)});saved(movementForm);$("#stock-movement-dialog")?.close();toast(editing?"Movimentação atualizada.":"Movimento registrado.");await render();}catch(error){reportError(error);}};
     const resetMovement=()=>{delete movementForm.dataset.movement;const title=$("#stock-movement-title");if(title)title.textContent="Registrar movimentação";};
-    app.querySelectorAll("[data-open-stock-movement]").forEach(button=>button.onclick=()=>{resetMovement();const dialog=$("#stock-movement-dialog");if(!dialog)return;dialog.showModal();dialog.querySelector("select[name=item]")?.focus();});
+    app.querySelectorAll("[data-open-stock-movement]").forEach(button=>button.onclick=()=>{resetMovement();const dialog=$("#stock-movement-dialog");if(!dialog)return;showRoutedDialog(dialog,"modal","nova-movimentacao");dialog.querySelector("select[name=item]")?.focus();});
     app.querySelectorAll("[data-edit-movement]").forEach(button=>button.onclick=()=>{
       const move=(window.stockMovements||[]).find(entry=>String(entry.id)===button.dataset.editMovement);
       const dialog=$("#stock-movement-dialog");
@@ -2919,7 +3045,7 @@ async function bind(route) {
       movementForm.elements.purpose.dispatchEvent(new Event("change"));
       movementForm.elements.recipientType.dispatchEvent(new Event("change"));
       const title=$("#stock-movement-title");if(title)title.textContent="Editar movimentação";
-      dialog.showModal();
+      showRoutedDialog(dialog,"modal",`editar-movimentacao-${move.id}`);
       movementForm.elements.quantity.focus({preventScroll:true});
     });
     app.querySelectorAll("[data-delete-movement]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Excluir movimentação",message:`Tem certeza que deseja excluir o movimento de <strong>${esc(button.dataset.name||"")}</strong>? O saldo em estoque será recalculado.`,confirmLabel:"Excluir movimentação",closable:false,stock:true,details:`<div class="confirm-stock-details"><span>Tipo <strong>${esc(button.dataset.direction||"")}</strong></span><span>Quantidade <strong>${esc(button.dataset.quantity||"")} ${esc(button.dataset.measure||"")}</strong></span></div>`}))return;try{await request(`/api/v1/units/${currentUnit}/stock/movements/${button.dataset.deleteMovement}`,{method:"DELETE"});toast("Movimentação excluída.");await render();}catch(error){reportError(error);}});
@@ -2940,9 +3066,32 @@ async function bind(route) {
   const lessonRoute=(extra={})=>{const query=new URLSearchParams();const tab=params().get("tab");if(tab&&tab!=="plans")query.set("tab",tab);for(const [key,value] of Object.entries(extra))if(value)query.set(key,value);return `aulas${query.toString()?`?${query}`:""}`;};
   if(lessonPlanDateFilter)lessonPlanDateFilter.onchange=()=>{location.hash=lessonRoute({date:lessonPlanDateFilter.elements.date.value});};
   app.querySelectorAll("[data-open-lesson-plan]").forEach(button=>button.onclick=()=>{location.hash=lessonRoute({new:"1",date:params().get("date")});});
-  app.querySelectorAll("[data-close-lesson-plan]").forEach(button=>button.onclick=()=>{location.hash=lessonRoute({date:params().get("date")});});
+  const lessonDialog=$("#lesson-plan-dialog");
+  if(lessonDialog){
+    const key=params().has("plan")?"plan":"new";
+    const closeLesson=async()=>{
+      const form=lessonDialog.querySelector("form");
+      if(dirtyForms.has(form)&&!await confirmActionDialog({title:"Descartar alterações?",message:"Os dados ainda não salvos serão perdidos.",confirmLabel:"Descartar",cancelLabel:"Continuar editando"}))return;
+      saved(form);
+      lessonDialog.close();
+    };
+    if(key==="plan"){
+      for(const name of ["title","objective","notes","referenceStart","referenceEnd"]){
+        const control=lessonDialog.querySelector(`[name="${name}"]`);
+        if(control)control.readOnly=true;
+      }
+      for(const selector of ['select[name="level"]','select[name="parentId"]','select[name="classId"]']){
+        const control=lessonDialog.querySelector(selector);
+        if(control)control.closest("label").inert=true;
+      }
+      lessonDialog.querySelectorAll("[data-tag-field]").forEach(field=>field.inert=true);
+    }
+    lessonDialog.querySelector("[data-close-lesson-plan]").onclick=closeLesson;
+    lessonDialog.oncancel=event=>{event.preventDefault();void closeLesson();};
+    showRoutedDialog(lessonDialog,key,params().get(key));
+  }
   app.querySelectorAll("[data-edit-plan]").forEach(button=>button.onclick=()=>{location.hash=lessonRoute({plan:button.dataset.editPlan,date:params().get("date")});});
-  app.querySelectorAll("[data-print-plan]").forEach(button=>button.onclick=()=>{const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.printPlan));if(plan)openPrintDialog({title:plan.title,orientation:"portrait",columns:false,onPrint:()=>printLessonPlan(plan)});});
+  app.querySelectorAll("[data-print-plan]").forEach(button=>button.onclick=()=>{const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.printPlan));if(plan)openPrintDialog({planId:plan.id,title:plan.title,orientation:"portrait",columns:false,onPrint:()=>printLessonPlan(plan)});});
   app.querySelectorAll("[data-reuse-plan]").forEach(button=>button.onclick=()=>{
     const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.reusePlan));
     if(!plan)return;
@@ -2956,13 +3105,13 @@ async function bind(route) {
   const lessonForm=$("#lesson-plan-form");
   const lessonAttachments=lessonForm?.querySelector('[name="attachments"]');
   if(lessonAttachments)lessonAttachments.addEventListener("change",()=>{const files=[...lessonAttachments.files||[]],existing=Number(lessonForm.dataset.attachments||0),oversized=files.find(file=>file.size>50*1024*1024);if(files.length+existing>5){toast("Selecione no máximo 5 anexos no total.");lessonAttachments.value="";}else if(oversized){toast(`${oversized.name} excede 50 MB.`);lessonAttachments.value="";}});
-  if(lessonForm)lessonForm.onsubmit=async event=>{event.preventDefault();try{const missingTag=[["bnccSkills","Habilidades"],["methodology","Metodologia"],["activities","Atividades"]].find(([field])=>{const wrapper=lessonForm.querySelector(`[data-tag-field="${field}"]`),control=wrapper?.querySelector(`[name="${field}"]`),filled=String(control?.value||"").trim();wrapper?.classList.toggle("is-invalid",!filled);return !filled;});if(missingTag){toast(`Informe ${missingTag[1]}.`);lessonForm.querySelector(`[data-tag-field="${missingTag[0]}"] .tag-entry-input`)?.focus();return;}if(!String(lessonForm.elements.title.value||"").trim())lessonForm.elements.title.value=`Planejamento sem título (${randomCode(4)})`;const raw=Object.fromEntries(new FormData(lessonForm));const files=[...(lessonForm.querySelector('[name="attachments"]')?.files||[])];delete raw.attachments;const existingAttachments=Number(lessonForm.dataset.attachments||0);if(files.length+existingAttachments>5)throw new Error("O planejamento permite no máximo 5 anexos. Remova um anexo antes de adicionar outro.");const oversized=files.find(file=>file.size>50*1024*1024);if(oversized)throw new Error(`O arquivo ${oversized.name} excede 50 MB. Envie um arquivo menor.`);const payload={...raw,classId:raw.classId?Number(raw.classId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,subjectId:raw.subjectId?Number(raw.subjectId):null,parentId:raw.parentId?Number(raw.parentId):null,scheduledOn:raw.scheduledOn||null,referenceStart:raw.referenceStart||null,referenceEnd:raw.referenceEnd||null,bnccSkills:String(raw.bnccSkills||"").split(",").map(item=>item.trim()).filter(Boolean),materialIds:String(raw.materialIds||"").split(",").map(item=>Number(item)).filter(item=>Number.isFinite(item)&&item>0)};for(const key of Object.keys(payload))if(key.startsWith("materialDraft"))delete payload[key];delete payload.status;const id=lessonForm.dataset.plan;const plan=await request(`/api/v1/units/${currentUnit}/lesson-plans${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});for(const file of files){const multipart=new FormData();multipart.append("file",file);await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/attachments`,{method:"POST",body:multipart});}saved(lessonForm);toast(files.length?`Planejamento salvo com ${files.length} arquivo(s).`:"Planejamento salvo.");pendingFormView=null;lastFormView=null;location.hash=lessonRoute();await render();}catch(error){reportError(error);}};
+  if(lessonForm)lessonForm.onsubmit=async event=>{event.preventDefault();const submit=lessonForm.querySelector('button[type="submit"]');if(submit.disabled)return;submit.disabled=true;try{const missingTag=[["bnccSkills","Habilidades"],["methodology","Metodologia"],["activities","Atividades"]].find(([field])=>{const wrapper=lessonForm.querySelector(`[data-tag-field="${field}"]`),control=wrapper?.querySelector(`[name="${field}"]`),filled=String(control?.value||"").trim();wrapper?.classList.toggle("is-invalid",!filled);return !filled;});if(missingTag){toast(`Informe ${missingTag[1]}.`);lessonForm.querySelector(`[data-tag-field="${missingTag[0]}"] .tag-entry-input`)?.focus();return;}if(!String(lessonForm.elements.title.value||"").trim())lessonForm.elements.title.value=`Planejamento sem título (${randomCode(4)})`;await lessonForm.querySelector("[data-resource-field]")?.saveDraft?.();const raw=Object.fromEntries(new FormData(lessonForm));const files=[...(lessonForm.querySelector('[name="attachments"]')?.files||[])];delete raw.attachments;const existingAttachments=Number(lessonForm.dataset.attachments||0);if(files.length+existingAttachments>5)throw new Error("O planejamento permite no máximo 5 anexos. Remova um anexo antes de adicionar outro.");const oversized=files.find(file=>file.size>50*1024*1024);if(oversized)throw new Error(`O arquivo ${oversized.name} excede 50 MB. Envie um arquivo menor.`);const payload={...raw,classId:raw.classId?Number(raw.classId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,subjectId:raw.subjectId?Number(raw.subjectId):null,parentId:raw.parentId?Number(raw.parentId):null,scheduledOn:raw.scheduledOn||null,referenceStart:raw.referenceStart||null,referenceEnd:raw.referenceEnd||null,bnccSkills:String(raw.bnccSkills||"").split(",").map(item=>item.trim()).filter(Boolean),materialIds:String(raw.materialIds||"").split(",").map(item=>Number(item)).filter(item=>Number.isFinite(item)&&item>0)};for(const key of Object.keys(payload))if(key.startsWith("materialDraft"))delete payload[key];delete payload.status;const id=lessonForm.dataset.plan||lessonForm.dataset.createdPlan;const plan=await request(`/api/v1/units/${currentUnit}/lesson-plans${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});if(!lessonForm.dataset.plan)lessonForm.dataset.createdPlan=plan.id;const uploaded=lessonAttachments._uploaded??=new Set();for(const file of files){if(uploaded.has(file))continue;const multipart=new FormData();multipart.append("file",file);await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/attachments`,{method:"POST",body:multipart});uploaded.add(file);}await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/submit`,{method:"POST",body:"{}"});saved(lessonForm);lessonDialog?.close();toast(files.length?`Planejamento salvo com ${files.length} arquivo(s).`:"Planejamento salvo.");pendingFormView=null;lastFormView=null;location.hash=lessonRoute({date:params().get("date")});await render();}catch(error){reportError(error);}finally{submit.disabled=false;}};
   const planAction=async(id,action,body={})=>{try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${id}/${action}`,{method:"POST",body:JSON.stringify(body)});toast("Planejamento atualizado.");await render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-submit-plan]").forEach(button=>button.onclick=()=>planAction(button.dataset.submitPlan,"submit"));
   document.querySelectorAll("[data-start-review]").forEach(button=>button.onclick=()=>planAction(button.dataset.startReview,"start-review"));
-  document.querySelectorAll("[data-approve-plan]").forEach(button=>button.onclick=()=>{const comment=prompt("Comentário da aprovação (opcional):")||"";planAction(button.dataset.approvePlan,"approve",{comment});});
-  document.querySelectorAll("[data-return-plan]").forEach(button=>button.onclick=()=>{const comment=prompt("Motivo da devolução:");if(comment)planAction(button.dataset.returnPlan,"return",{comment});});
-  document.querySelectorAll("[data-comment-plan]").forEach(button=>button.onclick=()=>{const comment=prompt("Comentário:");if(comment)planAction(button.dataset.commentPlan,"comment",{comment});});
+  document.querySelectorAll("[data-approve-plan]").forEach(button=>button.onclick=async()=>{const comment=await confirmActionDialog({title:"Aprovar planejamento",message:"Registre um comentário sobre a aprovação.",confirmLabel:"Aprovar",reason:"Comentário",requiredReason:false,primary:true});if(comment!==null)await planAction(button.dataset.approvePlan,"approve",{comment});});
+  document.querySelectorAll("[data-return-plan]").forEach(button=>button.onclick=async()=>{const comment=await confirmActionDialog({title:"Devolver planejamento",message:"Informe os ajustes necessários para o educador.",confirmLabel:"Devolver",reason:"Comentário",requiredReason:true,primary:true});if(comment!==null)await planAction(button.dataset.returnPlan,"return",{comment});});
+  document.querySelectorAll("[data-comment-plan]").forEach(button=>button.onclick=async()=>{const comment=await confirmActionDialog({title:"Comentar planejamento",message:"Registre sua orientação no histórico da revisão.",confirmLabel:"Comentar",reason:"Comentário",requiredReason:true,primary:true});if(comment!==null)await planAction(button.dataset.commentPlan,"comment",{comment});});
   document.querySelectorAll("[data-copy-plan]").forEach(button=>button.onclick=()=>{const title=prompt("Título da cópia:","Cópia do planejamento");if(title)planAction(button.dataset.copyPlan,"copy",{title});});
   const calendarDialog=$("#calendar-dialog");
   if(calendarDialog){
@@ -3010,7 +3159,7 @@ async function bind(route) {
       if(description)description.textContent=calendar?"Atualize o período letivo e os eventos registrados.":"Organize o período letivo e os eventos importantes.";
       const submit=calendarDialog.querySelector("#calendar-submit");
       if(submit)submit.textContent=calendar?"Salvar alterações":"Salvar calendário";
-      calendarDialog.showModal();
+      showRoutedDialog(calendarDialog,"modal",calendar?`editar-calendario-${calendar.id}`:"novo-calendario");
       calendarForm.elements.name.focus({preventScroll:true});
     };
     app.querySelectorAll("[data-open-calendar]").forEach(button=>button.onclick=()=>openCalendar());
@@ -3043,14 +3192,14 @@ async function bind(route) {
       if(schedule?.subjectId)scheduleForm.elements.subjectId.value=String(schedule.subjectId);
       const title=scheduleDialog.querySelector("#schedule-dialog-title");
       if(title)title.textContent=schedule?"Editar horário":"Novo horário";
-      scheduleDialog.showModal();
+      showRoutedDialog(scheduleDialog,"modal",schedule?`editar-horario-${schedule.id}`:"novo-horario");
       scheduleForm.elements.classId.focus({preventScroll:true});
     };
     app.querySelectorAll("[data-open-schedule]").forEach(button=>button.onclick=()=>openSchedule());
     app.querySelectorAll("[data-edit-schedule]").forEach(button=>button.onclick=()=>openSchedule((window.academicSchedules||[]).find(item=>item.id===Number(button.dataset.editSchedule))));
     app.querySelectorAll("[data-close-schedule]").forEach(button=>button.onclick=()=>scheduleDialog.close());
     scheduleForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(scheduleForm));const id=scheduleForm.dataset.schedule;const existing=(window.academicSchedules||[]).find(item=>item.id===Number(id));await request(`/api/v1/units/${currentUnit}/academic/schedules${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify({...raw,classId:Number(raw.classId),subjectId:Number(raw.subjectId),weekday:Number(raw.weekday),room:existing?.room||""})});scheduleDialog.close();toast("Horário salvo.");await render();}catch(error){reportError(error);}};
-    app.querySelectorAll("[data-delete-schedule]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este horário?"))return;try{await request(`/api/v1/units/${currentUnit}/academic/schedules/${button.dataset.deleteSchedule}`,{method:"DELETE"});toast("Horário excluído.");await render();}catch(error){reportError(error);}});
+    app.querySelectorAll("[data-delete-schedule]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Excluir horário",message:"Confirme a remoção deste horário do calendário.",confirmLabel:"Excluir horário"}))return;try{await request(`/api/v1/units/${currentUnit}/academic/schedules/${button.dataset.deleteSchedule}`,{method:"DELETE"});toast("Horário excluído.");await render();}catch(error){reportError(error);}});
   }
   const lessonRecordDialog=$("#lesson-record-dialog");
   const lessonRecordForm=$("#lesson-record-form");
@@ -3075,7 +3224,7 @@ async function bind(route) {
       const date=lessonRecordDateFilter?.elements.date.value||"";
       if(date)lessonRecordForm.querySelector('[name="date"]').value=date;
     }
-    lessonRecordDialog.showModal();
+    showRoutedDialog(lessonRecordDialog,"modal",record?`editar-registro-${record.id}`:"novo-registro");
     lessonRecordForm.querySelector('[name="date"]')?.focus({preventScroll:true});
   };
   if(lessonRecordDialog&&lessonRecordForm){
@@ -3087,7 +3236,7 @@ async function bind(route) {
   document.querySelectorAll("[data-add-homework]").forEach(button=>button.onclick=async()=>{const title=prompt("Título da tarefa:");if(!title)return;const description=prompt("Descrição (opcional):")||"";try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.addHomework}/homework`,{method:"POST",body:JSON.stringify({title,description,dueOn:null})});toast("Tarefa adicionada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-add-occurrence]").forEach(button=>button.onclick=async()=>{const description=prompt("Descrição da ocorrência:");if(!description)return;try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.addOccurrence}/occurrences`,{method:"POST",body:JSON.stringify({description,severity:"BAIXA"})});toast("Ocorrência registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-delete-record]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este registro de aula?"))return;try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.deleteRecord}`,{method:"DELETE"});toast("Registro excluído.");await render();}catch(error){reportError(error);}});
-  document.querySelectorAll("[data-delete-plan]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este planejamento?"))return;try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${button.dataset.deletePlan}`,{method:"DELETE"});toast("Planejamento excluído.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-delete-plan]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Excluir este planejamento?",message:"Confirme a exclusão do planejamento selecionado."}))return;try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${button.dataset.deletePlan}`,{method:"DELETE"});toast("Planejamento excluído.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-delete-plan-attachment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o arquivo "${button.dataset.name}"?`))return;try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${button.dataset.plan}/attachments/${button.dataset.deletePlanAttachment}`,{method:"DELETE"});toast("Arquivo removido.");await render();}catch(error){reportError(error);}});
   const eventForm=$("#event-form");
   const eventDialog=$("#event-dialog");
@@ -3101,7 +3250,7 @@ async function bind(route) {
     eventDialog.querySelector("#event-dialog-description").textContent=item?"Atualize as informações do evento.":"Registre a data, o local e os detalhes da atividade.";
     eventForm.querySelector('button[type="submit"]').textContent=item?"Salvar evento":"Criar evento";
     if(item){for(const name of ["title","description","startsAt","endsAt","location","status","checklist"]){const control=eventForm.elements[name];if(!control)continue;control.value=name==="startsAt"||name==="endsAt"?localDateTime(item[name]):item[name]??"";}}
-    updateChecklistCount();eventDialog.showModal();eventForm.elements.title?.focus({preventScroll:true});
+    updateChecklistCount();showRoutedDialog(eventDialog,"modal",item?`editar-evento-${item.id}`:"novo-evento");eventForm.elements.title?.focus({preventScroll:true});
   };
   if(eventDialog&&eventForm){
     app.querySelectorAll("[data-open-event]").forEach(button=>button.onclick=()=>openEventDialog());
@@ -3114,7 +3263,7 @@ async function bind(route) {
   document.querySelectorAll("[data-delete-event]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Excluir evento",message:`Excluir <strong>${esc(button.dataset.name||"este evento")}</strong>? Os itens do checklist vinculados também serão removidos.`,closable:false,compact:true}))return;try{await request(`/api/v1/units/${currentUnit}/events/${button.dataset.deleteEvent}`,{method:"DELETE"});toast("Evento excluído.");await render();}catch(error){reportError(error);}});
   const galleryForm=$("#gallery-form");
   const galleryDialog=$("#gallery-dialog");
-  const openGalleryDialog=(item=null)=>{if(!galleryForm||!galleryDialog)return;clearFormFields(galleryForm);galleryForm.dataset.gallery=item?.id||"";galleryForm.elements.title.value=item?.title||"";galleryForm.elements.eventId.value=item?.eventId||params().get("eventId")||"";galleryForm.elements.eventDate.value=item?.eventDate||"";galleryForm.elements.mediaType.value=item?.mediaType||"IMAGE";galleryForm.elements.description.value=item?.description||"";galleryForm.elements.url.value=item?.url||"";galleryDialog.querySelector("#gallery-dialog-title").textContent=item?"Editar mídia":"Adicionar mídia";galleryDialog.querySelector(".gallery-dialog-heading small").textContent=item?"Atualize as informações ou substitua o arquivo publicado.":"Publique imagens e vídeos na galeria da unidade.";galleryForm.querySelector('[type="submit"]').textContent=item?"Salvar alterações":"Adicionar à galeria";galleryForm.querySelector(".gallery-edit-source").hidden=!item;galleryDialog.showModal();galleryForm.elements.title?.focus({preventScroll:true});};
+  const openGalleryDialog=(item=null)=>{if(!galleryForm||!galleryDialog)return;clearFormFields(galleryForm);galleryForm.dataset.gallery=item?.id||"";galleryForm.elements.title.value=item?.title||"";galleryForm.elements.eventId.value=item?.eventId||params().get("eventId")||"";galleryForm.elements.eventDate.value=item?.eventDate||"";galleryForm.elements.mediaType.value=item?.mediaType||"IMAGE";galleryForm.elements.description.value=item?.description||"";galleryForm.elements.url.value=item?.url||"";galleryDialog.querySelector("#gallery-dialog-title").textContent=item?"Editar mídia":"Adicionar mídia";galleryDialog.querySelector(".gallery-dialog-heading small").textContent=item?"Atualize as informações ou substitua o arquivo publicado.":"Publique imagens e vídeos na galeria da unidade.";galleryForm.querySelector('[type="submit"]').textContent=item?"Salvar alterações":"Adicionar à galeria";galleryForm.querySelector(".gallery-edit-source").hidden=!item;showRoutedDialog(galleryDialog,"modal",item?`editar-midia-${item.id}`:"nova-midia");galleryForm.elements.title?.focus({preventScroll:true});};
   if(galleryDialog&&galleryForm){
     app.querySelectorAll("[data-open-gallery]").forEach(button=>button.onclick=()=>openGalleryDialog());
     app.querySelectorAll("[data-edit-gallery]").forEach(button=>button.onclick=()=>openGalleryDialog((window.galleryItems||[]).find(item=>item.id===Number(button.dataset.editGallery))));
@@ -3133,11 +3282,30 @@ async function bind(route) {
   };
   if(galleryFilter)galleryFilter.onchange=applyGalleryFilter;
   if(galleryFilterForm)galleryFilterForm.onsubmit=event=>{event.preventDefault();applyGalleryFilter();};
-  document.querySelectorAll("[data-delete-gallery]").forEach(button=>button.onclick=async()=>{if(!confirm("Remover esta mídia?"))return;try{await request(`/api/v1/units/${currentUnit}/gallery/${button.dataset.deleteGallery}`,{method:"DELETE"});toast("Mídia removida.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-delete-gallery]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Remover mídia",message:"A mídia será removida da galeria da unidade.",confirmLabel:"Remover mídia"}))return;try{await request(`/api/v1/units/${currentUnit}/gallery/${button.dataset.deleteGallery}`,{method:"DELETE"});toast("Mídia removida.");await render();}catch(error){reportError(error);}});
   const resetForm=$("#reset-form");
   if(resetForm){const submit=resetForm.querySelector('button[type="submit"]');const phrase=resetForm.elements.confirmation;const acknowledgement=resetForm.elements.acknowledge;const sync=()=>{submit.disabled=phrase.value!=="RESETAR"||!acknowledgement.checked;};phrase.addEventListener("input",sync);acknowledgement.addEventListener("change",sync);resetForm.onsubmit=async event=>{event.preventDefault();if(phrase.value!=="RESETAR"||!acknowledgement.checked)return;if(!confirm("ALERTA FINAL: isso apagará permanentemente os dados operacionais de TODAS as unidades. Esta ação não pode ser desfeita. Continuar?"))return;try{await request("/api/v1/access/maintenance/reset",{method:"POST",body:JSON.stringify({confirmation:phrase.value})});auth=null;location.hash="entrar";toast("Reset concluído. A sessão foi encerrada.");await render();}catch(error){reportError(error);}};}
   const profileForm=$("#profile-form");
-  if(profileForm)profileForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(profileForm));auth=await request("/api/v1/auth/me",{method:"PUT",body:JSON.stringify({name:raw.name,phone:raw.phone||"",birth:raw.birth||null})});saved(profileForm);toast("Informações atualizadas.");await render();}catch(error){reportError(error);}};
+  if(profileForm){
+    let timer, saving=false, revision=0;
+    const status=$("#profile-save-status");
+    const save=async()=>{
+      if(saving||!profileForm.isConnected||!profileForm.checkValidity())return;
+      saving=true;
+      const committing=revision;
+      const raw=Object.fromEntries(new FormData(profileForm));
+      status.textContent="Salvando…";
+      try{
+        auth=await request("/api/v1/auth/me",{method:"PUT",body:JSON.stringify({name:raw.name,phone:raw.phone||"",birth:raw.birth||null})});
+        const identity=$(".my-profile-identity h2");
+        if(identity)identity.textContent=auth.name;
+        if(committing===revision){saved(profileForm);status.textContent="Informações salvas.";}
+      }catch(error){status.textContent="Falha ao salvar.";reportError(error);}
+      finally{saving=false;if(committing!==revision)void save();}
+    };
+    profileForm.oninput=()=>{revision++;clearTimeout(timer);timer=setTimeout(save,450);};
+    profileForm.onsubmit=event=>{event.preventDefault();clearTimeout(timer);void save();};
+  }
   const profilePhotoTrigger=$("#profile-photo-trigger");
   const profilePhotoInput=$("#profile-photo-input");
   if(profilePhotoTrigger&&profilePhotoInput)profilePhotoTrigger.onclick=()=>profilePhotoInput.click();
@@ -3163,7 +3331,7 @@ async function bind(route) {
     const label=studentAutosaveStatus.querySelector("span");
     if(label)label.textContent=message;
   };
-  const uploadStudentPhotoChanges=async(detail,photos)=>{
+  const uploadStudentPhotoChanges=async(detail,photos,otherRelationship)=>{
     for(const [field,path] of [["photo",`/api/v1/units/${currentUnit}/students/${detail.student.id}/photo`]]){
       const file=photos[field];
       if(!file?.size)continue;
@@ -3171,7 +3339,7 @@ async function bind(route) {
       const input=studentForm.querySelector(`[name="${field}"]`);
       if(input?.files?.[0]===file)input.value="";
     }
-    for(const [relationship,field] of [["Mãe","motherPhoto"],["Pai","fatherPhoto"],["Outro","otherPhoto"]]){
+    for(const [relationship,field] of [["Mãe","motherPhoto"],["Pai","fatherPhoto"],[otherRelationship,"otherPhoto"]]){
       const file=photos[field];
       if(!file?.size)continue;
       const guardian=(detail.guardians||[]).find(item=>item.relationship===relationship);
@@ -3198,7 +3366,7 @@ async function bind(route) {
     try{
       const id=studentForm.dataset.student;
       const detail=await request(`/api/v1/units/${currentUnit}/students/${id}`,{method:"PUT",body:JSON.stringify(buildStudentPayload(raw))});
-      await uploadStudentPhotoChanges(detail,photos);
+      await uploadStudentPhotoChanges(detail,photos,String(raw.otherRelationship||"").trim());
       if(revision===studentAutosaveRevision){
         saved(studentForm);
         document.querySelectorAll(".operation-error").forEach(node=>node.remove());
@@ -3232,7 +3400,6 @@ async function bind(route) {
     while(studentAutosaveInFlight)await new Promise(resolve=>setTimeout(resolve,40));
     return dirtyForms.has(studentForm)?persistStudentForm():true;
   };
-  app.querySelector("[data-save-student]")?.addEventListener("click",()=>studentForm?.requestSubmit());
   if(studentForm){
     if(editingStudentForm){
       studentForm.addEventListener("input",scheduleStudentAutosave);
@@ -3245,26 +3412,23 @@ async function bind(route) {
         const photos={photo:raw.photo,motherPhoto:raw.motherPhoto,fatherPhoto:raw.fatherPhoto,otherPhoto:raw.otherPhoto};
         for(const field of Object.keys(photos))delete raw[field];
         const detail=await request(`/api/v1/units/${currentUnit}/students`,{method:"POST",body:JSON.stringify(buildStudentPayload(raw))});
-        await uploadStudentPhotoChanges(detail,photos);
+        await uploadStudentPhotoChanges(detail,photos,String(raw.otherRelationship||"").trim());
         saved(studentForm);toast("Participante cadastrado.");navigateRoute("alunos",new URLSearchParams({student:String(detail.student.id)}));await render();
       }catch(error){reportError(error);}
     };
   }
   const studentCreateDialog=$("#student-create-dialog");
   const studentCreateForm=$("#student-create-form");
-  const openStudentCreate=()=>{if(!studentCreateDialog||studentCreateDialog.open)return;studentCreateForm?.reset();studentCreateDialog.showModal();studentCreateForm?.querySelector('[name="name"]')?.focus({preventScroll:true});};
+  const openStudentCreate=()=>{if(!studentCreateDialog||studentCreateDialog.open)return;studentCreateForm?.reset();showRoutedDialog(studentCreateDialog,"new","1");studentCreateForm?.querySelector('[name="name"]')?.focus({preventScroll:true});};
   app.querySelector("[data-open-student-create]")?.addEventListener("click",openStudentCreate);
   if(studentCreateDialog&&studentCreateForm){
     studentCreateDialog.querySelector("[data-close-student-create]")?.addEventListener("click",()=>studentCreateDialog.close());
     studentCreateDialog.addEventListener("close",()=>dirtyForms.delete(studentCreateForm));
-    if(params().get("new")==="1"){
-      openStudentCreate();
-      const query=params();query.delete("new");navigateRoute("alunos",query,[],{replace:true});
-    }
+    if(params().get("new")==="1")openStudentCreate();
     studentCreateForm.onsubmit=async event=>{event.preventDefault();try{
       const raw=Object.fromEntries(new FormData(studentCreateForm));
       const created=await request(`/api/v1/units/${currentUnit}/students`,{method:"POST",body:JSON.stringify({name:String(raw.name||"").trim(),birth:raw.birth||null,phone:raw.phone||""})});
-      saved(studentCreateForm);studentCreateDialog.close();toast("Participante cadastrado. Complete os dados na ficha.");
+      saved(studentCreateForm);clearDialogRoute(studentCreateDialog);studentCreateDialog.close();toast("Participante cadastrado. Complete os dados na ficha.");
       navigateRoute("alunos",new URLSearchParams({student:String(created.student.id)}));await render();
     }catch(error){reportError(error);}};
   }
@@ -3319,7 +3483,7 @@ async function bind(route) {
         studentFields.before(processFields);
         studentFields.append(submitActions);
       }
-      updateApplicationClasses(applicationForm);applicationDialog?.showModal();
+      updateApplicationClasses(applicationForm);if(applicationDialog)showRoutedDialog(applicationDialog,"modal","nova-inscricao");
     });
     app.querySelectorAll("[data-close-application]").forEach(button=>button.onclick=()=>applicationDialog?.close());
     applicationDialog?.addEventListener("close",()=>{clearApplicationStudent(applicationForm);applicationStudentResults=[];renderApplicationStudentOptions([],"name");});
@@ -3341,7 +3505,7 @@ async function bind(route) {
     updateApplicationClasses(applicationForm);
   }
   const documentForm=$("#document-form"); if(documentForm)documentForm.onsubmit=async event=>{event.preventDefault();try{const raw=new FormData(documentForm);const student=Number(raw.get("student")||documentForm.dataset.student);if(!student)throw new Error("Selecione um participante antes de anexar.");const file=raw.get("file");if(file?.size>10*1024*1024)throw new Error("O limite é 10 MB por arquivo. Envie um arquivo menor.");const multipart=new FormData();multipart.append("data",new Blob([JSON.stringify({documentType:raw.get("documentType"),displayName:raw.get("displayName"),status:raw.get("status"),returnedOn:null,notes:raw.get("notes")||"",enrollment:null})],{type:"application/json"}));multipart.append("file",raw.get("file"));await request(`/api/v1/units/${currentUnit}/students/${student}/documents`,{method:"POST",body:multipart});saved(documentForm);$("#document-dialog")?.close();toast("Documento salvo.");await render();}catch(error){reportError(error);}};
-  document.querySelectorAll("[data-open-document]").forEach(button=>button.onclick=()=>{const dialog=$("#document-dialog");if(!dialog)return;dialog.showModal();dialog.querySelector('[name="student"]')?.focus();});
+  document.querySelectorAll("[data-open-document]").forEach(button=>button.onclick=()=>{const dialog=$("#document-dialog");if(!dialog)return;showRoutedDialog(dialog,"modal","novo-documento");dialog.querySelector('[name="student"]')?.focus();});
   document.querySelectorAll("[data-close-document]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
   document.querySelectorAll("[data-document-delete]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o documento ${button.dataset.name} deste participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.student}/documents/${button.dataset.documentDelete}`,{method:"DELETE"});toast("Documento excluído.");await render();}catch(error){reportError(error);}});
   const documentSwapForm=$("#document-swap-form");
@@ -3353,9 +3517,9 @@ async function bind(route) {
   const settingsForm=$("#enrollment-settings-form"); if(settingsForm)settingsForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(settingsForm));await request(`/api/v1/units/${currentUnit}/enrollment-settings/${settingsForm.dataset.year}`,{method:"PUT",body:JSON.stringify({portalEnabled:raw.portalEnabled==="on",reenrollmentEnabled:raw.reenrollmentEnabled==="on",financialStageRequired:false,documentsRequiredBeforeApproval:raw.documentsRequiredBeforeApproval==="on",instructions:raw.instructions||"",terms:raw.terms||""})});saved(settingsForm);toast("Configurações salvas.");await render();}catch(error){reportError(error);}};
   const settingsYear=$("#settings-year-filter [name=\"year\"]");
   if(settingsYear)settingsYear.onchange=()=>{location.hash=`config-matriculas?year=${settingsYear.value}`;};
-  document.querySelectorAll("[data-open-phase-modal]").forEach(button=>button.onclick=()=>{const dialog=$("#phase-dialog");if(!dialog)return;dialog.showModal();dialog.querySelector('[name="name"]')?.focus();});
+  document.querySelectorAll("[data-open-phase-modal]").forEach(button=>button.onclick=()=>{const dialog=$("#phase-dialog");if(!dialog)return;showRoutedDialog(dialog,"modal","nova-fase");dialog.querySelector('[name="name"]')?.focus();});
   document.querySelectorAll("[data-close-phase-modal]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
-  document.querySelectorAll("[data-open-required-document]").forEach(button=>button.onclick=()=>{const dialog=$("#required-document-dialog");if(!dialog)return;dialog.showModal();dialog.querySelector('[name="name"]')?.focus();});
+  document.querySelectorAll("[data-open-required-document]").forEach(button=>button.onclick=()=>{const dialog=$("#required-document-dialog");if(!dialog)return;showRoutedDialog(dialog,"modal","novo-documento-obrigatorio");dialog.querySelector('[name="name"]')?.focus();});
   document.querySelectorAll("[data-close-required-document]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
   submitJson("#phase-form",`/api/v1/units/${currentUnit}/enrollment-settings/${$("#phase-form")?.dataset.year}/phases`,value=>({...value,position:Number(value.position),required:value.required==="on",active:value.active==="true"}));
   submitJson("#required-document-form",`/api/v1/units/${currentUnit}/required-documents`,value=>({...value,required:value.required==="on",active:value.active==="true"}));
@@ -3376,10 +3540,42 @@ async function bind(route) {
   routeForm("#student-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `alunos${query?`?${query}`:""}`;});
   routeForm("#application-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `prematriculas${query?`?${query}`:""}`;});
   routeForm("#people-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `pessoas${query?`?${query}`:""}`;});
+  const peopleFilter=$("#people-filter");
+  for(const form of [peopleFilter,$("#application-filter"),$("#history-filter"),$("#enrollment-history-filter")])if(form)form.onchange=()=>form.requestSubmit();
   routeForm("#history-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `historico-unidade${query?`?${query}`:""}`;});
   routeForm("#history-year-filter",form=>{const query=new URLSearchParams({year:String(form.get("year"))});for(const key of ["group","section"]){const value=params().get(key);if(value)query.set(key,value);}return `historico-unidade?${query}`;});
   const historyYearFilter=$("#history-year-filter");
   if(historyYearFilter)historyYearFilter.onchange=()=>historyYearFilter.requestSubmit();
+  const diarySubjectDialog=$("#diary-subject-dialog");
+  const diarySubjectForm=$("#diary-subject-form");
+  if(diarySubjectDialog){
+    diarySubjectDialog.querySelector("[data-create-diary-subject]")?.addEventListener("click",()=>{
+      diarySubjectDialog.querySelector("[data-missing-subject]").hidden=true;
+      diarySubjectDialog.querySelector("[data-diary-subject-create]").hidden=false;
+      diarySubjectForm.elements.name.focus();
+    });
+    if(diarySubjectForm)diarySubjectForm.onsubmit=async event=>{
+      event.preventDefault();
+      const name=diarySubjectForm.elements.name.value.trim();
+      if(!name)return;
+      try{
+        const classId=diarySubjectForm.dataset.class;
+        const subject=await request(`/api/v1/units/${currentUnit}/academic/subjects`,{method:"POST",body:JSON.stringify({name,schoolClass:Number(classId),evaluationModes:["Notas","Frequência"]})});
+        saved(diarySubjectForm);
+        diarySubjectDialog.close();
+        const query=new URLSearchParams(params());
+        query.delete("modal");
+        query.set("class",classId);
+        query.set("subject",subject.id);
+        navigateRoute("diario",query,[],{replace:true});
+      }catch(error){reportError(error);}
+    };
+    const missingKey=`${currentUnit}:${diarySubjectDialog.dataset.class}`;
+    if(!document.querySelector("dialog[open]")&&dismissedDiarySubject!==missingKey){
+      diarySubjectDialog.addEventListener("close",()=>{dismissedDiarySubject=missingKey;},{once:true});
+      showRoutedDialog(diarySubjectDialog,"modal","materia-da-turma");
+    }
+  }
   const marksForm=$("#marks-form");
   const diaryHadClass=$("#diary-had-class");
   const diaryWorkspace=$("#diary-workspace");
@@ -3422,6 +3618,8 @@ async function bind(route) {
       if(entries==null)return;
       try{
         await request(`/api/v1/units/${currentUnit}/classes/${marksForm.dataset.class}/diary`,{method:"PUT",body:JSON.stringify({subject:Number(marksForm.dataset.subject),date:marksForm.dataset.date,hadClass:diaryHadClass?.value==="true",entries})});
+        const key=lastDiaryKey();
+        if(key&&entries.length){try{localStorage.setItem(key,JSON.stringify({classId:Number(marksForm.dataset.class),subjectId:Number(marksForm.dataset.subject)}));}catch{}}
         saved(marksForm);
         diaryComplete=diaryCanComplete();
         if(diaryWorkspace)diaryWorkspace.dataset.complete=String(diaryComplete);
@@ -3632,13 +3830,14 @@ async function bind(route) {
   }
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}
   app.querySelector("[data-refresh-status]")?.addEventListener("click",()=>render());
+  app.querySelector("[data-status-incidents]")?.addEventListener("click",()=>confirmActionDialog({title:"Histórico de incidentes",message:"O painel verifica a disponibilidade em tempo real. Incidentes dos últimos 90 dias ainda não são armazenados.",confirmLabel:"Fechar",primary:true}));
   app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=async()=>{if(!await flushStudentAutosave())return;button.hasAttribute("data-print-landscape")?openPrintDialog({orientation:"landscape",title:currentDocumentTitle()}):openPrintDialog();});
   document.querySelectorAll("[data-open-application-review]").forEach(button=>button.onclick=()=>openApplicationReviewDialog(button));
   document.querySelectorAll("[data-pre-enrollment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Registrar a pré-matrícula de ${button.dataset.year} para este participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.preEnrollment}/pre-enrollment`,{method:"POST",body:"{}"});toast("Pré-matrícula registrada.");await render();}catch(error){reportError(error);}});
-  document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!confirm("Encerrar o ano letivo? As matrículas ativas serão marcadas como Concluídas e continuarão no histórico."))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
-  document.querySelectorAll("[data-open-history-bulk]").forEach(button=>button.onclick=()=>{const dialog=$("#history-bulk-dialog");if(!dialog)return;dialog.showModal();(dialog.querySelector("#history-bulk-search:not(:disabled)")||dialog.querySelector(".modal-cancel"))?.focus({preventScroll:true});});
+  document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Encerrar ano letivo?",message:"As matrículas ativas serão marcadas como concluídas e continuarão no histórico.",confirmLabel:"Encerrar ano",primary:true}))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-open-history-bulk]").forEach(button=>button.onclick=()=>{const dialog=$("#history-bulk-dialog");if(!dialog)return;showRoutedDialog(dialog,"modal","novo-lancamento-historico");(dialog.querySelector("#history-bulk-search:not(:disabled)")||dialog.querySelector(".modal-cancel"))?.focus({preventScroll:true});});
   document.querySelectorAll("[data-close-stock-movement]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
-  document.querySelectorAll("[data-open-uniform]").forEach(button=>button.onclick=()=>{const dialog=$("#uniform-dialog");if(!dialog)return;dialog.showModal();dialog.querySelector("[name=student]")?.focus();});
+  document.querySelectorAll("[data-open-uniform]").forEach(button=>button.onclick=()=>{const dialog=$("#uniform-dialog");if(!dialog)return;showRoutedDialog(dialog,"modal","nova-solicitacao");dialog.querySelector("[name=student]")?.focus();});
   document.querySelectorAll("[data-close-uniform]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
   const historyBulkForm=$("#history-bulk-form");
   if(historyBulkForm){
@@ -3688,7 +3887,7 @@ async function bind(route) {
   document.querySelectorAll("[data-replace-document]").forEach(button=>button.onclick=()=>{const picker=document.createElement("input");picker.type="file";picker.accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx";picker.onchange=async()=>{if(!picker.files[0])return;try{const student=Number($("#document-form")?.dataset.student);const multipart=new FormData();multipart.append("file",picker.files[0]);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${button.dataset.replaceDocument}/file`,{method:"PUT",body:multipart});toast("Arquivo substituído; versão anterior preservada.");await render();}catch(error){reportError(error);}};picker.click();});
   document.querySelectorAll("[data-new-enrollment]").forEach(button=>button.onclick=()=>openEnrollmentCreateCard());
   document.querySelectorAll("[data-enrollment-actions]").forEach(button=>button.onclick=()=>openEnrollmentCard(button,true));
-  document.querySelectorAll("[data-enrollment-status]").forEach(button=>button.onclick=async()=>{if(!confirm("Confirmar alteração da situação da matrícula?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.enrollmentStatus}/status`,{method:"PATCH",body:JSON.stringify({status:button.dataset.status})});toast("Situação alterada.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-enrollment-status]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Alterar situação da matrícula",message:"Confirme a nova situação para atualizar o histórico da matrícula.",confirmLabel:"Confirmar alteração",primary:true}))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.enrollmentStatus}/status`,{method:"PATCH",body:JSON.stringify({status:button.dataset.status})});toast("Situação alterada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-undo-reenrollment]").forEach(button=>button.onclick=async()=>{if(!confirm("Desfazer esta rematrícula preservando o histórico?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollments/${button.dataset.undoReenrollment}/undo-reenrollment`,{method:"POST",body:"{}"});toast("Rematrícula desfeita.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-delete-phase]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir esta fase?"))return;try{await request(`/api/v1/units/${currentUnit}/enrollment-settings/${$("#phase-form").dataset.year}/phases/${button.dataset.deletePhase}`,{method:"DELETE"});toast("Fase excluída.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-phase-active]").forEach(button=>button.onclick=async()=>{const active=button.dataset.active!=="true";try{await request(`/api/v1/units/${currentUnit}/enrollment-settings/${button.dataset.year}/phases/${button.dataset.phaseActive}`,{method:"PUT",body:JSON.stringify({name:button.dataset.name,phaseType:button.dataset.type,position:Number(button.dataset.position),required:button.dataset.required==="true",active})});toast(active?"Fase ativada.":"Fase desativada.");await render();}catch(error){reportError(error);}});
@@ -3916,7 +4115,7 @@ async function invitationsPage() {
     <td class="row-actions">
       ${!['ACCEPTED','CANCELLED','EXPIRED'].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="icon-action" data-edit-invitation="${item.id}" data-email="${esc(item.email)}" data-person="${item.personId||""}" data-profile="${item.profileId}" data-valid-from="${esc(item.validFrom||"")}" data-valid-until="${esc(item.validUntil||"")}" aria-label="Editar convite de ${esc(item.personName||item.email)}" title="Editar convite">${icons.edit}</button>`:""}
       ${item.status==="PENDING_APPROVAL"&&hasPermission("users.approve")?`<button type="button" class="icon-action" data-approve-invitation="${item.id}" aria-label="Aprovar convite de ${esc(item.personName||item.email)}" title="Aprovar">${icons.check}</button>`:""}
-      ${["APPROVED","SENT"].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="icon-action" data-resend-invitation="${item.id}" aria-label="Reenviar convite de ${esc(item.personName||item.email)}" title="Reenviar">${icons.send}</button>`:""}
+      ${["APPROVED","SENT"].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="icon-action" data-resend-invitation="${item.id}" data-email="${esc(item.email)}" aria-label="Reenviar convite de ${esc(item.personName||item.email)}" title="Reenviar">${icons.send}</button>`:""}
       ${!["ACCEPTED","CANCELLED"].includes(item.status)&&hasPermission("users.invite")?`<button type="button" class="icon-action danger" data-cancel-invitation="${item.id}" aria-label="Cancelar convite de ${esc(item.personName||item.email)}" title="Cancelar">${icons.close}</button>`:""}
     </td>
   </tr>`).join("");
@@ -4173,7 +4372,7 @@ function bindAccess(route) {
     };
   }
   const inviteDialog=$("#invite-dialog");
-  document.querySelector("[data-open-invite]")?.addEventListener("click",()=>inviteDialog?.showModal());
+  document.querySelector("[data-open-invite]")?.addEventListener("click",()=>{if(inviteDialog)showRoutedDialog(inviteDialog,"modal","novo-convite");});
   inviteDialog?.querySelectorAll("[data-close-invite]").forEach(button=>button.addEventListener("click",()=>inviteDialog.close()));
   const inviteForm=$("#invite-form");
   if(inviteForm)inviteForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(inviteForm));const invitation=await request("/api/v1/access/invitations",{method:"POST",body:JSON.stringify({personId:Number(raw.personId),unit:currentUnit,profileId:Number(raw.profileId),email:raw.email||null,validFrom:raw.validFrom||null,validUntil:raw.validUntil||null})});inviteDialog?.close();const detail=invitation.code?`Código de verificação: ${invitation.code}`:"Convite registrado.";if(invitation.inviteLink)prompt(`${detail}\nLink do convite:`,invitation.inviteLink);else prompt(detail,invitation.code||"");toast("Convite criado.");await render();}catch(error){reportError(error);}};
@@ -4252,7 +4451,7 @@ function bindAccess(route) {
       dialog.showModal();
     } catch(error){reportError(error);}
   });
-  document.querySelectorAll("[data-disable-user]").forEach(button=>button.onclick=async()=>{if(!confirm("Desativar este usuário e revogar as sessões?"))return;try{await request(`/api/v1/access/users/${button.dataset.disableUser}/disable`,{method:"POST"});toast("Usuário desativado.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-disable-user]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Desativar usuário",message:"O acesso será desativado e as sessões deste usuário serão encerradas.",confirmLabel:"Desativar usuário"}))return;try{await request(`/api/v1/access/users/${button.dataset.disableUser}/disable`,{method:"POST"});toast("Usuário desativado.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-enable-user]").forEach(button=>button.onclick=async()=>{try{await request(`/api/v1/access/users/${button.dataset.enableUser}/enable`,{method:"POST"});toast("Usuário ativado.");await render();}catch(error){reportError(error);}});
   const editInvitationDialog=$("#edit-invitation-dialog"),editInvitationForm=$("#edit-invitation-form");
   document.querySelectorAll("[data-edit-invitation]").forEach(button=>button.onclick=()=>{
@@ -4262,7 +4461,7 @@ function bindAccess(route) {
     editInvitationForm.elements.profileId.value=button.dataset.profile||"";
     editInvitationForm.elements.validFrom.value=button.dataset.validFrom||"";
     editInvitationForm.elements.validUntil.value=button.dataset.validUntil||"";
-    editInvitationDialog.showModal();
+    showRoutedDialog(editInvitationDialog,"modal",`editar-convite-${button.dataset.editInvitation}`);
   });
   editInvitationDialog?.querySelectorAll("[data-close-edit-invitation]").forEach(button=>button.onclick=()=>editInvitationDialog.close());
   if(editInvitationForm)editInvitationForm.onsubmit=async event=>{
@@ -4276,10 +4475,30 @@ function bindAccess(route) {
     }catch(error){reportError(error);}
   };
   document.querySelectorAll("[data-approve-invitation]").forEach(button=>button.onclick=async()=>{try{const result=await request(`/api/v1/access/invitations/${button.dataset.approveInvitation}/approve`,{method:"POST"});toast(result.inviteLink?"Convite aprovado e enviado.":`Convite aprovado. Código: ${result.code||"—"}`);await render();}catch(error){reportError(error);}});
-  document.querySelectorAll("[data-resend-invitation]").forEach(button=>button.onclick=async()=>{try{const result=await request(`/api/v1/access/invitations/${button.dataset.resendInvitation}/resend`,{method:"POST"});toast(result.inviteLink?"Convite reenviado.":`Convite reenviado. Código: ${result.code||"—"}`);await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-resend-invitation]").forEach(button=>button.onclick=async()=>{
+    const id=button.dataset.resendInvitation;
+    const confirm=await confirmActionDialog({title:"Reenviar convite?",message:`Confirma o reenvio para <strong>${esc(button.dataset.email)}</strong>?`,confirmLabel:"Sim, reenviar",cancelLabel:"Não, usar outro e-mail",alternate:true,primary:true});
+    const endpoint=`/api/v1/access/invitations/${id}`;
+    try{
+      if(confirm===true){
+        await request(`${endpoint}/resend`,{method:"POST"});
+        toast("Convite reenviado.");
+      }else{
+        if(confirm!=="alternate")return;
+        const original=button.closest("tr").querySelector("[data-edit-invitation]");
+        if(!original?.dataset.person)throw new Error("Vincule uma pessoa ao convite antes de alterar o e-mail.");
+        const email=await confirmActionDialog({title:"Enviar para outro e-mail",message:"Informe o novo endereço do destinatário.",confirmLabel:"Atualizar e enviar",reason:"Novo e-mail *",requiredReason:true,emailField:true,primary:true});
+        if(!email)return;
+        const info=original.dataset;
+        const result=await request(endpoint,{method:"PUT",body:JSON.stringify({unit:currentUnit,personId:Number(info.person),profileId:Number(info.profile),email,validFrom:info.validFrom||null,validUntil:info.validUntil||null})});
+        toast(result.status==="PENDING_APPROVAL"?"Convite atualizado e encaminhado para aprovação.":"Convite atualizado.");
+      }
+      await render();
+    }catch(error){reportError(error);}
+  });
   document.querySelectorAll("[data-cancel-invitation]").forEach(button=>{
     button.onclick=async()=>{
-      if(!confirm("Cancelar este convite?"))return;
+      if(!await confirmActionDialog({title:"Cancelar convite",message:"O destinatário não poderá mais aceitar este convite.",confirmLabel:"Cancelar convite",cancelLabel:"Manter convite"}))return;
       button.disabled=true;
       try{
         await request(`/api/v1/access/invitations/${button.dataset.cancelInvitation}/cancel`,{method:"POST"});
@@ -4326,6 +4545,7 @@ function renderFooter() {
 
 async function render() {
   if (document.querySelector("dialog[open]")) { deferredRender = true; return; }
+  if(routedDialog)clearDialogRoute(routedDialog.dialog);
   canonicalizeRouteUrl();
   deferredRender = false;
   const version=++renderVersion;
@@ -4337,7 +4557,6 @@ async function render() {
   if (pending && currentUrl() !== pending.url) { history.replaceState(null, "", pending.url); activeUrl=pending.url; }
   const routeState=resolveRoute();
   const route=routeState.route;
-  document.body.classList.toggle("compact-desktop-nav", accessRouteKeys.has(route) || route === "perfil");
   if(lastPrintRoute!==route){lastPrintSettings=null;lastPrintRoute=route;}
   if(!auth && !loginChallenge) restoreLoginChallenge();
   if(!auth && loginChallenge && route!=="verificar" && route!=="solicitar-acesso"){
@@ -4381,6 +4600,20 @@ async function render() {
     enhancePage(route);
     renderFooter();
     syncHeadingActions();
+    const modal=routeState.query.get("modal");
+    if(modal&&!document.querySelector("dialog[open]")){
+      const edit=modal.match(/^editar-([a-z]+)-(\d+)$/);
+      const attr=edit&&Object.hasOwn(editModalTriggers,edit[1])?editModalTriggers[edit[1]]:null;
+      const trigger=attr?`[${attr}="${edit[2]}"]`:Object.hasOwn(modalTriggers,modal)?modalTriggers[modal]:null;
+      if(trigger)app.querySelector(trigger)?.click();
+    }
+    const print=routeState.query.get("print");
+    if(print&&!document.querySelector("dialog[open]")){
+      const trigger=print==="preview"
+        ? app.querySelector("[data-print-report], [data-print-participants], [data-print-people], [data-print-applications]")
+        : /^plan-\d+$/.test(print)&&app.querySelector(`[data-print-plan="${print.slice(5)}"]`);
+      trigger?.click();
+    }
     if (pending) requestAnimationFrame(() => window.scrollTo({top: pending.scrollY, behavior: "auto"}));
     connectionState(previewMode?"Demonstração":"Conexão disponível",true);
   } catch(error) {
@@ -4400,7 +4633,7 @@ async function render() {
     if(version===renderVersion){
       app.removeAttribute("aria-busy");
       syncShell();
-      focusMain();
+      if(!document.querySelector("dialog[open]"))focusMain();
       announce(app.querySelector("h1")?.textContent?.trim() || "Página atualizada");
     }
   }
@@ -4626,7 +4859,6 @@ function enhanceResourceFields(root) {
     const search = field.querySelector(".resource-search");
     const list = field.querySelector(".resource-list");
     const form = field.querySelector("[data-resource-form]");
-    const saveButton = form.querySelector("[data-save-material]");
     const sync = () => {
       hidden.value = [...list.querySelectorAll('.resource-option input:checked')].map(input => input.value).join(",");
     };
@@ -4650,23 +4882,23 @@ function enhanceResourceFields(root) {
       });
     });
     search.addEventListener("keydown", event => { if (event.key === "Enter") event.preventDefault(); });
-    form.addEventListener("keydown", event => {
-      if (event.key === "Enter" && event.target.tagName !== "TEXTAREA") {
-        event.preventDefault();
-        saveButton.click();
-      }
-    });
-    saveButton.addEventListener("click", async () => {
-      try {
+    field.saveDraft = async () => {
+        const files = form.querySelector('[name="materialDraftFiles"]').files;
+        const drafted = [...form.querySelectorAll('input:not([type="file"])')].some(input=>input.value.trim());
+        if(!drafted&&!files.length)return;
         const source = valueOf("materialDraftSource");
-        if (!source) { toast("Informe a origem do material."); return; }
+        if(!source){
+          showTab("new");
+          form.querySelector('[name="materialDraftSource"]').focus();
+          throw new Error("Informe a origem do material.");
+        }
         const data = new FormData();
         data.append("source", source);
         data.append("author", valueOf("materialDraftAuthor"));
         data.append("youtubeUrl", valueOf("materialDraftYoutube"));
         data.append("instagramUrl", valueOf("materialDraftInstagram"));
         data.append("siteUrl", valueOf("materialDraftSite"));
-        const files = form.querySelector('[name="materialDraftFiles"]').files;
+        data.append("email", valueOf("materialDraftEmail"));
         for (const file of files) {
           if (file.size > 10 * 1024 * 1024) throw new Error("O limite é 10 MB por arquivo. Envie um arquivo menor.");
           data.append("files", file);
@@ -4679,9 +4911,7 @@ function enhanceResourceFields(root) {
         sync();
         form.querySelectorAll("input").forEach(input => { input.value = ""; });
         showTab("list");
-        toast("Material cadastrado.");
-      } catch (error) { reportError(error); }
-    });
+    };
   }
 }
 
@@ -4800,7 +5030,7 @@ function enhancePage(route) {
     dialog.innerHTML=`<header class="confirm-year-heading"><div><strong id="delete-year-title">Excluir ano letivo</strong><small>${esc(button.dataset.name||"")}</small></div><button type="button" class="icon-action" data-close aria-label="Fechar">${icons.close}</button></header><div class="confirm-year-body"><strong>Excluir o ano letivo ${esc(button.dataset.name||"")}?</strong><p>Permitido apenas se não houver turmas, matrículas ou inscrições vinculadas.</p></div><form class="confirm-year-actions"><span class="confirm-year-hints" aria-hidden="true"><kbd>Enter</kbd> confirmar <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary" data-cancel>Cancelar</button><button type="submit" class="confirm-year-delete">Excluir ano</button></form>`;
     document.body.append(dialog);
     dialog.onclose=()=>dialog.remove();
-    dialog.querySelectorAll("[data-close],[data-cancel]").forEach(control=>control.addEventListener("click",()=>dialog.close()));
+    dialog.querySelectorAll("[data-close],[data-cancel]").forEach(control=>control.addEventListener("click",()=>{if(alternate&&control.hasAttribute("data-cancel"))answer="alternate";dialog.close();}));
     dialog.querySelector("form").onsubmit=async event=>{
       event.preventDefault();
       try{await request(`/api/v1/units/${currentUnit}/academic/years/${button.dataset.deleteYear}`,{method:"DELETE"});dialog.close();lastFormView=null;pendingFormView=null;toast("Ano letivo excluído.");await render();}catch(error){reportError(error);}
@@ -4809,7 +5039,7 @@ function enhancePage(route) {
     dialog.querySelector("[data-cancel]")?.focus({preventScroll:true});
   });
   app.querySelectorAll("[data-edit-guardian]").forEach(button=>button.onclick=()=>{const guardian=window.participantGuardians.find(item=>item.id===Number(button.dataset.editGuardian));const form=$("#guardian-link-form");if(!guardian||!form)return;form.reset();form.elements.person.value=guardian.id;form.elements.relationship.value=guardian.relationship;form.elements.priority.value=guardian.priority;for(const field of ["legalResponsible","authorizedPickup","livesWithStudent"])form.elements[field].checked=guardian[field];$("#student-guardian-title").textContent="Revisar vínculo";guardianDialog?.showModal();});
-  app.querySelectorAll("[data-expectation]").forEach(button=>button.onclick=async()=>{const status=button.dataset.status;const notes=status==="Dispensado"?prompt("Motivo da dispensa",""):"";if(notes===null)return;if(status==="Dispensado"&&!notes.trim()){toast("Informe o motivo da dispensa.");return;}try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.student}/document-expectations`,{method:"PUT",body:JSON.stringify({requirement:Number(button.dataset.expectation),status,notes})});toast(status==="Dispensado"?"Dispensa registrada.":"Pendência registrada.");await render();}catch(error){reportError(error);}});
+  app.querySelectorAll("[data-expectation]").forEach(button=>button.onclick=async()=>{const status=button.dataset.status;const dispensa=status==="Dispensado";const notes=await confirmActionDialog({title:dispensa?"Registrar dispensa":"Registrar pendência",message:"Registre a situação deste documento obrigatório.",reason:dispensa?"Motivo da dispensa":"Motivo da pendência",requiredReason:dispensa,confirmLabel:"Registrar",primary:true});if(notes===null)return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.student}/document-expectations`,{method:"PUT",body:JSON.stringify({requirement:Number(button.dataset.expectation),status,notes})});toast(status==="Dispensado"?"Dispensa registrada.":"Pendência registrada.");await render();}catch(error){reportError(error);}});
   app.querySelectorAll("[data-application-documents]").forEach(button=>button.onclick=async()=>{try{
     const id=button.dataset.applicationDocuments;const documents=await request(`/api/v1/units/${currentUnit}/enrollment-applications/${id}/documents`);const canManageDocuments=hasPermission("documents.manage");const required=canManageDocuments?await request(`/api/v1/units/${currentUnit}/required-documents`):[];
     const documentItems=documents.map(doc=>`<article class="application-document-item"><div><strong>${esc(doc.documentType)}</strong><small>${esc(doc.status)}${doc.fileName?` · ${esc(doc.fileName)}`:" · Sem arquivo"}${doc.notes?` · ${esc(doc.notes)}`:""}</small></div>${doc.fileName?`<a href="${apiBase}/api/v1/units/${currentUnit}/enrollment-applications/${id}/documents/${doc.id}/download">Baixar</a>`:""}</article>`).join("");
@@ -4849,17 +5079,23 @@ function enhancePage(route) {
     document.querySelectorAll("[data-close-uniform-swap]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
     uniformSwapForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformSwapForm));const linked=stock.find(entry=>normalizeName(entry.name)===normalizeName(String(raw.item||"")));if(!linked)throw new Error("Selecione um item existente no estoque.");if(!(linked.variations||[]).some(size=>normalizeName(size)===normalizeName(String(raw.size||""))))throw new Error("Selecione um tamanho disponível no estoque para este item.");await request(`/api/v1/units/${currentUnit}/uniforms/${uniformSwapForm.dataset.uniform}`,{method:"PUT",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity)})});$("#uniform-swap-dialog")?.close();toast("Uniforme alternado.");await render();}catch(error){reportError(error);}};
   }
-  document.querySelectorAll("[data-uniform-delete]").forEach(button=>button.onclick=async()=>{if(button.disabled||!await confirmActionDialog({title:"Excluir solicitação",message:`Tem certeza que deseja excluir a solicitação de uniforme de <strong>${esc(button.dataset.name||"")}</strong>? Essa ação não pode ser desfeita.`,confirmLabel:"Excluir solicitação",closable:false,stock:true,details:`<div class="confirm-stock-details"><span>Item <strong>${esc(button.dataset.item||"")} (${esc(button.dataset.size||"")})</strong></span><span>Quantidade <strong>${esc(button.dataset.quantity||"")} un</strong></span></div>`}))return;button.disabled=true;try{await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformDelete}`,{method:"DELETE"});toast("Solicitação de uniforme excluída.");await render();}catch(error){if(error.status===404){toast("A solicitação já foi removida. A lista foi atualizada.");await render();}else{button.disabled=false;reportError(error);}}});
+  document.querySelectorAll("[data-uniform-delete]").forEach(button=>button.onclick=async()=>{if(button.disabled||!await confirmActionDialog({title:"Excluir solicitação",message:`Tem certeza que deseja excluir a solicitação de uniforme de <strong>${esc(button.dataset.name||"")}</strong>? Essa ação não pode ser desfeita.`,confirmLabel:"Excluir solicitação",closable:false,stock:true,uniform:true,details:`<div class="confirm-stock-details"><span>Item <strong>${esc(button.dataset.item||"")} (${esc(button.dataset.size||"")})</strong></span><span>Quantidade <strong>${esc(button.dataset.quantity||"")} ${Number(button.dataset.quantity)===1?"unidade":"unidades"}</strong></span></div>`}))return;button.disabled=true;try{await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformDelete}`,{method:"DELETE"});toast("Solicitação de uniforme excluída.");await render();}catch(error){if(error.status===404){toast("A solicitação já foi removida. A lista foi atualizada.");await render();}else{button.disabled=false;reportError(error);}}});
   bindVariationFields(app);
   const categoryField=$('#person-form [name="category"]');
   if(categoryField){const update=()=>{$("#education-field").hidden=categoryField.value!=="Professor";};categoryField.onchange=update;update();}
-  const diaryClass=$('#diary-filter [name="class"]');
-  if(diaryClass)diaryClass.onchange=()=>{const subject=$('#diary-filter [name="subject"]')?.value||"";const date=$('#diary-filter [name="date"]')?.value||"";const tab=$('#diary-filter [name="tab"]')?.value||"diario";if(canLeave()){dirtyForms.clear();location.hash=`diario?class=${diaryClass.value}&subject=${subject}&date=${date}&tab=${tab}`;}else diaryClass.value=params().get("class")||diaryClass.options[1]?.value||"";};
+  const diaryFilter=$("#diary-filter");
+  if(diaryFilter)diaryFilter.addEventListener("change",event=>{
+    if(event.target.name==="hadClass")return;
+    const query=new URLSearchParams(new FormData(diaryFilter));
+    query.delete("hadClass");
+    if(event.target.name==="class"){query.delete("subject");dismissedDiarySubject="";}
+    if(canLeave()){dirtyForms.clear();location.hash=`diario?${query}`;}
+  });
   for(const form of app.querySelectorAll("form")) {
     if(form.classList.contains("filter-panel"))continue;
     if(form.id==="educator-form")continue;
     for(const select of form.querySelectorAll("select[required]")) {
-      if(select.name==="subjectId"&&form.id==="lesson-plan-form")continue;
+      if(select.name==="subjectId"&&["lesson-plan-form","schedule-form"].includes(form.id))continue;
       if(![...select.options].some(option=>option.value)) {
         const notice=document.createElement("p");notice.className="notice";notice.textContent=`Não há opções disponíveis em ${select.closest("label")?.firstChild.textContent.trim() || "este campo"}. Cadastre o vínculo necessário antes de continuar.`;
         form.before(notice);form.querySelectorAll('button[type="submit"],button:not([type])').forEach(button=>button.disabled=true);
@@ -4910,6 +5146,7 @@ const handleRouteLocationChange = () => {
   if(location.hash&&!resolveRoute().recognized)return;
   if(!canLeave()){history.replaceState(null,"",activeUrl);return;}
   canonicalizeRouteUrl();
+  if(routedDialog&&routedDialog.url!==currentUrl())routedDialog.dialog.close();
   activeUrl=currentUrl();
   render();
 };

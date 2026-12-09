@@ -192,6 +192,7 @@ academics.post('/api/v1/units/:unitId/lesson-materials', requirePermission('less
     youtubeUrl: field('youtubeUrl'),
     instagramUrl: field('instagramUrl'),
     siteUrl: field('siteUrl'),
+    email: field('email'),
   });
   const files = form.getAll('files').filter((value): value is File => value instanceof File && value.size > 0);
   return c.json(await createLessonMaterial(c.get('db'), Number(c.req.param('unitId')), input, files, c.get('auth').userId), 201);

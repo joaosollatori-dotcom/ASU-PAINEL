@@ -223,11 +223,25 @@ test('pessoas e responsáveis usa + e imprimir no título',async()=>{
   assert.equal(await page.evaluate(()=>window.__printed),1);
   assert.deepEqual(errors,[]);
 });
+test('busca global encontra pessoas e ações de outros módulos',async()=>{
+  await open('inicio');
+  const search=page.locator('#page-search-input');
+  await search.fill('Nome igual');
+  const person=page.locator('#page-search-results a[href="/alunos?student=2"]');
+  await person.waitFor();
+  assert.equal(await person.locator('span').textContent(),'Nome igual');
+  await search.fill('cadastrar educador');
+  const educator=page.getByRole('link',{name:/Cadastrar educador/});
+  await educator.click();
+  await page.locator('#educator-dialog[open]').waitFor();
+  assert.match(page.url(),/educator=new/);
+  assert.deepEqual(errors,[]);
+});
 test('filtros de pessoas ficam na página e combinam critérios',async()=>{
   await open('pessoas');
   assert.equal(await page.locator('#app #people-filter').count(),1);
+  assert.equal(await page.locator('#people-filter button[type=submit]').count(),0);
   await page.locator('#people-filter [name="category"]').selectOption('Professor');
-  await page.locator('#people-filter button[type=submit], #people-filter button:not([type])').click();
   await page.waitForFunction(()=>location.search.includes('category=Professor'));
   assert.match(await page.locator('#app .table-wrap tbody').innerText(),/Nenhum registro encontrado/);
   await go('pessoas?category=Aluno&contact=sem&birth=com&email=sem&photo=sem');
@@ -491,16 +505,16 @@ test('matrículas e histórico filtram por turma e classe na página',async()=>{
   assert.equal(await page.locator('#enrollment-history-filter [name="group"]').count(),1);
   assert.equal(await page.locator('#enrollment-history-filter [name="section"]').count(),1);
   await page.locator('#enrollment-history-filter [name="group"]').selectOption('Grupo');
+  await page.waitForFunction(()=>location.search.includes('group=Grupo')&&!document.querySelector('#app').hasAttribute('aria-busy'));
   await page.locator('#enrollment-history-filter [name="section"]').selectOption('A');
-  await page.locator('#enrollment-history-filter button[type=submit], #enrollment-history-filter button:not([type])').click({noWaitAfter:true});
   await page.waitForFunction(()=>location.search.includes('group=Grupo')&&location.search.includes('section=A'));
   assert.equal(await page.locator('#app table tbody tr').count(),1);
   await go('historico-unidade');
   assert.equal(await page.locator('#history-filter [name="group"]').count(),1);
   assert.equal(await page.locator('#history-filter [name="section"]').count(),1);
   await page.locator('#history-filter [name="group"]').selectOption('Grupo');
+  await page.waitForFunction(()=>location.search.includes('group=Grupo')&&!document.querySelector('#app').hasAttribute('aria-busy'));
   await page.locator('#history-filter [name="section"]').selectOption('A');
-  await page.locator('#history-filter button[type=submit], #history-filter button:not([type])').click({noWaitAfter:true});
   await page.waitForFunction(()=>location.search.includes('group=Grupo')&&location.search.includes('section=A'));
   assert.equal(await page.locator('#app table tbody tr').count(),1);
 });
@@ -519,7 +533,6 @@ test('matrículas filtram cadastros sem matrícula ativa',async()=>{
   assert.equal(await page.locator('#app .table-wrap tbody tr:visible').count(),0);
   await page.locator('#page-search-input').fill('');
   await page.locator('#enrollment-history-filter [name="link"]').selectOption('sem');
-  await page.locator('#enrollment-history-filter button[type=submit], #enrollment-history-filter button:not([type])').click({noWaitAfter:true});
   await page.waitForFunction(()=>location.search.includes('link=sem'));
   await page.locator('#app h2').filter({hasText:'Cadastros sem matrícula ativa'}).waitFor();
   const unlinked=await page.locator('#app .table-wrap').innerText();
@@ -528,7 +541,6 @@ test('matrículas filtram cadastros sem matrícula ativa',async()=>{
   assert.match(unlinked,/04\/03\/2011/);
   assert.equal(await page.locator('#app a[href="#matriculas?student=1&new=1"]').count(),1);
   await page.locator('#enrollment-history-filter [name="link"]').selectOption('');
-  await page.locator('#enrollment-history-filter button[type=submit], #enrollment-history-filter button:not([type])').click({noWaitAfter:true});
   await page.waitForFunction(()=>location.pathname+location.search==='/matriculas');
   assert.match(await page.locator('#app .table-wrap').innerText(),/Nome igual/);
   assert.deepEqual(errors,[]);
@@ -573,7 +585,6 @@ test('diário diário exige teve aula, marca P/F e imprime o planejamento',async
   const write=writes.find(item=>item.path==='/api/v1/units/1/classes/20/diary');assert.ok(write);
   assert.deepEqual(JSON.parse(write.body),{subject:50,date:'2026-03-01',hadClass:true,entries:[{enrollment:1,grade:8.5,attendance:'P'},{enrollment:2,grade:7,attendance:'F'}]});
   await page.locator('#diary-filter [name="date"]').fill('2026-03-02');
-  await page.locator('#diary-filter button').click();
   await page.waitForFunction(()=>location.search.includes('date=2026-03-02'));
   await page.unroute('**/classes/20/diary*');
 });
@@ -1122,8 +1133,8 @@ test('edição de turma exibe e envia as variações existentes',async()=>{
 
 test('planejamento não exibe aviso de matéria sem vínculo',async()=>{
   await page.route('**/api/v1/units/1/academic/subjects',route=>route.fulfill({status:200,contentType:'application/json',body:'[]'}));
-  await open('aulas');
-  const text=await page.locator('#app').innerText();
+  await open('aulas?new=1');
+  const text=await page.locator('#lesson-plan-dialog').innerText();
   assert.doesNotMatch(text,/Não há opções disponíveis em Matéria/);
   assert.equal(await page.locator('#lesson-plan-form').count(),1);
 });
@@ -1315,7 +1326,6 @@ test('inscrição indeferida vira arquivada e pode voltar a deferida',async()=>{
  assert.equal(await page.locator('#app table tbody tr:visible').count(),1);
  assert.equal(await page.locator('#app #application-filter').count(),1);
  await page.locator('#application-filter [name="status"]').selectOption('Indeferida');
- await page.locator('#application-filter button[type=submit], #application-filter button:not([type])').click();
  await page.waitForFunction(()=>location.search.includes('status=Indeferida'));
  await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('aria-busy'));
  assert.match(await page.locator('#app table tbody').innerText(),/Arquivada/);
@@ -1371,7 +1381,6 @@ test('indeferir arquiva e oculta a inscrição',async()=>{
  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Inscrição recusada'));
  assert.doesNotMatch(await page.locator('#app table tbody').innerText(),/Recusada/);
  await page.locator('#application-filter [name="status"]').selectOption('Indeferida');
- await page.locator('#application-filter button[type=submit], #application-filter button:not([type])').click();
  await page.waitForFunction(()=>location.search.includes('status=Indeferida'));
  await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('aria-busy'));
  await page.locator('#app table tbody').getByText('Recusada').waitFor();

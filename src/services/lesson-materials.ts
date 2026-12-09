@@ -21,6 +21,7 @@ export interface LessonMaterial {
   youtubeUrl: string;
   instagramUrl: string;
   siteUrl: string;
+  email: string;
   files: LessonMaterialFile[];
   createdAt: string | null;
 }
@@ -31,6 +32,7 @@ export interface LessonMaterialInput {
   youtubeUrl?: string;
   instagramUrl?: string;
   siteUrl?: string;
+  email?: string;
 }
 
 export async function list(db: Database, unit: number, search = ''): Promise<LessonMaterial[]> {
@@ -38,7 +40,7 @@ export async function list(db: Database, unit: number, search = ''): Promise<Les
   const term = clean(search);
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT m.id, m.unit, m.source, m.author, m.youtube_url "youtubeUrl", m.instagram_url "instagramUrl",
-           m.site_url "siteUrl", m.created_at "createdAt",
+           m.site_url "siteUrl", m.email, m.created_at "createdAt",
            COALESCE(json_agg(json_build_object(
              'id', f.id, 'material', f.material, 'fileName', f.file_name, 'mimeType', f.mime_type,
              'sizeBytes', f.size_bytes, 'createdAt', f.created_at
@@ -62,6 +64,7 @@ function toMaterial(entry: Record<string, unknown>): LessonMaterial {
     youtubeUrl: String(entry.youtubeUrl ?? ''),
     instagramUrl: String(entry.instagramUrl ?? ''),
     siteUrl: String(entry.siteUrl ?? ''),
+    email: String(entry.email ?? ''),
     files: toFiles(entry.files),
     createdAt: entry.createdAt == null ? null : String(entry.createdAt),
   };
@@ -91,9 +94,9 @@ async function createImpl(
 ): Promise<LessonMaterial> {
   await requireUnit(db, unit);
   const id = await scalar<number>(db, sql`
-    INSERT INTO lesson_materials(unit, source, author, youtube_url, instagram_url, site_url, created_by)
+    INSERT INTO lesson_materials(unit, source, author, youtube_url, instagram_url, site_url, email, created_by)
     VALUES (${unit}, ${clean(input.source)}, ${clean(input.author)}, ${clean(input.youtubeUrl)},
-      ${clean(input.instagramUrl)}, ${clean(input.siteUrl)}, ${createdBy})
+      ${clean(input.instagramUrl)}, ${clean(input.siteUrl)}, ${clean(input.email)}, ${createdBy})
     RETURNING id
   `);
   const materialId = Number(id);

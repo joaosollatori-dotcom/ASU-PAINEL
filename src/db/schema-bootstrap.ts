@@ -206,6 +206,11 @@ export function ensurePedagogicalSchema(db: Database): Promise<void> {
     await runOnce(db, PORTAL_SCHEMA_KEY, PORTAL_SCHEMA_COLUMNS).catch((error) => {
       logSchemaBootstrapFailure('portal_schema_columns', error);
     });
+    await runOnce(db, 'lesson-material-email-20261209', [
+      "ALTER TABLE lesson_materials ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT ''",
+    ]).catch((error) => {
+      logSchemaBootstrapFailure('lesson_material_email', error);
+    });
     await runOnce(db, SECTION_KEY, SECTION_COLUMNS).catch((error) => {
       logSchemaBootstrapFailure('lesson_plans_section', error);
     });

@@ -245,6 +245,7 @@ export const lessonMaterialInputSchema = z.object({
   youtubeUrl: optionalText,
   instagramUrl: optionalText,
   siteUrl: optionalText,
+  email: z.union([z.email(), z.literal('')]).optional(),
 });
 
 export const lessonPlanCommentInputSchema = z.object({

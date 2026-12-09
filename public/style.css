@@ -887,17 +887,21 @@ dialog .calendar-event-entry,
 .person-photo-upload { display: flex; grid-column: 1 / -1; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px; border: 1px solid var(--separator); border-radius: 8px; background: var(--surface-secondary); }
 .person-photo-avatar { display: grid; flex: 0 0 34px; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
 .person-photo-avatar svg { width: 15px; height: 15px; }
+.person-photo-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .person-photo-copy { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; }
 .person-photo-copy strong { color: var(--text); font-size: 11px; font-weight: 600; }
 .person-photo-copy small { color: var(--text-tertiary); font-size: 9px; }
 .person-photo-button { position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-height: 28px; padding: 5px 9px; border: 1px solid var(--separator); border-radius: 6px; background: var(--surface); color: var(--text-secondary); font-size: 9px; font-weight: 550; cursor: pointer; }
 dialog form label.person-photo-button { width: auto; }
 .person-photo-button:hover { border-color: var(--separator-strong); color: var(--text); }
+.person-photo-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .person-photo-button input { position: absolute; width: 1px; height: 1px; min-width: 1px; min-height: 1px; opacity: 0; }
 .person-dialog .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
 .person-dialog .form-grid > label { gap: 4px; color: var(--text-secondary); font-size: 10px; font-weight: 500; }
 .person-dialog .form-grid :is(input,select) { min-height: 34px; font-size: 10px; }
 .person-dialog .form-grid > label:has(input[name="email"]) { grid-column: 1 / -1; }
+.person-dialog:not(.person-create-dialog) .form-grid:has(#education-field:not([hidden])) > label:has(input[name="email"]) { grid-column: auto; }
+.person-dialog #education-field { min-width: 0; }
 .person-dialog-actions { display: flex; grid-column: 1 / -1; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 !important; padding-top: 10px; border-top: 1px solid var(--separator); }
 .person-dialog-actions > button { min-height: 32px; padding: 5px 10px; font-size: 10px; }
 .person-dialog-actions > .button-secondary { border: 1px solid var(--separator); background: var(--surface); color: var(--text-secondary); box-shadow: none; }
@@ -1914,10 +1918,28 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 .my-profile-form label { min-width: 0; }
 .my-profile-form .my-profile-field-note { grid-column: 1 / -1; margin-top: -8px; color: var(--text-secondary); font-size: 12px; }
 .my-profile-form > button { justify-self: start; }
-.photo-field { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
-.photo-field .photo-preview .avatar { width: 64px; height: 64px; flex-basis: 64px; font-size: 18px; }
-.photo-field label { flex: 1; }
-.photo-field small, .muted { color: var(--text-secondary); font-size: 12px; }
+.muted { color: var(--text-secondary); font-size: 12px; }
+.student-editor-form .person-photo-upload { margin-bottom: 14px; background: var(--bg); }
+.student-editor-form .person-photo-copy strong { font-size: 13px; }
+.student-editor-form .person-photo-copy small, .student-editor-form .person-photo-button { font-size: 11px; }
+.student-editor-form .guardian-editor-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; grid-column: 1 / -1; }
+.student-editor-form .guardian-pickup-switch { display: flex; flex-direction: row; align-items: center; min-height: 44px; gap: 10px; }
+.student-health-fields { margin-block: 14px; }
+.student-health-field { min-width: 0; display: grid; grid-template-rows: subgrid; grid-row: span 2; }
+
+.people-page-heading:has([data-heading-actions]) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 16px; row-gap: 8px; align-items: center; }
+.people-page-heading h1 { margin-bottom: 0; }
+#people-filter { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end; min-width: 0; gap: 8px; margin: 0; }
+#people-filter label { min-width: 0; gap: 4px; color: var(--text-secondary); font-size: 11px; }
+#people-filter select { min-width: 0; min-height: 34px; padding: 5px 24px 5px 8px; font-size: 12px; }
+
+@media (max-width: 1099px) {
+  .people-page-heading:has([data-heading-actions]) { grid-template-columns: minmax(0, 1fr) auto; }
+  #people-filter { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); }
+}
+@media (min-width: 1100px) {
+  .people-page-heading h1 { white-space: nowrap; }
+}
 .stars-block { display: grid; gap: 2px; margin-top: 8px; }
 .stars { display: flex; gap: 2px; font-size: 20px; line-height: 1; letter-spacing: 1px; }
 .star-on { color: #d97706; }
@@ -2594,7 +2616,8 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   .student-editor-form > details > fieldset { margin: 0; padding: 22px; border: 0; border-radius: 0; background: var(--surface); }
   .student-editor-form > details > fieldset > .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
   .student-editor-form > details:first-child > fieldset > .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .student-editor-form > details:first-child > fieldset > .photo-field { max-width: 420px; margin-bottom: 12px; padding: 0 0 14px; border-bottom: 1px solid var(--separator); }
+  .student-editor-form .person-photo-upload { max-width: 460px; }
+  .student-editor-form > details > fieldset > .student-emergency-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .student-editor-form > details > fieldset > details { margin: 18px 0 0; border-style: dashed; background: var(--surface-secondary); }
   .student-editor-form > details > fieldset > details > summary { min-height: 42px; padding: 9px 13px; font-size: 12px; }
   .student-editor-form > details > fieldset > details > .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0 13px 14px; }
@@ -2733,10 +2756,6 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   .student-editor-form > details[open] > summary { border-bottom: 1px solid var(--separator); }
   .student-editor-form > details > fieldset { margin: 0; padding: 15px 2px 18px; border: 0; border-radius: 0; background: transparent; }
   .student-editor-form > details > fieldset > .form-grid { gap: 12px; }
-  .student-editor-form > details > fieldset > .photo-field { display: grid; grid-template-columns: 54px minmax(0, 1fr); align-items: center; gap: 12px; min-width: 0; margin: 0 0 14px; padding: 0 0 14px; border-bottom: 1px solid var(--separator); }
-  .student-editor-form > details > fieldset > .photo-field .photo-preview .avatar { width: 52px; height: 52px; flex-basis: 52px; font-size: 16px; }
-  .student-editor-form > details > fieldset > .photo-field label { display: grid; gap: 5px; min-width: 0; }
-  .student-editor-form > details > fieldset > .photo-field input[type="file"] { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding: 7px; font-size: 12px; }
   .student-editor-form > details > fieldset > details { margin: 12px 0 0; overflow: hidden; border: 1px solid var(--separator); border-radius: var(--radius-sm); background: var(--surface-secondary); }
   .student-editor-form > details > fieldset > details > summary { min-height: 44px; padding: 10px 12px; background: transparent; font-size: 12px; }
   .student-editor-form > details > fieldset > details > .form-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 0 12px 14px; }
@@ -2826,7 +2845,7 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
 
 @media screen and (min-width: 1100px) {
   :root {
-    --sidebar-width: clamp(196px, 15.3vw, 224px);
+    --sidebar-width: 72px;
     --sidebar-gap: 0px;
     --topbar-height: 52px;
     --content-max: 1600px;
@@ -2857,8 +2876,7 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   .desktop-brand {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin: 0 5px;
+    justify-content: center;
     color: var(--text);
     line-height: 1.3;
     text-decoration: none;
@@ -2877,12 +2895,8 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
     font-weight: 700;
   }
 
-  .desktop-brand strong, .desktop-brand small { display: block; }
-  .desktop-brand strong { font-size: 13px; }
-  .desktop-brand small { color: var(--text-secondary); font-size: 10px; }
   #main-nav { padding-inline: 0; }
-  .nav-toggle { justify-content: flex-start; gap: 8px; min-height: 32px; padding: 4px 7px; font-weight: 500; }
-  .nav-group-name { position: static; width: auto; height: auto; clip: auto; }
+  .nav-toggle { min-height: 32px; padding: 4px 7px; }
   .nav-icon { flex-basis: 20px; height: 20px; }
   .nav-icon svg { width: 15px; height: 15px; }
   .nav-group.is-current-group .nav-toggle { background: var(--fill); color: var(--text); }
@@ -2914,24 +2928,6 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
     padding: 0;
     background: var(--accent);
     font-size: 0;
-  }
-
-  body.compact-desktop-nav {
-    --sidebar-width: 72px;
-  }
-
-  body.compact-desktop-nav .desktop-brand {
-    justify-content: center;
-    margin-inline: 0;
-  }
-
-  body.compact-desktop-nav .desktop-brand > span:nth-child(2) { display: none; }
-  body.compact-desktop-nav .nav-toggle { justify-content: center; }
-  body.compact-desktop-nav .nav-group-name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip: rect(0, 0, 0, 0);
   }
 
   .content-frame { padding-top: 26px; }
@@ -3100,7 +3096,7 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   #invite-dialog form > label { grid-column: span 2; }
   #invite-dialog form > label:nth-child(-n+2) { grid-column: span 3; }
 
-  dialog:is(.year-create-dialog, .year-edit-dialog, .subject-create-dialog, .subject-edit-dialog, .educator-dialog) {
+  dialog:is(.year-create-dialog, .year-edit-dialog, .subject-create-dialog, .subject-edit-dialog) {
     width: min(520px, 88vw);
     background: var(--surface-secondary);
   }
@@ -3117,7 +3113,28 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
 
   dialog:is(.subject-create-dialog, .subject-edit-dialog) label .field-caption { min-height: 0; }
   dialog:is(.subject-create-dialog, .subject-edit-dialog) :is(.subject-form-actions, .subject-edit-actions) > button { min-width: 0; }
-  .educator-dialog .educator-create-actions { display: flex; justify-content: flex-end; gap: 7px; }
+  dialog.educator-dialog {
+    width: min(600px, calc(100vw - 32px));
+    background: var(--surface-secondary);
+  }
+  .educator-dialog > .educator-dialog-heading { margin: 0; padding: 18px 20px 14px; }
+  .educator-dialog .educator-dialog-heading strong { font-size: 16px; }
+  .educator-dialog .educator-create-form { gap: 0; }
+  .educator-dialog .educator-create-layout {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+    padding: 16px 20px;
+  }
+  .educator-dialog .educator-person-preview {
+    gap: 5px;
+    padding: 12px;
+    border: 1px solid var(--separator);
+    border-radius: 8px;
+    background: var(--surface);
+  }
+  .educator-dialog .educator-person-preview strong { font-size: 13px; }
+  .educator-dialog .educator-create-actions { display: flex; justify-content: flex-end; gap: 7px; padding: 10px 20px; }
   .educator-dialog .educator-create-actions > button { width: auto; }
   dialog.year-create-dialog .year-dialog-actions { margin-top: 12px; }
 
@@ -3212,7 +3229,7 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   .reset-console h2 { margin: 6px 0 0; color: var(--text); font-size: 17px; }
   .reset-console > p { max-width: none; margin-block: 9px 16px; font-size: 13px; }
   .reset-console > p strong { color: var(--text); }
-  .reset-console #reset-form { gap: 16px; margin: 0; padding: 0; border: 0; background: transparent; }
+  .reset-console #reset-form { grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 0; padding: 0; border: 0; background: transparent; }
   .reset-confirmation { padding: 14px; border: 1px solid var(--separator); border-radius: 9px; background: var(--surface-secondary); }
   .reset-console .reset-acknowledge { padding: 0; border: 0; background: transparent; color: var(--text); }
   .reset-console #reset-form label { font-weight: 500; }
@@ -3220,7 +3237,10 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   .reset-console #reset-form code { color: var(--text); font-size: 11px; }
   .reset-console #reset-form input[name="confirmation"] { min-height: 35px; background: var(--surface); }
   .reset-confirmation small { color: var(--text-tertiary); }
-  .reset-console #reset-form button { justify-self: end; min-height: 34px; background: #d93636; }
+  .reset-console #reset-form .form-actions { justify-content: flex-end; }
+  .reset-console #reset-form button { min-height: 34px; background: #d93636; }
+  .table-wrap td:has(> .review-empty-description) { padding: 36px 16px; }
+  .review-empty-description { max-width: 340px; margin: 8px auto 0; color: var(--text-secondary); font-size: 12px; }
 
   .my-profile { gap: 16px; max-width: 920px; }
   .my-profile-identity { gap: 12px; padding-bottom: 13px; }
@@ -3388,3 +3408,89 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   #diary-record-dialog .modal-cancel { order: -1; }
 
 }
+
+/* Busca do painel e ações de cabeçalho. */
+.page-search-results { position: absolute; z-index: 100; inset: calc(100% + .35rem) 0 auto; margin: 0; padding: .35rem; max-height: min(45dvh, 21rem); overflow: auto; list-style: none; background: var(--surface); border: 1px solid var(--separator); border-radius: .65rem; box-shadow: var(--shadow-md); }
+.page-search-results a { display: flex; justify-content: space-between; gap: .75rem; padding: .55rem .65rem; border-radius: .4rem; color: var(--text); text-decoration: none; }
+.page-search-results a:is(:hover,:focus-visible) { background: var(--fill); }
+.page-search-results small, .page-search-empty { color: var(--text-secondary); font-size: .78rem; }
+.page-search-empty { padding: .6rem; }
+.heading-filters { display: flex; align-items: end; flex-wrap: wrap; gap: .4rem; margin: 0; }
+.heading-filters label { font-size: .72rem; min-width: 0; }
+.heading-filters select { height: var(--heading-control-height, 2.125rem); min-height: var(--heading-control-height, 2.125rem); font-size: .75rem; padding-block: 0; }
+.confirm-action-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .55rem; width: 100%; }
+.confirm-action-dialog--reason { width: min(34rem, calc(100vw - 2rem)); }
+.confirm-action-dialog--reason > form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+.confirm-action-reason { display: grid; gap: .35rem; width: 100%; }
+.confirm-action-reason textarea { min-height: 5rem; resize: vertical; }
+.confirm-action-dialog--reason > form .confirm-action-buttons button,
+.confirm-action-dialog--uniform > form .confirm-action-buttons button { min-height: 2.375rem; font-size: .875rem; }
+
+@media (min-width: 48rem) {
+  .uniform-dialog, html body dialog.uniform-return-dialog { --uniform-width: min(36rem, calc(100vw - 2rem)); width: var(--uniform-width); max-width: var(--uniform-width); background: var(--surface-secondary); }
+  .uniform-dialog-heading { padding: 1rem 1.25rem .85rem; }
+  .uniform-dialog-heading strong { font-size: 1rem; }
+  .uniform-dialog-heading small { font-size: .82rem; line-height: 1.4; }
+  .uniform-dialog-heading .icon-action { width: 1.85rem; height: 1.85rem; min-height: 1.85rem; flex-basis: 1.85rem; }
+  #uniform-dialog #uniform-form, #uniform-swap-dialog #uniform-swap-form, #uniform-return-dialog #uniform-return-form { padding: 1rem 1.25rem 0; gap: .85rem; }
+  #uniform-dialog #uniform-form > label, #uniform-swap-dialog #uniform-swap-form > label, #uniform-return-dialog #uniform-return-form > label { font-size: .83rem; gap: .35rem; }
+  #uniform-dialog #uniform-form :is(input, select), #uniform-swap-dialog #uniform-swap-form input, #uniform-return-dialog #uniform-return-form :is(select, textarea) { min-height: 2.5rem; padding-block: .35rem; font-size: .875rem; }
+  #uniform-return-dialog #uniform-return-form textarea { min-height: 5rem; }
+  #uniform-dialog #uniform-form .uniform-form-actions, #uniform-swap-dialog #uniform-swap-form .uniform-form-actions, html body #uniform-return-dialog #uniform-return-form .uniform-form-actions { display: flex; justify-content: flex-end; width: auto; gap: .6rem; margin-inline: -1.25rem; padding: .8rem 1.25rem; }
+  .uniform-form-actions > button, html body #uniform-return-dialog #uniform-return-form .uniform-form-actions > button { min-height: 2.375rem; padding-inline: .9rem; font-size: .875rem; }
+  dialog.confirm-action-dialog--uniform { width: min(32rem, calc(100vw - 2rem)); }
+  dialog.confirm-action-dialog--uniform > header strong { font-size: 1rem; }
+  dialog.confirm-action-dialog--uniform > p { font-size: .875rem; }
+  .confirm-action-dialog--stock .confirm-stock-details { padding: .75rem; font-size: .875rem; flex-wrap: wrap; }
+}
+
+:where(#document-dialog, #gallery-dialog, #lesson-plan-form) .file-control { min-height: 2.5rem; padding: .3rem .45rem; gap: .6rem; background: var(--surface); border: 1px solid var(--separator); border-radius: .5rem; }
+:where(#document-dialog, #gallery-dialog, #lesson-plan-form) .file-action { background: var(--fill); color: var(--text); font-size: .8rem; min-height: 1.8rem; padding: .2rem .65rem; }
+#document-dialog .document-attachment-file { padding: .85rem; gap: .65rem; border-style: solid; }
+#document-dialog .document-attachment-file .file-control { flex-wrap: nowrap; }
+:is(#event-dialog,#gallery-dialog) > header strong { font-size: 1rem !important; }
+:is(#event-dialog,#gallery-dialog) > header small { font-size: .8rem !important; }
+:is(#event-dialog,#gallery-dialog) .actions { justify-content: flex-end; }
+#gallery-dialog .gallery-form .file-action { font-size: .8rem; }
+#gallery-dialog .gallery-form .file-name { font-size: .8rem; }
+.status-history-day.is-operational { background: var(--success); }
+.status-history-day.is-down { background: var(--danger); }
+.status-history-day.is-degraded { background: var(--warning, #d89928); }
+.status-state.is-operational { color: var(--success); }
+.status-state.is-down { color: var(--danger); }
+.status-state.is-degraded { color: var(--warning, #d89928); }
+
+#lesson-plan-dialog { max-width: min(70rem, 90vw); }
+#lesson-plan-dialog > header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+#lesson-plan-dialog .lesson-plan-editor-actions button { min-height: 2.5rem; font-size: .9375rem; }
+#lesson-plan-dialog .lesson-plan-editor-card .form-grid { align-items: start; }
+#diary-filter { min-width: 0; }
+#diary-filter input[type="date"] { min-height: var(--heading-control-height, 2.125rem); font-size: .75rem; }
+.reset-console { max-width: none; }
+.reset-console form.panel { padding: clamp(1rem, 2vw, 2rem); }
+.my-profile { display: grid; gap: 1rem; }
+.my-profile-identity { align-items: center; }
+.my-profile-identity > div:last-child { min-width: 0; overflow-wrap: anywhere; }
+.confirm-action-dialog > form > .confirm-action-buttons > button { min-height: 1.875rem; font-size: .75rem; }
+.confirm-action-dialog--uniform > form > .confirm-action-buttons > button,
+.confirm-action-dialog--reason > form > .confirm-action-buttons > button { min-height: 2.375rem; font-size: .875rem; }
+@media screen and (min-width: 1100px) {
+  #diary-filter.diary-filter {
+    grid-template-columns: repeat(4, minmax(0, auto));
+    align-items: end;
+    width: auto;
+    padding: 0;
+  }
+  #diary-filter.diary-filter :is(select, input[type="date"]),
+  .stock-live-filter input[type="date"] {
+    min-height: var(--heading-control-height, 2.125rem);
+    height: var(--heading-control-height, 2.125rem);
+  }
+}
+dialog.compact-notice-dialog { width: min(30rem, calc(100vw - 2rem)); }
+dialog.compact-notice-dialog .actions { justify-content: flex-end; }
+.calendar-event-entry [data-add-calendar-event] { border-radius: .375rem; }
+.calendar-dialog :is(.calendar-hints, .calendar-dialog-hints) { font-size: .8125rem; }
+.permission-search:focus-within { border-color: var(--border); box-shadow: 0 0 0 2px var(--separator); }
+#diary-filter { margin: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
+.enrollment-action-form [data-save-enrollment] { width: 100%; }

@@ -804,6 +804,7 @@ export const lessonMaterials = pgTable('lesson_materials', {
   youtubeUrl: text('youtube_url').notNull().default(''),
   instagramUrl: text('instagram_url').notNull().default(''),
   siteUrl: text('site_url').notNull().default(''),
+  email: text('email').notNull().default(''),
   createdBy: uuid('created_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
