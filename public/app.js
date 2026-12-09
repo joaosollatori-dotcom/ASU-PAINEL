@@ -99,6 +99,7 @@ const modalTriggers = {
   "novo-lancamento-historico":"[data-open-history-bulk]",
 };
 const editModalTriggers = {
+  academico:"data-edit-academic",
   calendario:"data-edit-calendar",
   horario:"data-edit-schedule",
   evento:"data-edit-event",
@@ -427,12 +428,11 @@ function updatePrintMeta(settings=lastPrintSettings||{}) {
   const now=new Date();
   const title=String(settings.title||currentDocumentTitle()).trim();
   const pieces=[];
-  pieces.push(`<span><strong>Data:</strong> ${esc(now.toLocaleDateString("pt-BR"))}</span>`);
-  pieces.push(`<span><strong>Hora:</strong> ${esc(now.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}))}</span>`);
-  if(auth?.name)pieces.push(`<span><strong>Usuário:</strong> ${esc(auth.name)}</span>`);
-  if(unit)pieces.push(`<span><strong>Unidade:</strong> ${esc(unit.name)}</span>`);
+  if(settings.includeDate!==false){pieces.push(`<span><strong>Data:</strong> ${esc(now.toLocaleDateString("pt-BR"))}</span>`);pieces.push(`<span><strong>Hora:</strong> ${esc(now.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}))}</span>`);}
+  if(settings.includeUser!==false&&auth?.name)pieces.push(`<span><strong>Usuário:</strong> ${esc(auth.name)}</span>`);
+  if(settings.includeUnit!==false&&unit)pieces.push(`<span><strong>Unidade:</strong> ${esc(unit.name)}</span>`);
   const filters=printFilterText();
-  if(filters)pieces.push(`<span><strong>Filtros:</strong> ${esc(filters)}</span>`);
+  if(filters&&settings.includeFilters!==false)pieces.push(`<span><strong>Filtros:</strong> ${esc(filters)}</span>`);
   meta.innerHTML=`<div class="print-meta-title">${esc(title)}</div><div class="print-meta-grid">${pieces.join("")}</div>`;
 }
 function applyPrintSettings(settings) {
@@ -472,15 +472,16 @@ function openPrintDialog(defaults={}) {
     ["Habilidades",plan.bnccSkills?.join(" · ")],["Metodologia",plan.methodology],["Atividades",plan.activities]
   ].filter(([,value])=>value).map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`:"";
   const printStyle=current.style==="mono"?"mono":"accent";
+  const accentColor=/^#[0-9a-f]{6}$/i.test(current.accent||"")?current.accent:"#2563eb";
   const printAccent=style=>style==="mono"?"#3f3f46":"#2563eb";
   const checkbox=(name,label,checked=true)=>`<label class="print-option"><input type="checkbox" name="${name}" ${checked?"checked":""}><span>${esc(label)}</span></label>`;
   const columns=canChooseColumns?`<fieldset class="print-fieldset print-columns"><legend>Colunas incluídas</legend><div class="print-option-list print-column-list">${headers.map((header,index)=>`<label class="print-option"><input type="checkbox" name="columns" value="${index}" ${checkedColumns.has(index)?"checked":""}><span>${esc(header)}</span></label>`).join("")}</div></fieldset>`:"";
   const sampleRows=table&&headers.length?`<div class="print-sheet-row print-sheet-row-head" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((header,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(header)}</span>`).join("")}</div>${rows.slice(0,2).map(row=>`<div class="print-sheet-row" style="--preview-columns:${Math.max(1,checkedColumns.size)}">${headers.map((_,index)=>`<span ${checkedColumns.has(index)?"":"hidden"}>${esc(row.cells[index]?.textContent?.trim()||"—")}</span>`).join("")}</div>`).join("")}`:"";
   const previewMeta=[];
-  previewMeta.push("Data e hora");
-  if(auth?.name)previewMeta.push("Usuário");
-  if(units.find(item=>item.id===currentUnit))previewMeta.push("Unidade");
-  if(printFilterText())previewMeta.push("Filtros");
+  if(current.includeDate!==false)previewMeta.push("Data e hora");
+  if(current.includeUser!==false&&auth?.name)previewMeta.push("Usuário");
+  if(current.includeUnit!==false&&units.find(item=>item.id===currentUnit))previewMeta.push("Unidade");
+  if(current.includeFilters!==false&&printFilterText())previewMeta.push("Filtros");
   const summary=canChooseColumns?`${rows.length} ${rows.length===1?"linha":"linhas"} · ${checkedColumns.size} ${checkedColumns.size===1?"coluna":"colunas"}`:"";
   const dialog=document.createElement("dialog");
   dialog.className=plan?"print-dialog print-dialog--plan":"print-dialog";
@@ -498,6 +499,8 @@ function openPrintDialog(defaults={}) {
           <label>Tamanho do texto<select name="fontSize"><option value="10" ${current.fontSize==="10"?"selected":""}>Compacto</option><option value="12" ${!current.fontSize||current.fontSize==="12"?"selected":""}>Normal</option><option value="14" ${current.fontSize==="14"?"selected":""}>Ampliado</option></select></label>
           <fieldset class="print-style-fieldset"><legend>Estilo</legend><div class="print-style-options"><label><input type="radio" name="style" value="accent" ${printStyle==="accent"?"checked":""}><span>Acento</span></label><label><input type="radio" name="style" value="mono" ${printStyle==="mono"?"checked":""}><span>Mono</span></label></div></fieldset>
         </div>
+        <fieldset class="print-fieldset"><legend>Informações do cabeçalho</legend><div class="print-option-list print-meta-options">${checkbox("includeDate","Data e hora",current.includeDate!==false)}${checkbox("includeUser","Usuário",current.includeUser!==false&&Boolean(auth?.name))}${checkbox("includeUnit","Unidade",current.includeUnit!==false&&Boolean(units.find(item=>item.id===currentUnit)))}${checkbox("includeFilters","Filtros aplicados",current.includeFilters!==false&&Boolean(printFilterText()))}</div></fieldset>
+        <label class="print-accent-field">Cor de destaque<input type="color" name="accent" value="${esc(accentColor)}"></label>
         ${columns}
       </div>
       <aside class="print-preview" aria-label="Prévia da impressão">
@@ -524,16 +527,16 @@ function openPrintDialog(defaults={}) {
     preview.dataset.orientation=previewOrientation;
     const style=form.elements.style.value;
     preview.dataset.style=style;
-    preview.style.setProperty("--preview-accent",printAccent(style));
+    preview.style.setProperty("--preview-accent",style==="mono"?printAccent(style):form.elements.accent.value);
     preview.style.setProperty("--preview-font-scale",Number(form.elements.fontSize.value)/12);
     preview.style.setProperty("--preview-margin",({"8":"14px","12":"18px","20":"23px"})[form.elements.margin.value]||"18px");
     dialog.querySelector(".print-sheet-page").textContent=`A4 · ${previewOrientation==="landscape"?"Paisagem":"Retrato"}`;
     previewTitle.textContent=form.elements.title.value.trim()||"Documento";
     const metaLabels=[];
-    metaLabels.push("Data e hora");
-    if(auth?.name)metaLabels.push("Usuário");
-    if(units.find(item=>item.id===currentUnit))metaLabels.push("Unidade");
-    if(printFilterText())metaLabels.push("Filtros");
+    if(form.elements.includeDate.checked)metaLabels.push("Data e hora");
+    if(form.elements.includeUser.checked&&auth?.name)metaLabels.push("Usuário");
+    if(form.elements.includeUnit.checked&&units.find(item=>item.id===currentUnit))metaLabels.push("Unidade");
+    if(form.elements.includeFilters.checked&&printFilterText())metaLabels.push("Filtros");
     dialog.querySelector(".print-sheet-meta").innerHTML=metaLabels.map(item=>`<span>${esc(item)}</span>`).join("");
     if(canChooseColumns){
       dialog.querySelectorAll(".print-sheet-row").forEach(row=>[...row.children].forEach((cell,index)=>cell.hidden=!selected.includes(index)));
@@ -548,8 +551,8 @@ function openPrintDialog(defaults={}) {
     const form=event.target;
     const data=Object.fromEntries(new FormData(form));
     if(canChooseColumns)table.setAttribute("data-print-target","");
-    applyPrintSettings({title:data.title,orientation:data.orientation,fontSize:data.fontSize,style:data.style,accent:printAccent(data.style),margin:data.margin,
-      includeDate:true,includeUser:true,includeUnit:true,includeFilters:true,
+    applyPrintSettings({title:data.title,orientation:data.orientation,fontSize:data.fontSize,style:data.style,accent:data.accent||printAccent(data.style),margin:data.margin,
+      includeDate:form.elements.includeDate.checked,includeUser:form.elements.includeUser.checked,includeUnit:form.elements.includeUnit.checked,includeFilters:form.elements.includeFilters.checked,
       columnCount:canChooseColumns?headers.length:0,columns:canChooseColumns?[...form.querySelectorAll('[name="columns"]:checked')].map(input=>Number(input.value)):[],tableSignature:canChooseColumns?tableSignature:""});
     dialog.close();
     if(typeof defaults.onPrint==="function")defaults.onPrint();
@@ -2416,7 +2419,7 @@ function subjectsPanel(subjects,classes,teachers) {
   const formats=[...new Set([...evaluationModes,...subjects.flatMap(item=>evaluationModeValues(item.evaluationModes||item.evaluationMode))])];
   const filterForm=`<form class="subject-heading-filter" id="subject-filter" data-secondary-action><label class="subject-filter-class">Turma<select name="class" aria-label="Turma">${options(classes.map(item=>({...item,name:`${item.yearName} / ${item.name}`})),classFilter,"Todas")}</select></label><label class="subject-filter-teacher">Educador<select name="teacher" aria-label="Educador"><option value="">Todos</option><option value="none" ${teacherFilter==="none"?"selected":""}>Sem educador</option>${teachers.map(item=>`<option value="${item.id}" ${teacherFilter===String(item.id)?"selected":""}>${esc(item.name)}</option>`).join("")}</select></label><label class="subject-filter-format">Formato<select name="format" aria-label="Formato"><option value="">Todos</option>${formats.map(item=>`<option ${formatFilter===item?"selected":""}>${esc(item)}</option>`).join("")}</select></label></form>`;
   const rows=visible.map(item=>`<tr><td>${esc(item.name)}</td><td>${esc(item.className)}</td><td>${esc(item.teacherName||"Sem educador")}</td><td>${esc(item.evaluationMode||"Não definido")}</td><td class="row-actions"><a class="icon-action" href="#diario?class=${item.schoolClass}&subject=${item.id}" aria-label="Notas de ${esc(item.name)}" title="Notas">${icons.notes}</a><a class="icon-action" href="#resultados?class=${item.schoolClass}&subject=${item.id}" aria-label="Resultados de ${esc(item.name)}" title="Resultados">${icons.results}</a>${canManage?`<button type="button" class="icon-action" data-edit-academic="${item.id}" data-resource="subjects" aria-label="Editar ${esc(item.name)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-subject="${item.id}" data-name="${esc(`${item.name} (${item.className})`)}" aria-label="Excluir ${esc(item.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
-  const form=canManage?`<form class="subject-form" id="subject-form"><div class="subject-form-fields"><label class="subject-name-field">Matéria / aula *<input name="name" required placeholder="Ex.: Matemática"></label><label class="subject-class-field">Turma *<select name="schoolClass" required>${options(classes)}</select></label><label class="subject-teacher-field">Educador<select name="teacher">${options(teachers)}</select></label><div class="subject-format-field">${evaluationModeField("","Formato de acompanhamento",false,evaluationModes.slice(0,3))}</div></div><div class="actions subject-form-actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Cadastrar matéria</button></div></form>`:"";
+  const form=canManage?`<form class="subject-form" id="subject-form"><div class="subject-form-fields"><label class="subject-name-field">Matéria / aula *<input name="name" required placeholder="Ex.: Matemática"></label><label class="subject-class-field">Turma *<select name="schoolClass" required>${options(classes)}</select></label><label class="subject-teacher-field">Educador<select name="teacher">${options(teachers)}</select></label><div class="subject-format-field">${evaluationModeField("","Formato de acompanhamento",true,evaluationModes.slice(0,3))}</div></div><div class="actions subject-form-actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Cadastrar matéria</button></div></form>`:"";
   const dialog=canManage?`<dialog id="subject-dialog" class="settings-dialog subject-create-dialog" aria-labelledby="subject-dialog-title" aria-describedby="subject-dialog-description"><header class="subject-form-heading"><div><strong id="subject-dialog-title">Nova matéria</strong><small id="subject-dialog-description">Defina a turma, o educador e o acompanhamento.</small></div><button type="button" class="icon-action" data-close-subject-dialog aria-label="Fechar">${icons.close}</button></header>${form}</dialog>`:"";
   const actions=`<div class="actions page-heading-actions subject-heading-actions" data-heading-actions>${filterForm}${canManage?`<button type="button" class="icon-action" data-open-subject-dialog aria-label="Cadastrar matéria" title="Cadastrar matéria">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir matérias" title="Imprimir matérias">${icons.print}</button></div>`;
   return {content:table(["Matéria","Turma","Educador","Formato","Ações"],rows),actions,dialog};
@@ -5093,7 +5096,7 @@ function enhancePage(route) {
     dialog.querySelector("[data-close-subject-dialog]")?.addEventListener("click",()=>dialog.close());
     dialog.append(form);document.body.append(dialog);if(resource==="subjects")enhanceClassPickers(dialog,{refresh:true});dialog.onclose=()=>dialog.remove();
     form.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(form);const raw=Object.fromEntries(data);for(const field of ["minGrade","minAttendance","year","capacity","schoolClass","teacher"])if(field in raw)raw[field]=raw[field]===""?null:Number(raw[field]);if(form.querySelector("[data-evaluation-modes],[data-evaluation-text]")){const evaluationModes=formEvaluationModes(form,data);if(evaluationModes.length<2)throw new Error("Selecione pelo menos duas formas de acompanhamento.");raw.evaluationModes=evaluationModes;delete raw.evaluationMode;}if(resource==="classes"){raw.variations=parseVariations(raw.variations);delete raw.hasVariations;}await request(`/api/v1/units/${currentUnit}/academic/${resource}/${row.id}`,{method:"PUT",body:JSON.stringify(raw)});dialog.close();toast("Cadastro atualizado.");await render();}catch(error){reportError(error);}};
-    dialog.showModal();
+    showRoutedDialog(dialog,"modal",`editar-academico-${row.id}`);
   });
   app.querySelectorAll("[data-delete-subject]").forEach(button=>button.onclick=async()=>{
     if(!await confirmActionDialog({title:"Excluir matéria",message:`Excluir a matéria <strong>${esc(button.dataset.name||"")}</strong>? Registros vinculados serão removidos.`}))return;

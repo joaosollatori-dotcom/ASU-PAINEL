@@ -828,7 +828,7 @@ dialog .application-process-grid,
 dialog .calendar-event-entry,
 #document-dialog #document-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 .role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.role-dialog { width: min(800px, 90vw); }
+dialog.role-dialog { width: 90vw; max-width: 90vw; }
 .role-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 0 0 12px; }
 .role-dialog-heading > div { display: grid; gap: 3px; min-width: 0; }
 .role-dialog-heading strong { color: var(--text); font-size: 16px; font-weight: 600; }
@@ -1025,6 +1025,9 @@ form.panel > label.variation-field { grid-column: 1 / -1; }
 .print-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .print-config-grid > label, .print-style-fieldset { min-width: 0; margin: 0; color: var(--text-secondary); font-size: 10px; font-weight: 500; }
 .print-config-grid select { min-height: 34px; font-size: 11px; }
+.print-accent-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-secondary); font-size: 10px; font-weight: 500; }
+.print-accent-field input[type="color"] { width: 42px; height: 30px; min-height: 30px; padding: 3px; border: 1px solid var(--separator-strong); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
+.print-meta-options { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
 .print-dialog .print-fieldset { min-width: 0; margin: 0; padding: 10px 0 0; border: 0; border-top: 1px solid var(--separator); border-radius: 0; background: transparent; }
 .print-dialog .print-fieldset legend { padding: 0 8px 0 0; color: var(--text); font-size: 10px; font-weight: 600; }
 .print-dialog .print-fieldset label:not(.print-option) { color: var(--text-secondary); font-size: 12px; font-weight: 550; }
@@ -3174,7 +3177,7 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   html body dialog:is(.calendar-dialog, .event-dialog, .gallery-dialog) :is(.calendar-form-actions, .event-form-actions, .gallery-form-actions) > button { min-height: 30px; font-size: 11px; }
   .calendar-form-hints { font-size: 10px; }
 
-  .print-dialog { --modal-width: min(820px, 89vw); }
+  .print-dialog { --modal-width: 90vw; }
   dialog.print-dialog .print-config-actions { display: flex; justify-content: flex-end; gap: 7px; }
   dialog.print-dialog .print-config-actions > button { width: auto; min-width: 70px; }
   .print-preview { min-height: 280px; background: var(--surface-secondary); }
@@ -3335,7 +3338,7 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   .application-document-dialog form :is(input:not([type="file"]), select, textarea),
   #application-dialog form :is(input, select) { background-color: var(--surface); }
 
-  .role-dialog { width: min(680px, 88vw); background: var(--surface-secondary); }
+  .role-dialog { box-sizing: border-box; width: 90vw; background: var(--surface-secondary); }
   .role-grid { gap: 7px; }
   .role-picker { padding: 0; border: 0; background: transparent; }
   .role-card { position: relative; gap: 8px; padding: 10px 30px 10px 10px; }

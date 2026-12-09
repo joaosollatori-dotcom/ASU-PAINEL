@@ -904,14 +904,14 @@ test('todos os modais usam o mesmo padrão de 90% da viewport',async()=>{
   await print.waitFor();
   const printBox=await print.boundingBox();
   assert.ok(Math.abs(printBox.width-expected)<=1,`impressão: ${printBox.width}px`);
-  await print.locator('[data-cancel]').first().click();
+  await print.locator('.modal-cancel').first().click();
   await print.waitFor({state:'detached'});
   await open('pessoas');
   await page.locator('[data-change-role]').first().click();
   const role=page.locator('dialog.role-dialog');
   await role.waitFor();
   const roleBox=await role.boundingBox();
-  assert.ok(Math.abs(roleBox.width-expected)<=1,`papel: ${roleBox.width}px`);
+  assert.ok(Math.abs(roleBox.width-expected)<=1,`papel: ${roleBox.width}px esperado ${expected}px viewport ${page.viewportSize().width}px`);
   await role.locator('[data-cancel]').first().click();
 });
 test('todas as áreas abrem sem erro de execução',async()=>{
@@ -1870,13 +1870,18 @@ test('matérias abre cadastro em modal, busca acompanhamento e corrige edição'
   assert.equal(await combo.inputValue(),'Notas, Frequência');
   await dialog.locator('.modal-cancel').click();
   await page.locator('[data-edit-academic="50"]').click();
+  assert.equal(new URL(page.url()).searchParams.get('modal'),'editar-academico-50');
   const editDialog=page.locator('dialog[open]').last();
   await editDialog.waitFor();
   assert.equal(await editDialog.locator('[name="name"]').inputValue(),'Matemática');
   assert.equal(await editDialog.locator('[name="evaluationModes"]').inputValue(),'Notas, Frequência');
   await editDialog.locator('.modal-cancel').click();
-  page.once('dialog',dialog=>dialog.accept());
+  await page.waitForFunction(()=>!new URL(location.href).searchParams.has('modal'));
+  await open('disciplinas?modal=editar-academico-50');
+  await page.locator('dialog.academic-edit-dialog[open]').waitFor();
+  await page.locator('dialog.academic-edit-dialog[open] .modal-cancel').click();
   await page.locator('[data-delete-subject="50"]').click();
+  await page.locator('dialog.confirm-action-dialog button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Matéria excluída.');
   assert.ok(writes.some(item=>item.path.endsWith('/academic/subjects/50')));
 });
