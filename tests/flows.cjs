@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 41011)
-Total output lines: 2147
-
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
@@ -735,7 +732,566 @@ test('uniformes usa nomes completos, sugestões e baixa estoque sem vínculo man
   await page.locator('#uniform-form [name="size"]').fill('M');
   await page.locator('#uniform-form [name="quantity"]').fill('2');
   await page.locator('#uniform-form button[type="submit"]').click();
-…11011 tokens truncated…selects.nth(0).selectOption({label:'Esmeralda'});
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('registrada'));
+  const write=writes.find(item=>item.path.endsWith('/students/1/uniforms'));assert.ok(write);
+  assert.deepEqual(JSON.parse(write.body),{item:'Camiseta',size:'M',quantity:2,enrollment:null,notes:''});
+});
+test('uniformes sem estoque não inventa itens nem tamanhos',async()=>{
+  await page.route('**/api/v1/units/1/stock/items',route=>route.fulfill({status:200,contentType:'application/json',body:'[]'}));
+  await open('uniformes');
+  await page.locator('[data-open-uniform]').click();
+  assert.equal(await page.locator('#uniform-item-options option').count(),0);
+  assert.equal(await page.locator('#uniform-size-options option').count(),0);
+});
+test('estoque avisa uniformes aguardando autorização e materiais têm destinação',async()=>{
+  await page.route('**/api/v1/units/1/uniforms',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:81,studentName:'Ana Aluna',item:'Camiseta',size:'M',quantity:1,status:'Solicitado',requestedOn:'2026-11-01'}])}));
+  await page.route('**/api/v1/units/1/stock/items',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([1,2,3,4].map(id=>({id,name:`Material ${id}`,measure:'Unidade',code:`MAT-${id}`,balance:id,variations:[]})))}));
+  await page.setViewportSize({width:1440,height:900});
+  await open('almoxarifado');
+  const stockFilter=page.locator('#stock-heading-filter');
+  const since=await stockFilter.locator('[name="from"]').boundingBox();
+  const until=await stockFilter.locator('[name="to"]').boundingBox();
+  const addItem=await page.locator('[data-open-item]').boundingBox();
+  const printStock=await page.locator('.page-heading-actions [data-print-report]').boundingBox();
+  assert.equal(await stockFilter.locator('select').count(),0);
+  const center=box=>box.y+box.height/2;
+  assert.ok(until.x>since.x+since.width&&printStock.x>addItem.x+addItem.width);
+  for(const date of [since,until]){
+    assert.ok(Math.abs(center(date)-center(addItem))<2,'datas e botões no mesmo eixo');
+    assert.ok(Math.abs(date.height-addItem.height)<2,'datas e botões com a mesma altura');
+  }
+  assert.equal(await page.locator('.stock-summary').evaluate(element=>getComputedStyle(element).gridTemplateColumns.split(' ').length),4);
+  await page.waitForFunction(()=>document.querySelector('#notification-badge')?.textContent==='1');
+  assert.match(await page.locator('#notification-summary').innerText(),/1 solicitação\(ões\) de uniforme aguardando autorização/);
+  assert.equal(await page.locator('#notification-badge').isVisible(),true);
+  await page.locator('#notification-bell').click();
+  const panel=page.locator('#notification-panel');
+  assert.match(await panel.innerText(),/1 solicitação\(ões\) de uniforme aguardando autorização/);
+  assert.equal(await panel.locator('a').getAttribute('href'),'#almoxarifado?tab=solicitacoes');
+  await go('almoxarifado?tab=solicitacoes');
+  assert.match(await page.locator('#app table').innerText(),/Aguardando autorização/);
+  await page.setViewportSize({width:390,height:844});
+  await go('almoxarifado?tab=estoque');
+  assert.equal(await page.locator('.stock-summary').evaluate(element=>getComputedStyle(element).gridTemplateColumns.split(' ').length),1);
+  assert.equal(await page.locator('.stock-data-table tbody tr').first().evaluate(element=>getComputedStyle(element).gridTemplateColumns.split(' ').length),1);
+  await page.setViewportSize({width:1440,height:900});
+  await go('materiais');
+  assert.deepEqual(await page.locator('#item-form [name="audience"] option').allTextContents(),['Para alunos','Uso interno','Geral']);
+});
+test('uniformes usa ícones para entregar e devolver',async()=>{
+  await page.route('**/api/v1/units/1/uniforms',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:71,studentName:'Ana Aluna',item:'Camiseta',size:'M',quantity:1,status:'Solicitado',requestedOn:'2026-11-01'},
+    {id:72,studentName:'Beto Aluno',item:'Calça',size:'G',quantity:1,status:'Entregue',requestedOn:'2026-11-02',deliveredOn:'2026-11-03'}
+  ])}));
+  await open('uniformes');
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Registrar solicitação','Imprimir uniformes']);
+  assert.equal(await page.locator('#uniform-form button[type="submit"]').getAttribute('aria-label'),'Solicitar');
+  assert.equal((await page.locator('#uniform-form button[type="submit"]').innerText()).trim(),'Solicitar');
+  assert.equal(await page.locator('#uniform-form input[name="student"][role="combobox"][data-system-list-id="uniform-student-options"]').count(),1);
+  assert.equal(await page.locator('#uniform-form input[name="item"][role="combobox"][data-system-list-id="uniform-item-options"]').count(),1);
+  assert.equal(await page.locator('#uniform-form input[name="size"][role="combobox"][data-system-list-id="uniform-size-options"]').count(),1);
+  const table=page.locator('#app table');
+  assert.equal(await table.locator('[data-uniform-status="71"][data-status="Entregue"]').getAttribute('aria-label'),'Entregar uniforme de Ana Aluna');
+  assert.equal(await table.locator('[data-uniform-status="72"][data-status="Devolvido"]').getAttribute('title'),'Devolver');
+  assert.equal(await table.locator('[data-uniform-status]').evaluateAll(buttons=>buttons.every(button=>button.querySelector('svg'))),true);
+  assert.equal(await table.locator('[data-uniform-delete]').count(),2);
+  assert.equal(await table.locator('[data-uniform-swap]').count(),2);
+  await table.locator('[data-uniform-swap="71"]').click();
+  const swapDialog=page.locator('#uniform-swap-dialog');
+  assert.equal(await swapDialog.evaluate(element=>element.open),true);
+  assert.equal(await swapDialog.locator('[name="item"]').inputValue(),'Camiseta');
+  assert.equal(await swapDialog.locator('[name="size"]').inputValue(),'M');
+  assert.equal(await swapDialog.locator('button[type="submit"]').getAttribute('aria-label'),'Alterar');
+  assert.match(page.url(),/modal=editar-uniforme-71/);
+  await swapDialog.locator('[name="size"]').fill('P');
+  await swapDialog.locator('[name="quantity"]').fill('2');
+  await swapDialog.locator('button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Uniforme alternado.'));
+  const swapWrite=writes.filter(item=>item.path.endsWith('/uniforms/71')).at(-1);assert.ok(swapWrite);
+  assert.deepEqual(JSON.parse(swapWrite.body),{item:'Camiseta',size:'P',quantity:2});
+  await table.locator('[data-uniform-delete="71"]').click();
+  await page.getByRole('dialog',{name:'Excluir solicitação'}).getByRole('button',{name:'Excluir solicitação'}).click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Solicitação de uniforme excluída.'));
+  assert.ok(writes.some(item=>item.path.endsWith('/uniforms/71')));
+  await open('uniformes?modal=editar-devolucao-72');
+  const returnDialog=page.locator('#uniform-return-dialog[open]');
+  await returnDialog.waitFor();
+  assert.match(await returnDialog.innerText(),/Beto Aluno/);
+  const stateField=await returnDialog.locator('[name="conditionOnReturn"]').boundingBox();
+  const notesField=await returnDialog.locator('[name="notes"]').boundingBox();
+  assert.ok(notesField.y>stateField.y+stateField.height,'observações abaixo do estado do item');
+  assert.ok(Math.abs(stateField.width-notesField.width)<2,'campos ocupam a mesma largura');
+  await returnDialog.getByRole('button',{name:'Cancelar'}).click();
+  await page.waitForFunction(()=>!location.search.includes('modal='));
+});
+test('materiais cadastram variações até 50',async()=>{
+  await open('materiais');
+  await page.locator('[data-open-item]').click();
+  const field=page.locator('#item-form [data-variations-field]');
+  assert.equal(await field.isHidden(),true);
+  await page.locator('#item-form [data-variations-toggle]').check();
+  assert.equal(await field.isVisible(),true);
+  assert.equal(await page.locator('#item-form [name="code"]').getAttribute('readonly'),'');
+  await page.locator('#item-form [name="name"]').fill('Camiseta infantil');
+  await page.locator('#item-form [name="measure"]').selectOption('Unidade');
+  const variationEntry=field.locator('.tag-entry-input');
+  for(let i=1;i<=51;i++){
+    await variationEntry.fill(`V${i}`);
+    await variationEntry.press('Enter');
+  }
+  await page.locator('#item-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('salvo'));
+  const itemWrite=writes.find(item=>item.path.endsWith('/stock/items'));assert.ok(itemWrite);
+  const variations=JSON.parse(itemWrite.body).variations;
+  assert.equal(variations.length,50);assert.equal(variations[0],'V1');assert.equal(variations.at(-1),'V50');
+});
+test('estoque cadastra material com variações dentro da movimentação',async()=>{
+  await open('almoxarifado?tab=movimentos');
+  await page.locator('[data-open-stock-movement]').click();
+  await page.locator('#inline-item').click();
+  const inline=page.locator('dialog.inline-item-dialog');
+  assert.equal(await inline.locator('[data-variations-field]').isHidden(),true);
+  await inline.locator('[data-variations-toggle]').check();
+  assert.equal(await inline.locator('[name="code"]').getAttribute('readonly'),'');
+  assert.equal(await inline.locator('[name="code"]').getAttribute('placeholder'),'Gerado automaticamente');
+  await inline.locator('[name="name"]').fill('Blusa');
+  await inline.locator('[name="measure"]').selectOption('Unidade');
+  const variationEntry=inline.locator('[data-variations-field] .tag-entry-input');
+  await variationEntry.fill('Único');
+  await variationEntry.press('Enter');
+  await inline.getByRole('button',{name:'Salvar material'}).click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('cadastrado'));
+  assert.equal(await inline.locator('[name="code"]').inputValue(),'MAT-7Q4K');
+  const inlineWrite=writes.filter(item=>item.path.endsWith('/stock/items')).at(-1);assert.ok(inlineWrite);
+  assert.deepEqual(JSON.parse(inlineWrite.body).variations,['Único']);
+  assert.equal(JSON.parse(inlineWrite.body).code,'');
+});
+test('pendência de documento não exige arquivo fictício',async()=>{
+  await open('documentos-aluno?student=2');
+  assert.equal(await page.locator('[data-expectation]').count(),2);
+  assert.deepEqual(await page.locator('#app table').first().locator('thead th').allTextContents(),['Documento esperado','Aplicação','Situação','Ações']);
+  await page.locator('[data-expectation][data-status="Não entregue"]').click();
+  await page.getByRole('dialog',{name:'Registrar pendência'}).getByRole('button',{name:'Registrar'}).click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Pendência registrada.');
+  const toastStyle=await page.locator('#toast').evaluate(element=>{const style=getComputedStyle(element);return{color:style.color,background:style.backgroundColor};});
+  assert.equal(toastStyle.color,'rgb(255, 255, 255)');
+  const [red,green,blue]=toastStyle.background.match(/\d+/g).map(Number);
+  assert.ok(red<60&&green<60&&blue<60,'toast deve ter fundo escuro');
+  const write=writes.find(item=>item.path.endsWith('/document-expectations'));assert.ok(write);assert.equal(JSON.parse(write.body).status,'Não entregue');
+  await page.locator('[data-expectation][data-status="Dispensado"]').click();
+  const dispenseDialog=page.getByRole('dialog',{name:'Registrar dispensa'});
+  await dispenseDialog.getByLabel('Motivo da dispensa').fill('Documento não se aplica');
+  await dispenseDialog.getByRole('button',{name:'Registrar'}).click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Dispensa registrada.');
+  const dispense=writes.filter(item=>item.path.endsWith('/document-expectations')).at(-1);assert.ok(dispense);assert.deepEqual(JSON.parse(dispense.body),{requirement:1,status:'Dispensado',notes:'Documento não se aplica'});
+});
+test('saúde distingue desconhecimento e ausência declarada',async()=>{
+  await open('alunos?student=2&edit=1');assert.equal(await page.locator('[name="allergiesState"]').inputValue(),'Não informado');assert.equal(await page.locator('[name="allergies"]').isDisabled(),true);
+  await page.evaluate(()=>{let node=document.querySelector('[name="allergiesState"]');while(node){if(node.tagName==='DETAILS')node.open=true;node=node.parentElement;}});await page.locator('[name="allergiesState"]').selectOption('Descrição informada');assert.equal(await page.locator('[name="allergies"]').isDisabled(),false);
+});
+test('galeria e eventos usam modais, agrupamento e seleção de evento',async()=>{
+  const events=[{id:70,title:'Festa Junina',startsAt:'2026-06-01T10:00',location:'Pátio',status:'PLANEJADO',checklist:'Som'},{id:71,title:'Mostra Cultural',startsAt:'2026-09-10T09:00',location:'Auditório',status:'PLANEJADO',checklist:''}];
+  await page.route('**/events',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(events)}));
+  await page.route('**/gallery*',route=>{
+    if(route.request().method()==='POST'){writes.push({path:route.request().url(),body:route.request().postData()});return route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:90})});}
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+      {id:80,title:'Foto da festa',mediaType:'IMAGE',eventId:70,eventTitle:'Festa Junina',eventDate:'2026-06-01',hasFile:true,url:''},
+      {id:81,title:'Vídeo da mostra',mediaType:'VIDEO',eventId:71,eventTitle:'Mostra Cultural',eventDate:'2026-09-10',hasFile:false,url:'https://example.com/video.mp4'}
+    ])});
+  });
+  await open('galeria');
+  assert.equal(await page.locator('.gallery-group').count(),2);
+  assert.equal(await page.locator('#app #gallery-event-filter-form').count(),1);
+  await page.locator('[data-open-gallery]').click();
+  assert.equal(await page.locator('#gallery-dialog').evaluate(dialog=>dialog.open),true);
+  assert.match(await page.locator('#gallery-form input[type="file"]').getAttribute('accept'),/video/);
+  await page.locator('#gallery-form [name="title"]').fill('Novo vídeo');
+  await page.locator('#gallery-form [name="eventId"]').selectOption('70');
+  await page.locator('#gallery-form [name="mediaType"]').selectOption('VIDEO');
+  await page.locator('#gallery-form [name="url"]').fill('https://example.com/novo.mp4');
+  await page.locator('#gallery-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Mídia adicionada'));
+  const galleryWrite=writes.find(item=>item.path.endsWith('/gallery'));assert.ok(galleryWrite);assert.match(galleryWrite.body,/name="mediaType"\r?\n\r?\nVIDEO/);
+  await open('eventos');
+  await page.locator('[data-open-event]').waitFor();
+  assert.equal(await page.locator('[data-open-event]').count(),1);
+  await page.locator('[data-open-event]').click();
+  assert.equal(await page.locator('#event-dialog').evaluate(dialog=>dialog.open),true);
+  await page.locator('[data-close-event]').first().click();
+  await page.locator('[data-edit-event="70"]').click();
+  assert.equal(await page.locator('#event-form [name="title"]').inputValue(),'Festa Junina');
+});
+
+test('educadores cadastram por modal com ações no título',async()=>{
+  await page.route('**/api/v1/units/1/people',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([...people,{id:80,unit:1,name:'Pessoa Nova',birth:'1990-01-01',category:'Funcionário',phone:'',email:''}])}));
+  await open('anos?tab=educadores');
+  await page.locator('[data-open-educator]').click();
+  const options=await page.locator('#educator-form [name="person"] option').allTextContents();
+  assert.ok(options.some(text=>text.includes('Pessoa Nova')));
+  await page.locator('#educator-form [name="person"]').selectOption('80');
+  await page.locator('#educator-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('educador'));
+  const roleWrite=writes.find(item=>item.path.endsWith('/people/80/role'));assert.ok(roleWrite);assert.deepEqual(JSON.parse(roleWrite.body),{role:'Professor'});
+});
+test('todos os modais usam o mesmo padrão de 90% da viewport',async()=>{
+  const expected=page.viewportSize().width*0.9;
+  await open('unidades');
+  await page.locator('[data-print-report]').first().click();
+  const print=page.locator('dialog.print-dialog');
+  await print.waitFor();
+  const printBox=await print.boundingBox();
+  assert.ok(Math.abs(printBox.width-expected)<=1,`impressão: ${printBox.width}px`);
+  await print.locator('.modal-cancel').first().click();
+  await print.waitFor({state:'detached'});
+  await open('pessoas');
+  await page.locator('[data-change-role]').first().click();
+  const role=page.locator('dialog.role-dialog');
+  await role.waitFor();
+  const roleBox=await role.boundingBox();
+  assert.ok(Math.abs(roleBox.width-expected)<=1,`papel: ${roleBox.width}px esperado ${expected}px viewport ${page.viewportSize().width}px`);
+  await role.locator('[data-cancel]').first().click();
+});
+test('todas as áreas abrem sem erro de execução',async()=>{
+ await open('inicio');
+ for(const route of ['unidades','pessoas','alunos','prematriculas','matriculas','historico-unidade','documentos-aluno','uniformes','config-matriculas','anos','turmas','disciplinas','diario','registros','resultados','materiais','almoxarifado','conexao']){
+  await go(route);assert.equal(await page.locator('#app .operation-error').count(),0,route);assert.doesNotMatch(await page.locator('#app h1').innerText(),/Não foi possível/);assert.doesNotMatch(await page.locator('#app').innerText(),/cód\./,route);assert.equal(await page.locator('#app .status').count(),0,route);assert.deepEqual(errors,[],route);
+ }
+ if(process.env.ASU_SCREENSHOT){await go('alunos?student=2');await page.screenshot({path:process.env.ASU_SCREENSHOT,fullPage:true});}
+});
+test('unidades usa cadastro em modal e ações de ícone no cabeçalho',async()=>{
+  await open('unidades');
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Cadastrar unidade','Imprimir unidades']);
+  assert.equal(await page.locator('#app > #unit-form').count(),0);
+  const dialog=page.locator('#unit-dialog');
+  assert.equal(await dialog.evaluate(element=>element.open),false);
+  await page.locator('[data-open-unit]').click();
+  assert.deepEqual(errors,[]);
+  assert.equal(await dialog.evaluate(element=>element.open),true);
+  assert.equal(await page.locator('#unit-dialog-title').innerText(),'Cadastrar unidade');
+  await page.locator('#unit-form [name="name"]').fill('Unidade Nova');
+  await page.locator('#unit-form [name="address"]').fill('Rua A');
+  await page.locator('#unit-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Unidade salva.');
+  const created=writes.find(item=>item.path==='/api/v1/units'&&JSON.parse(item.body).name==='Unidade Nova');assert.ok(created);
+  await page.locator('[data-edit-unit="1"]').click();
+  assert.equal(await dialog.evaluate(element=>element.open),true);
+  assert.equal(await page.locator('#unit-dialog-title').innerText(),'Editar unidade');
+  assert.equal(await page.locator('#unit-form [name="name"]').inputValue(),'Unidade A');
+  await page.locator('#unit-form [name="name"]').fill('Unidade A2');
+  await page.locator('#unit-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Unidade salva.');
+  const updated=writes.find(item=>item.path==='/api/v1/units/1');assert.ok(updated);assert.equal(JSON.parse(updated.body).name,'Unidade A2');
+});
+test('anos letivos e turmas usam cadastro em modal e ações de ícone',async()=>{
+  await open('anos');
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Cadastrar ano letivo','Imprimir anos letivos']);
+  assert.equal(await page.locator('#app > #year-form').count(),0);
+  await page.locator('[data-open-year]').click();
+  const yearDialog=page.locator('#year-dialog');
+  assert.equal(await yearDialog.evaluate(element=>element.open),true);
+  await page.locator('#year-form [name="name"]').fill('2028');
+  await page.locator('#year-form [name="minGrade"]').fill('6');
+  await page.locator('#year-form [name="minAttendance"]').fill('75');
+  await page.locator('#year-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Registro salvo com sucesso.');
+  await yearDialog.waitFor({state:'hidden'});
+  const yearWrite=writes.find(item=>item.path.endsWith('/academic/years'));assert.ok(yearWrite);assert.equal(JSON.parse(yearWrite.body).name,'2028');
+  await page.waitForTimeout(1300);
+  await go('turmas');
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Cadastrar turma','Imprimir turmas']);
+  assert.equal(await page.locator('#app > #class-form').count(),0);
+  await page.locator('[data-open-class]').click();
+  const classDialog=page.locator('#class-dialog');
+  assert.equal(await classDialog.evaluate(element=>element.open),true);
+  await page.locator('#class-form [name="name"]').fill('Grupo B');
+  await page.locator('#class-form [name="shift"]').fill('Tarde');
+  await page.locator('#class-form [name="capacity"]').fill('12');
+  await page.locator('#class-form [name="year"]').selectOption('10');
+  await page.locator('#class-form [name="evaluationModes"]').fill('Notas, Frequência');
+  await page.locator('#class-form button[type="submit"]').click();
+  await classDialog.waitFor({state:'hidden'});
+  const classWrite=writes.find(item=>item.path.endsWith('/academic/classes'));assert.ok(classWrite);assert.equal(JSON.parse(classWrite.body).name,'Grupo B');
+});
+test('configuração de matrículas permite editar o processo',async()=>{
+  const config={unit:1,year:10,portalEnabled:true,reenrollmentEnabled:true,financialStageRequired:false,documentsRequiredBeforeApproval:true,instructions:'Instruções atuais',terms:'Termos atuais',updatedAt:'2026-11-30T12:00:00Z'};
+  const phaseFixture=[{id:71,unit:1,year:10,name:'Cadastro',phaseType:'Cadastro',position:1,required:true,active:true},{id:72,unit:1,year:10,name:'Documentos',phaseType:'Documentos',position:2,required:true,active:true}];
+  const documentFixture=[{id:81,name:'Certidão de nascimento',appliesTo:'Aluno',required:true,active:true,notes:'Cópia legível'},{id:82,name:'Autorização de imagem',appliesTo:'Matrícula',required:false,active:false,notes:''}];
+  const settingsResponse=(fixture,route)=>{const req=route.request();if(req.method()!=='GET')writes.push({path:new URL(req.url()).pathname,body:req.postData()});return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(fixture)});};
+  await page.route('**/enrollment-settings/10/phases',route=>settingsResponse(phaseFixture,route));
+  await page.route('**/enrollment-settings/10',route=>settingsResponse(config,route));
+  await page.route('**/required-documents',route=>settingsResponse(documentFixture,route));
+  await open('config-matriculas');
+  assert.equal(await page.locator('.settings-stat').count(),0);
+  assert.equal(await page.locator('.settings-count').count(),0);
+  assert.doesNotMatch(await page.locator('#app').innerText(),/Defina quando as inscrições ficam disponíveis|Organize a ordem da análise|Defina o que precisa ser apresentado|\d+\s+ativ[ao]s?\b/);
+  assert.equal(await page.locator('.settings-phase').count(),2);
+  assert.equal(await page.locator('.settings-document').count(),2);
+  assert.equal(await page.locator('.settings-aside').count(),0);
+  assert.doesNotMatch(await page.locator('#app').innerText(),/Visão geral|Dica|Ainda não salvo|As alterações valem/);
+  assert.equal(await page.locator('#settings-year-filter button').count(),0);
+  assert.equal(await page.locator('#settings-year-filter label').count(),0);
+  assert.equal(await page.locator('#settings-year-filter [name="year"]').getAttribute('aria-label'),'Ano letivo');
+  assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Adicionar fase','Imprimir configuração de matrículas']);
+  await page.locator('.settings-switch-row').filter({hasText:'Portal de pré-matrícula'}).click();
+  assert.equal(await page.locator('#enrollment-settings-form input[name="portalEnabled"]').isChecked(),false);
+  await page.getByRole('button',{name:'Salvar configurações'}).click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Configurações salvas'));
+  const saved=writes.find(item=>item.path.endsWith('/enrollment-settings/10'));assert.ok(saved);assert.equal(JSON.parse(saved.body).portalEnabled,false);
+  await page.getByRole('button',{name:'Nova fase'}).click();
+  assert.equal(await page.locator('#phase-dialog').evaluate(element=>element.open),true);
+  assert.equal(await page.locator('#phase-form').isVisible(),true);
+  assert.equal(await page.locator('#phase-form [name="position"]').inputValue(),'3');
+  await page.locator('#phase-form [name="name"]').fill('Entrevista');
+  await page.locator('#phase-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Registro salvo'));
+  const phaseWrite=writes.find(item=>item.path.endsWith('/phases'));assert.ok(phaseWrite);assert.deepEqual(JSON.parse(phaseWrite.body),{name:'Entrevista',phaseType:'Cadastro',position:3,required:true,active:true});
+  assert.equal(await page.locator('[data-phase-active="71"]').getAttribute('aria-label'),'Desativar fase Cadastro');
+  await page.locator('[data-phase-active="71"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Fase desativada'));
+  const phaseToggle=writes.filter(item=>item.path.endsWith('/phases/71')).at(-1);assert.ok(phaseToggle);assert.deepEqual(JSON.parse(phaseToggle.body),{name:'Cadastro',phaseType:'Cadastro',position:1,required:true,active:false});
+  await page.getByRole('button',{name:'Novo documento'}).click();
+  assert.equal(await page.locator('#required-document-dialog').evaluate(element=>element.open),true);
+  assert.equal(await page.locator('#required-document-form').isVisible(),true);
+  await page.locator('#required-document-form [name="name"]').fill('RG');
+  await page.locator('#required-document-form button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Registro salvo'));
+  const documentWrite=writes.find(item=>item.path.endsWith('/required-documents'));assert.ok(documentWrite);assert.deepEqual(JSON.parse(documentWrite.body),{name:'RG',appliesTo:'Aluno',notes:'',required:true,active:true});
+  assert.equal(await page.locator('[data-requirement-required="81"]').getAttribute('aria-label'),'Tornar documento opcional');
+  assert.equal(await page.locator('[data-requirement-active="81"]').getAttribute('aria-label'),'Desativar documento');
+  assert.equal(await page.locator('[data-requirement-required="82"]').getAttribute('aria-label'),'Tornar documento obrigatório');
+  assert.equal(await page.locator('[data-requirement-active="82"]').getAttribute('aria-label'),'Ativar documento');
+  await page.locator('[data-requirement-required="81"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('opcional'));
+  const optionalWrite=writes.filter(item=>item.path.endsWith('/required-documents/81')).at(-1);assert.ok(optionalWrite);assert.deepEqual(JSON.parse(optionalWrite.body),{name:'Certidão de nascimento',appliesTo:'Aluno',required:false,active:true,notes:'Cópia legível'});
+  await page.locator('[data-requirement-active="81"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('desativado'));
+  const inactiveWrite=writes.filter(item=>item.path.endsWith('/required-documents/81')).at(-1);assert.ok(inactiveWrite);assert.deepEqual(JSON.parse(inactiveWrite.body),{name:'Certidão de nascimento',appliesTo:'Aluno',required:true,active:false,notes:'Cópia legível'});
+  const assertPlusOnTitleAxis=async(card,action)=>{const titleBox=await page.locator(`${card} h2`).boundingBox();const plusBox=await page.locator(`${card} ${action}`).boundingBox();assert.ok(titleBox&&plusBox);assert.ok(Math.abs(titleBox.y+titleBox.height/2-(plusBox.y+plusBox.height/2))<=12,'+ deve ficar próximo ao eixo do título');};
+  const assertSettingsPlusButtons=async()=>{await assertPlusOnTitleAxis('#settings-phases','[data-open-phase-modal]');await assertPlusOnTitleAxis('#settings-documents','[data-open-required-document]');};
+  await assertSettingsPlusButtons();
+  await page.setViewportSize({width:1280,height:844});
+  await page.locator('#settings-year-filter [name="year"]').selectOption('11');
+  await page.waitForFunction(()=>location.search.includes('year=11'));
+});
+test('ações do título permanecem no mesmo eixo em desktop',async()=>{
+  const cases=[['pessoas','Pessoas'],['alunos','Participantes'],['prematriculas','Pré-matrículas'],['matriculas','Matrículas'],['disciplinas','Matérias'],['historico-unidade','Histórico'],['documentos-aluno','Documentos'],['documentos-aluno?student=2','Documentos'],['uniformes','Uniformes'],['almoxarifado','Estoque'],['unidades','Unidades'],['anos','Anos letivos'],['turmas','Turmas']];
+  for(const width of [1280]){
+    await page.setViewportSize({width,height:844});
+    await open('inicio');
+    for(const [route,label] of cases){
+      await go(route);
+      const title=page.locator('.page-heading h1'),actions=page.locator('.page-heading-actions');
+      assert.equal(await actions.count(),1,`${route}@${width}`);
+      const titleBox=await title.boundingBox(),actionsBox=await actions.boundingBox();
+      assert.ok(titleBox&&actionsBox,route);
+      assert.ok(actionsBox.y<titleBox.y+titleBox.height&&actionsBox.y+actionsBox.height>titleBox.y,`${route}@${width}: ações fora do eixo do título`);
+      assert.ok(actionsBox.x>=titleBox.x,`${route}@${width}: ações antes do título`);
+      assert.ok(actionsBox.x+actionsBox.width<=width,`${route}@${width}: ações ultrapassam a tela`);
+      assert.match((await title.innerText()).trim(),new RegExp(`^${label}`),`${route}@${width}`);
+    }
+  }
+});
+test('cancelar análise de inscrição interrompe a operação',async()=>{
+ await page.route('**/enrollment-applications',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:90,year:10,studentName:'Participante',kind:'Nova matrícula',yearName:'2026',guardianName:'Contato',guardianPhone:'',status:'Recebida'}])}));
+ await open('prematriculas');await page.locator('[data-open-application-review]').first().click();await page.locator('[data-cancel-application-review]').click();assert.equal(writes.length,0);
+});
+test('transferências e rematrícula abrem pela URL e solicitam uma única confirmação',async()=>{
+ const destinations=[
+   {...classes[0],id:21,name:'Nova turma',groupName:'Nova turma'},
+   {...classes[0],id:22,year:11,yearName:'2027',name:'Novo período',groupName:'Novo período'}
+ ];
+ await page.route('**/units/1/academic/classes',route=>route.fulfill({json:[...classes,...destinations]}));
+ await page.route('**/units/2/academic/classes',route=>route.fulfill({json:[{...classes[0],id:23,unit:2,name:'Turma destino',groupName:'Turma destino'}]}));
+ const scenarios=[
+   {operation:'class-transfer-form',id:21,path:'class-transfer'},
+   {operation:'reenrollment-form',id:22,path:'reenrollment'},
+   {operation:'unit-transfer-form',id:23,path:'unit-transfer',unit:2}
+ ];
+ for(const scenario of scenarios){
+   await open(`matriculas?modal=matricula-30-${scenario.operation}`);
+   const card=page.locator('#enrollment-action-card[open]');
+   await card.waitFor();
+   assert.equal(await card.locator('button[type=submit]').count(),0);
+   const choose=async()=>{
+     if(scenario.unit)await card.locator('[name=destinationUnit]').selectOption(String(scenario.unit));
+     await card.locator('[name=destinationClass]').selectOption(String(scenario.id));
+   };
+   await choose();
+   const confirmation=page.locator('.confirm-action-dialog[open]');
+   await confirmation.getByRole('button',{name:'Cancelar'}).click();
+   assert.equal(writes.length,0);
+   await page.waitForFunction(()=>document.querySelector('#enrollment-action-card [name=destinationClass]')?.value==='');
+   await choose();
+   await confirmation.getByRole('button',{name:'Confirmar operação'}).click();
+   await card.waitFor({state:'detached'});
+   const write=writes.pop();
+   assert.ok(write.path.endsWith(`/30/${scenario.path}`));
+   assert.deepEqual(JSON.parse(write.body),{...(scenario.unit?{destinationUnit:scenario.unit}:{}),destinationClass:scenario.id});
+   await page.waitForFunction(()=>!location.search.includes('modal='));
+ }
+ assert.deepEqual(errors,[]);
+});
+test('gerar convite não registra envio por email ou WhatsApp',async()=>{
+ await page.route('**/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([...classes,{...classes[0],id:21,year:11,yearName:'2027',name:'Grupo B'}])}));
+ await open('matriculas');
+ await page.locator('[data-enrollment-actions]').click();
+ const card=page.locator('#enrollment-action-card');await card.waitFor();
+ await card.locator('[data-enrollment-operation="invitation-form"]').click();
+ await card.locator('[name="destinationClass"]').selectOption('21');
+ await card.getByRole('button',{name:'Gerar link de rematrícula'}).click();
+ await card.getByLabel('Link do convite').waitFor();
+ assert.match(await card.getByLabel('Link do convite').inputValue(),/\/rematricula\?token=test-token$/);
+ assert.equal(writes.filter(write=>write.path.endsWith('/sent')).length,0);assert.equal(writes.filter(write=>write.path.endsWith('/reenrollment-invitations')).length,1);
+});
+test('turmas cadastra variações de classe em uma única operação',async()=>{
+  await open('turmas');
+  await page.locator('[data-open-class]').click();
+  const dialog=page.locator('#class-dialog');
+  await dialog.locator('[name="year"]').selectOption('10');
+  await dialog.locator('[name="name"]').fill('Esmeralda');
+  await dialog.locator('[name="shift"]').fill('Tarde');
+  await dialog.locator('[name="capacity"]').fill('20');
+  await dialog.locator('[name="evaluationModes"]').fill('Notas, Frequência');
+  await dialog.locator('[name="variations"]').fill('A, B');
+  await dialog.locator('button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Turma cadastrada.');
+  const write=writes.find(item=>item.path.endsWith('/academic/classes'));
+  assert.ok(write);
+  const payload=JSON.parse(write.body);
+  assert.equal(payload.name,'Esmeralda');
+  assert.deepEqual(payload.variations,['A','B']);
+  assert.deepEqual(payload.evaluationModes,['Notas','Frequência']);
+  assert.equal(payload.year,10);
+});
+
+test('modal de turma remove curso, etapa e nível e usa vagas',async()=>{
+  await open('turmas');
+  await page.locator('[data-open-class]').click();
+  const dialog=page.locator('#class-dialog');
+  assert.equal(await dialog.locator('[name="course"]').count(),0);
+  assert.equal(await dialog.locator('[name="stage"]').count(),0);
+  assert.equal(await dialog.locator('[name="grade"]').count(),0);
+  assert.equal(await dialog.locator('[name="capacity"]').count(),1);
+  assert.match(await dialog.innerText(),/Vagas/);
+  assert.equal(await dialog.locator('[data-variations-toggle]').count(),0);
+  assert.equal(await dialog.locator('[name="variations"]').count(),1);
+  assert.equal(await dialog.locator('[name="variations"]').isVisible(),true);
+  assert.match(await dialog.innerText(),/Separe por vírgula/);
+  assert.equal(await dialog.locator('[name="evaluationMode"]').count(),0);
+  assert.equal(await dialog.locator('fieldset.mode-picker').count(),0);
+  assert.equal(await dialog.locator('[name="evaluationModes"]').count(),1);
+  assert.equal(await dialog.locator('.evaluation-mode-field').count(),1);
+  const formBox=await dialog.locator('#class-form').boundingBox();
+  const comboBox=await dialog.locator('.combo-field').boundingBox();
+  assert.ok(comboBox.width>=formBox.width*0.9,'acompanhamento deve ocupar a largura do formulário');
+  assert.equal(await dialog.locator('[data-combo-toggle]').count(),1);
+  assert.equal(await dialog.locator('[data-combo-menu]').isVisible(),false);
+  await dialog.locator('[data-combo-toggle]').click();
+  assert.equal(await dialog.locator('[data-combo-menu]').isVisible(),true);
+  assert.equal(await dialog.locator('[data-combo-value]').count(),4);
+  await dialog.locator('[data-combo-value="Notas"]').click();
+  assert.equal(await dialog.locator('[name="evaluationModes"]').inputValue(),'Notas');
+  assert.match(await dialog.locator('.evaluation-mode-field').innerText(),/Acompanhamento padrão \* \(escolha 2 ou mais\)/);
+  assert.equal(await dialog.locator('.actions .modal-cancel').count(),1);
+  assert.equal(await dialog.locator('form > .modal-cancel').count(),0);
+  assert.deepEqual(await page.locator('#app table thead th').allTextContents(),['Turma','Classe','Ano','Turno','Ações']);
+});
+
+test('modal de turma exige duas formas de acompanhamento',async()=>{
+  await open('turmas');
+  await page.locator('[data-open-class]').click();
+  const dialog=page.locator('#class-dialog');
+  await dialog.locator('[name="year"]').selectOption('10');
+  await dialog.locator('[name="name"]').fill('Modalidade única');
+  await dialog.locator('[name="shift"]').fill('Tarde');
+  await dialog.locator('[name="capacity"]').fill('10');
+  await dialog.locator('[name="evaluationModes"]').fill('Notas');
+  await dialog.locator('button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('pelo menos duas'));
+  assert.equal(writes.filter(item=>item.path.endsWith('/academic/classes')).length,0);
+  assert.equal(await dialog.evaluate(element=>element.open),true);
+});
+test('edição de turma exibe e envia as variações existentes',async()=>{
+  await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:20,unit:1,year:10,yearName:'2026',name:'Esmeralda A',groupName:'Esmeralda',section:'A',shift:'Tarde',capacity:10,occupied:1,available:9,evaluationMode:'Notas, Frequência',evaluationModes:['Notas','Frequência']},
+    {id:21,unit:1,year:10,yearName:'2026',name:'Esmeralda B',groupName:'Esmeralda',section:'B',shift:'Tarde',capacity:10,occupied:0,available:10,evaluationMode:'Notas, Frequência',evaluationModes:['Notas','Frequência']}
+  ])}));
+  await open('turmas');
+  assert.equal(await page.locator('#app table tbody tr').count(),2);
+  assert.match(await page.locator('#app table tbody tr').first().innerText(),/Esmeralda/);
+  assert.match(await page.locator('#app table tbody tr').first().innerText(),/2026/);
+  await page.locator('[data-edit-academic="20"]').click();
+  const dialog=page.locator('dialog[open]');
+  await dialog.waitFor();
+  assert.equal(await dialog.locator('.modal-cancel').count(),1);
+  assert.equal(await dialog.locator('.actions .modal-cancel').count(),1);
+  assert.equal(await dialog.locator('form > .modal-cancel').count(),0);
+  assert.equal(await dialog.locator('[data-variations-toggle]').count(),0);
+  assert.equal(await dialog.locator('[name="variations"]').inputValue(),'A, B');
+  assert.equal(await dialog.locator('[name="evaluationModes"]').inputValue(),'Notas, Frequência');
+  await dialog.locator('[name="variations"]').fill('A, B, C');
+  await dialog.locator('[name="evaluationModes"]').fill('Notas, Relatório narrativo');
+  await dialog.locator('button[type="submit"]').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Cadastro atualizado.');
+  const write=writes.filter(item=>item.path.endsWith('/academic/classes/20')).at(-1);
+  assert.ok(write);
+  assert.deepEqual(JSON.parse(write.body).variations,['A','B','C']);
+  assert.deepEqual(JSON.parse(write.body).evaluationModes,['Notas','Relatório narrativo']);
+});
+
+test('prévia do planejamento mostra seus dados e pode ser aberta pela URL',async()=>{
+  await page.route('**/api/v1/units/1/lesson-plans',route=>route.fulfill({json:[{
+    id:40,title:'Aula de frações',className:'Grupo A',subjectName:'Matemática',objective:'Comparar frações',status:'ENVIADO'
+  }]}));
+  await open('aulas?print=plan-40');
+  const dialog=page.locator('.print-dialog--plan[open]');
+  await dialog.waitFor();
+  assert.match(await dialog.locator('.print-sheet-plan').innerText(),/Comparar frações/);
+  await dialog.getByRole('button',{name:'Cancelar'}).click();
+  await page.waitForFunction(()=>!location.search.includes('print='));
+});
+test('planejamento não exibe aviso de matéria sem vínculo',async()=>{
+  await page.route('**/api/v1/units/1/academic/subjects',route=>route.fulfill({status:200,contentType:'application/json',body:'[]'}));
+  await open('aulas?new=1');
+  const text=await page.locator('#lesson-plan-dialog').innerText();
+  assert.doesNotMatch(text,/Não há opções disponíveis em Matéria/);
+  assert.equal(await page.locator('#lesson-plan-form').count(),1);
+});
+
+test('seleção de turma Esmeralda revela o campo classe A ou B',async()=>{
+  await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:20,unit:1,year:10,yearName:'2026',name:'Esmeralda A',groupName:'Esmeralda',section:'A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9},
+    {id:21,unit:1,year:10,yearName:'2026',name:'Esmeralda B',groupName:'Esmeralda',section:'B',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:0,available:10}
+  ])}));
+  await open('matriculas');
+  await page.getByRole('button',{name:'Nova matrícula'}).click();
+  const picker=page.locator('#enrollment-create-card .class-picker');
+  await picker.waitFor();
+  const selects=picker.locator('select');
+  assert.equal(await selects.count(),3);
+  assert.equal(await picker.locator('.class-picker-section').isVisible(),false);
+  await selects.nth(0).selectOption({label:'Esmeralda'});
+  assert.equal(await picker.locator('.class-picker-section').isVisible(),true);
+  const sectionOptions=await selects.nth(1).locator('option').allTextContents();
+  assert.deepEqual(sectionOptions,['A','B']);
+  await selects.nth(1).selectOption('21');
+  assert.equal(await selects.nth(2).inputValue(),'21');
+});
+
+test('planejamento de aulas exige a classe quando a turma tem variações',async()=>{
+  await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([
+    {id:20,unit:1,year:10,yearName:'2026',name:'Esmeralda A',groupName:'Esmeralda',section:'A',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:1,available:9},
+    {id:21,unit:1,year:10,yearName:'2026',name:'Esmeralda B',groupName:'Esmeralda',section:'B',course:'Matemática',stage:'',grade:'',shift:'Tarde',capacity:10,occupied:0,available:10}
+  ])}));
+  await open('aulas');
+  await page.locator('[data-open-lesson-plan]').click();
+  await page.locator('#lesson-plan-dialog').waitFor();
+  const picker=page.locator('#lesson-plan-form .class-picker');
+  await picker.waitFor();
+  const selects=picker.locator('select');
+  const section=picker.locator('.class-picker-section');
+  assert.equal(await section.isVisible(),false);
+  await selects.nth(0).selectOption({label:'Esmeralda'});
   assert.equal(await section.isVisible(),true);
   assert.equal(await selects.nth(1).evaluate(element=>element.required),true);
   await selects.nth(1).selectOption('21');
