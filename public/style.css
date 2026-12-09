@@ -899,6 +899,7 @@ dialog form label.person-photo-button { width: auto; }
 .person-dialog .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
 .person-dialog .form-grid > label { gap: 4px; color: var(--text-secondary); font-size: 10px; font-weight: 500; }
 .person-dialog .form-grid :is(input,select) { min-height: 34px; font-size: 10px; }
+.person-dialog .person-age-note { grid-column: 1 / -1; margin-top: -6px; color: var(--text-secondary); font-size: 11px; }
 .person-dialog .form-grid > label:has(input[name="email"]) { grid-column: 1 / -1; }
 .person-dialog:not(.person-create-dialog) .form-grid:has(#education-field:not([hidden])) > label:has(input[name="email"]) { grid-column: auto; }
 .person-dialog #education-field { min-width: 0; }
@@ -1012,33 +1013,31 @@ dialog form label.person-photo-button { width: auto; }
 #uniform-dialog #uniform-form > label { grid-column: 1 / -1; width: 100%; }
 #uniform-dialog #uniform-form .uniform-form-actions { grid-column: 1 / -1; width: 100%; margin: 0; }
 form.panel > label.variation-field { grid-column: 1 / -1; }
+dialog.print-dialog { box-sizing: border-box; width: 90vw; max-width: 90vw; height: min(90dvh, 900px); min-height: min(560px, 90dvh); max-height: 90dvh; padding: 20px 24px 16px; overflow: hidden; }
 .print-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 18px; }
 .print-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin: 0 !important; padding-bottom: 12px !important; border-bottom: 1px solid var(--separator) !important; }
 .print-dialog-heading > div { min-width: 0; }
 .print-dialog-heading h2 { margin: 0 0 3px; font-size: 16px; font-weight: 600; letter-spacing: -.015em; }
 .print-dialog-heading p { margin: 0; color: var(--text-tertiary); font-size: 10px; font-weight: 450; }
 .print-dialog-heading .icon-action { width: 26px; height: 26px; min-height: 26px; flex-basis: 26px; border-color: transparent; background: transparent; }
-.print-config { display: grid !important; grid-template-columns: minmax(0, 1.1fr) minmax(260px, .82fr); align-items: start; gap: 16px 24px !important; min-width: 0; }
+.print-config { display: grid !important; grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr) !important; grid-template-rows: minmax(0, 1fr) auto !important; align-items: stretch; gap: 16px 24px !important; min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
 .print-config-main { display: grid; align-content: start; gap: 12px; min-width: 0; }
 .print-title-field { gap: 5px; color: var(--text-secondary) !important; font-size: 10px !important; font-weight: 500 !important; }
 .print-title-field input { min-height: 36px; font-size: 11px; font-weight: 500; }
 .print-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .print-config-grid > label, .print-style-fieldset { min-width: 0; margin: 0; color: var(--text-secondary); font-size: 10px; font-weight: 500; }
 .print-config-grid select { min-height: 34px; font-size: 11px; }
-.print-accent-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-secondary); font-size: 10px; font-weight: 500; }
-.print-accent-field input[type="color"] { width: 42px; height: 30px; min-height: 30px; padding: 3px; border: 1px solid var(--separator-strong); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
-.print-meta-options { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
 .print-dialog .print-fieldset { min-width: 0; margin: 0; padding: 10px 0 0; border: 0; border-top: 1px solid var(--separator); border-radius: 0; background: transparent; }
 .print-dialog .print-fieldset legend { padding: 0 8px 0 0; color: var(--text); font-size: 10px; font-weight: 600; }
 .print-dialog .print-fieldset label:not(.print-option) { color: var(--text-secondary); font-size: 12px; font-weight: 550; }
 .print-style-fieldset { padding: 0; border: 0; }
 .print-style-fieldset legend { margin-bottom: 5px; color: var(--text-secondary); font-size: 10px; }
-.print-style-options { display: flex; min-height: 34px; overflow: hidden; border: 1px solid var(--separator-strong); border-radius: var(--radius-sm); background: var(--surface); }
+.print-style-options { display: flex; min-height: 34px; overflow: hidden; border: 1px solid var(--separator-strong); border-radius: var(--radius-sm); background: var(--surface); box-shadow: none; }
 .print-style-options label { display: grid; flex: 1 1 50%; place-items: center; min-width: 0; margin: 0; cursor: pointer; }
 .print-style-options label + label { border-left: 1px solid var(--separator); }
 .print-style-options input { position: absolute; width: 1px; height: 1px; min-width: 1px; min-height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; }
 .print-style-options span { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-secondary); font-size: 10px; }
-.print-style-options input:checked + span { background: var(--surface-tertiary); color: var(--text); font-weight: 600; }
+.print-style-options input:checked + span { background: var(--surface-tertiary); color: var(--text); font-weight: 600; box-shadow: none; }
 .print-style-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
 .print-dialog .print-style-options label { color: var(--text-secondary); font-size: 10px; font-weight: 500; }
 .print-option-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -1049,26 +1048,28 @@ form.panel > label.variation-field { grid-column: 1 / -1; }
 .print-option span { min-width: 0; overflow-wrap: anywhere; }
 .print-column-list { max-height: 164px; overflow: auto; padding-right: 4px; }
 .print-context-note { margin: 0; padding: 12px 14px; border-left: 3px solid var(--accent); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--accent-soft); color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
-.print-preview { position: sticky; top: 0; display: grid; align-content: start; gap: 9px; min-width: 0; padding: 12px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); }
+.print-preview { position: static; display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; gap: 9px; min-width: 0; min-height: 0; padding: 12px; overflow: hidden; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); }
 .print-preview-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: 10px; font-weight: 500; }
 .print-preview-count { color: var(--text-tertiary); font-size: 10px; font-weight: 500; text-align: right; }
-.print-sheet { display: grid; align-content: start; gap: 11px; width: min(100%, 300px); aspect-ratio: 210 / 297; justify-self: center; box-sizing: border-box; padding: var(--preview-margin, clamp(14px, 2vw, 24px)); overflow: hidden; border: 1px solid #dfe3e8; background: #fff; color: #1e293b; box-shadow: 0 8px 22px rgba(25, 38, 56, .12); transition: aspect-ratio .2s ease; }
-.print-sheet[data-orientation="landscape"] { width: min(100%, 340px); aspect-ratio: 297 / 210; }
-.print-sheet-brand { display: flex; align-items: center; gap: 5px; height: 8px; border-bottom: 1px solid #e5e9ef; }
+.print-sheet-viewport { min-width: 0; min-height: 0; padding: 0 28px 18px; overflow: auto; scrollbar-gutter: stable; }
+.print-sheet { display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr); align-content: stretch; gap: 11px; width: 100%; aspect-ratio: 210 / 297; justify-self: center; box-sizing: border-box; padding: var(--preview-margin, clamp(14px, 2vw, 24px)); overflow: hidden; border: 1px solid #dfe3e8; background: #fff; color: #1e293b; box-shadow: 0 8px 22px rgba(25, 38, 56, .12); }
+.print-sheet[data-orientation="landscape"] { aspect-ratio: 297 / 210; }
+.print-sheet-brand { min-width: 0; padding-bottom: .45em; overflow: hidden; border-bottom: 1px solid #e5e9ef; color: #778399; font-size: .65rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .print-sheet-brand span:first-child { width: 18px; height: 4px; border-radius: 4px; background: var(--preview-accent, var(--accent)); }
 .print-sheet-brand span:last-child { width: 42px; height: 3px; border-radius: 4px; background: #dce3ec; }
 .print-sheet-title { display: -webkit-box; overflow: hidden; color: #17263b; font-size: calc(12px * var(--preview-font-scale, 1)); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.print-sheet-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; min-height: 9px; color: #778399; font-size: 6px; }
-.print-sheet-table { display: grid; gap: 2px; overflow: hidden; }
+.print-sheet-meta { overflow: hidden; color: #778399; font-size: .65rem; text-overflow: ellipsis; white-space: nowrap; }
+.print-sheet-table { display: grid; grid-template-rows: auto auto; min-height: 0; gap: 2px; overflow: hidden; }
 .print-sheet-row { display: grid; grid-template-columns: repeat(var(--preview-columns, 4), minmax(0, 1fr)); min-width: 0; }
 .print-sheet-row:first-child { color: #fff; background: var(--preview-accent, var(--accent)); }
-.print-sheet-row span { min-width: 0; height: 12px; padding: 2px 3px; overflow: hidden; border: 1px solid #e5e9ef; font-size: calc(5px * var(--preview-font-scale, 1)); line-height: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.print-sheet-row span { display: flex; align-items: center; min-width: 0; min-height: 2.2em; padding: .3em .45em; overflow: hidden; border: 1px solid #e5e9ef; font-size: calc(.6rem * var(--preview-font-scale, 1)); line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .print-sheet-row:first-child span { border-color: color-mix(in srgb, var(--preview-accent, var(--accent)) 78%, white); font-weight: 700; }
 .print-sheet-lines { display: grid; gap: 7px; padding-top: 3px; }
 .print-sheet-lines i { display: block; height: 4px; border-radius: 4px; background: #e8edf3; }
 .print-sheet-lines i:nth-child(2n) { width: 82%; }
 .print-sheet-lines i:nth-child(3n) { width: 63%; }
-.print-sheet-page { align-self: end; margin-top: auto; color: #8b95a5; font-size: 6px; text-align: right; }
+.print-sheet-footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: end; gap: .4em .8em; min-width: 0; padding-top: .7em; border-top: 1px solid #e5e9ef; color: #8b95a5; font-size: .55rem; line-height: 1.3; }
+.print-sheet-footer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .print-dialog .print-config-actions { display: flex; grid-column: 1 / -1; align-items: center; justify-content: flex-end; gap: 8px; margin: 0; padding-top: 12px; border-top: 1px solid var(--separator); }
 .print-dialog-hints { margin-right: auto; color: var(--text-tertiary); font-size: 10px; }
 .print-dialog-hints kbd { display: inline-block; margin-right: 3px; padding: 2px 5px; border: 1px solid var(--separator); border-radius: 4px; background: var(--surface-secondary); color: var(--text-secondary); font: inherit; }
@@ -1080,10 +1081,10 @@ form.panel > label.variation-field { grid-column: 1 / -1; }
 .print-sheet-row-head span { border-color: color-mix(in srgb, var(--preview-accent, var(--accent)) 78%, white); font-weight: 700; }
 .print-sheet-row span[hidden] { display: none !important; }
 @media (max-width: 860px) {
-  .print-config { grid-template-columns: minmax(0, 1fr); }
-  .print-preview { position: static; }
-  .print-sheet { width: min(100%, 260px); }
-  .print-sheet[data-orientation="landscape"] { width: min(100%, 320px); }
+  .print-config { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) auto !important; overflow-y: auto; }
+  .print-config-main { overflow: visible; }
+  .print-preview { min-height: 320px; }
+  .print-sheet-viewport { padding-inline: 18px; }
 }
 @media (max-width: 520px) {
   .print-dialog[open] { gap: 14px; }
@@ -1130,8 +1131,10 @@ form.panel > label.variation-field { grid-column: 1 / -1; }
   .print-dialog .print-config-actions > button { flex: 0 0 auto; width: auto; min-width: 0; min-height: 24px; padding: 3px 8px; font-size: 7px; }
 }
 #print-meta { margin: 0 0 18px; padding: 0 0 12px; border-bottom: 2px solid var(--accent); }
-.print-meta-title { margin-bottom: 8px; font-size: 18px; font-weight: 700; }
-.print-meta-grid { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 11px; }
+.print-meta-brand { margin-bottom: 5px; color: var(--text-secondary); font-size: 10px; font-weight: 650; letter-spacing: .04em; }
+.print-meta-title { margin-bottom: 5px; color: var(--text); font-size: 18px; font-weight: 700; }
+.print-meta-date { color: var(--text-secondary); font-size: 10px; }
+#print-footer { display: none; }
 .application-review-dialog { width: min(720px, 90vw); }
 .confirm-year-dialog { width: min(330px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--separator); border-radius: 11px; background: var(--surface); color: var(--text); box-shadow: 0 20px 64px #0009; }
 .confirm-year-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px 12px; border-bottom: 1px solid var(--separator); }
@@ -1840,7 +1843,8 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 }
 .academic-tabs { margin: 12px 0; }
 @media print {
-  body.printing-plan #app { display: none !important; }
+  body.printing-plan #app { display: block !important; }
+  body.printing-plan #app > :not(.plan-print):not(#print-meta):not(#print-footer) { display: none !important; }
   body.printing-plan .plan-print { display: block !important; }
   .plan-print h1 { margin: 0 0 4px; font-size: 1.35rem; }
   .plan-print-grid { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 6px 14px; margin-top: 14px; }
@@ -1855,8 +1859,12 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
   .dashboard-block, .metric, .table-wrap, .auth-card { box-shadow: none; }
   details { break-inside: avoid; }
   .print-only { display: block !important; }
+  #print-meta { margin-bottom: 18px; padding-bottom: 10px; border-color: var(--accent); }
+  .print-meta-brand { color: #555; }
   .print-meta-title { color: var(--accent); }
-  .print-meta-grid strong { color: #000; }
+  .print-meta-date { color: #555; }
+  #print-footer { position: fixed; right: 0; bottom: 0; left: 0; display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 18px; padding-top: 6px; border-top: 1px solid #aab2bd; background: #fff; color: #444; font-size: 9px; line-height: 1.3; }
+  #print-footer .print-footer-page i::after { content: counter(page); font-style: normal; }
 
   /* Em impressão, toda tabela volta ao layout tabular e repete o cabeçalho em cada página. */
   table { display: table !important; width: 100% !important; min-width: 0 !important; border-collapse: collapse !important; }
@@ -3181,7 +3189,7 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
   dialog.print-dialog .print-config-actions { display: flex; justify-content: flex-end; gap: 7px; }
   dialog.print-dialog .print-config-actions > button { width: auto; min-width: 70px; }
   .print-preview { min-height: 280px; background: var(--surface-secondary); }
-  .print-sheet { width: min(100%, 240px); }
+  .print-sheet { width: 100%; }
 
   html body dialog.stock-item-dialog { background: var(--surface-secondary); }
   html body dialog.stock-item-dialog .stock-item-fields :is(input, select) { background-color: var(--surface); }
@@ -3518,7 +3526,7 @@ dialog.compact-notice-dialog .actions { justify-content: flex-end; }
 :is(#phase-form, #required-document-form) .settings-field select { appearance: auto; }
 :is(#phase-form, #required-document-form) .settings-switch-row--compact { grid-template-columns: minmax(0, 1fr) auto; }
 html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
-.print-dialog--plan .print-sheet { min-height: 17rem; }
+.print-dialog--plan .print-sheet { min-height: 0; }
 .print-sheet-plan { display: grid; gap: .45em; margin: .8em 0; }
 .print-sheet-plan > div { border-bottom: 1px solid #e5e7eb; padding-bottom: .35em; }
 .print-sheet-plan dt { font-weight: 700; }

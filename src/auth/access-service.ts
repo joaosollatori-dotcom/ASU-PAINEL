@@ -8,6 +8,7 @@ import { developmentContext, type AuthContext } from './context';
 import { hasPermission, isNetworkAdmin } from './context';
 import { AccessDeniedError, BusinessError, NotFoundError, UnauthorizedError } from '../lib/errors';
 import { markDiagnosticStage } from '../lib/telemetry';
+import { requireEducatorAge } from '../services/people';
 import {
   blank,
   clean,
@@ -1802,16 +1803,21 @@ async function findOrCreatePerson(
   birth: string,
   profileId: number,
 ): Promise<number> {
+  const category = categoryForProfile(await profileCode(db, profileId));
   const existing = await row<Row>(db, sql`
-    SELECT id FROM people WHERE unit = ${unit} AND (
+    SELECT id, birth FROM people WHERE unit = ${unit} AND (
       (coalesce(${clean(email)}, '') <> '' AND lower(coalesce(email, '')) = lower(${clean(email)}))
       OR (coalesce(${digits(phone)}, '') <> '' AND regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') = ${digits(phone)})
     ) LIMIT 1
   `);
-  if (existing) return Number(existing.id);
+  if (existing) {
+    if (category === 'Professor') requireEducatorAge(string(existing.birth));
+    return Number(existing.id);
+  }
+  if (category === 'Professor') requireEducatorAge(birth);
   const id = await scalar<number>(db, sql`
     INSERT INTO people(unit, name, category, email, phone, birth)
-    VALUES (${unit}, ${clean(name)}, ${categoryForProfile(await profileCode(db, profileId))}, ${clean(email)}, ${clean(phone)}, ${clean(birth)})
+    VALUES (${unit}, ${clean(name)}, ${category}, ${clean(email)}, ${clean(phone)}, ${clean(birth)})
     RETURNING id
   `);
   return Number(id);
