@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 131212)
-Total output lines: 5302
-
 "use strict";
 
 const $ = (selector, root = document) => root.querySelector(selector);
