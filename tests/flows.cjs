@@ -1814,8 +1814,8 @@ test('turma reúne várias matérias e permite excluir turma e ano',async()=>{
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Turma excluída.');
   assert.ok(writes.some(item=>item.path.endsWith('/academic/classes/20')));
   await go('anos');
-  page.once('dialog',dialog=>dialog.accept());
   await page.locator('[data-delete-year="10"]').click();
+  await page.locator('dialog.confirm-year-dialog button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Ano letivo excluído.');
   assert.ok(writes.some(item=>item.path.endsWith('/academic/years/10')));
 });
@@ -1968,8 +1968,8 @@ test('calendário cria eventos por Enter, edita e separa horários em aba',async
   await scheduleDialog.locator('#schedule-form button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Horário salvo.');
   assert.ok(writes.some(item=>item.path.endsWith('/academic/schedules/80')&&item.body.includes('Sala 3')));
-  page.once('dialog',dialog=>dialog.accept());
   await page.locator('[data-delete-schedule="80"]').click();
+  await page.locator('dialog.confirm-action-dialog button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Horário excluído.');
   assert.ok(writes.some(item=>item.path.endsWith('/academic/schedules/80')));
 });
