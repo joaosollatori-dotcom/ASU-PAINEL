@@ -821,14 +821,17 @@ test('pendência de documento não exige arquivo fictício',async()=>{
   assert.equal(await page.locator('[data-expectation]').count(),2);
   assert.deepEqual(await page.locator('#app table').first().locator('thead th').allTextContents(),['Documento esperado','Aplicação','Situação','Ações']);
   await page.locator('[data-expectation][data-status="Não entregue"]').click();
+  await page.getByRole('dialog',{name:'Registrar pendência'}).getByRole('button',{name:'Registrar'}).click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Pendência registrada.');
   const toastStyle=await page.locator('#toast').evaluate(element=>{const style=getComputedStyle(element);return{color:style.color,background:style.backgroundColor};});
   assert.equal(toastStyle.color,'rgb(255, 255, 255)');
   const [red,green,blue]=toastStyle.background.match(/\d+/g).map(Number);
   assert.ok(red<60&&green<60&&blue<60,'toast deve ter fundo escuro');
   const write=writes.find(item=>item.path.endsWith('/document-expectations'));assert.ok(write);assert.equal(JSON.parse(write.body).status,'Não entregue');
-  page.once('dialog',dialog=>dialog.accept('Documento não se aplica'));
   await page.locator('[data-expectation][data-status="Dispensado"]').click();
+  const dispenseDialog=page.getByRole('dialog',{name:'Registrar dispensa'});
+  await dispenseDialog.getByLabel('Motivo da dispensa').fill('Documento não se aplica');
+  await dispenseDialog.getByRole('button',{name:'Registrar'}).click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Dispensa registrada.');
   const dispense=writes.filter(item=>item.path.endsWith('/document-expectations')).at(-1);assert.ok(dispense);assert.deepEqual(JSON.parse(dispense.body),{requirement:1,status:'Dispensado',notes:'Documento não se aplica'});
 });
@@ -1153,6 +1156,17 @@ test('edição de turma exibe e envia as variações existentes',async()=>{
   assert.deepEqual(JSON.parse(write.body).evaluationModes,['Notas','Relatório narrativo']);
 });
 
+test('prévia do planejamento mostra seus dados e pode ser aberta pela URL',async()=>{
+  await page.route('**/api/v1/units/1/lesson-plans',route=>route.fulfill({json:[{
+    id:40,title:'Aula de frações',className:'Grupo A',subjectName:'Matemática',objective:'Comparar frações',status:'ENVIADO'
+  }]}));
+  await open('aulas?print=plan-40');
+  const dialog=page.locator('.print-dialog--plan[open]');
+  await dialog.waitFor();
+  assert.match(await dialog.locator('.print-sheet-plan').innerText(),/Comparar frações/);
+  await dialog.getByRole('button',{name:'Cancelar'}).click();
+  await page.waitForFunction(()=>!location.search.includes('print='));
+});
 test('planejamento não exibe aviso de matéria sem vínculo',async()=>{
   await page.route('**/api/v1/units/1/academic/subjects',route=>route.fulfill({status:200,contentType:'application/json',body:'[]'}));
   await open('aulas?new=1');

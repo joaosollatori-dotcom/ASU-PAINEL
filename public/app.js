@@ -106,6 +106,7 @@ const editModalTriggers = {
   movimentacao:"data-edit-movement",
   registro:"data-edit-record",
   convite:"data-edit-invitation",
+  permissoes:"data-user-permissions",
 };
 
 function clearDialogRoute(dialog) {
@@ -461,6 +462,12 @@ function openPrintDialog(defaults={}) {
   const checkedColumns=new Set(current.tableSignature===tableSignature?current.columns||[]:headers.map((_,index)=>index).filter(index=>headers[index].toUpperCase()!=="AÇÕES"));
   const title=defaults.title||currentDocumentTitle();
   const orientation=defaults.orientation||current.orientation||"portrait";
+  const plan=defaults.plan;
+  const planPreview=plan?`<dl class="print-sheet-plan">${[
+    ["Turma",plan.className],["Matéria",plan.subjectName],["Educador",plan.teacherName],
+    ["Data da aula",plan.scheduledOn?formatDate(plan.scheduledOn):""],["Objetivo",plan.objective],
+    ["Habilidades",plan.bnccSkills?.join(" · ")],["Metodologia",plan.methodology],["Atividades",plan.activities]
+  ].filter(([,value])=>value).map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`:"";
   const printStyle=current.style==="mono"?"mono":"accent";
   const printAccent=style=>style==="mono"?"#3f3f46":"#2563eb";
   const checkbox=(name,label,checked=true)=>`<label class="print-option"><input type="checkbox" name="${name}" ${checked?"checked":""}><span>${esc(label)}</span></label>`;
@@ -473,10 +480,10 @@ function openPrintDialog(defaults={}) {
   if(printFilterText())previewMeta.push("Filtros");
   const summary=canChooseColumns?`${rows.length} ${rows.length===1?"linha":"linhas"} · ${checkedColumns.size} ${checkedColumns.size===1?"coluna":"colunas"}`:"";
   const dialog=document.createElement("dialog");
-  dialog.className="print-dialog";
+  dialog.className=plan?"print-dialog print-dialog--plan":"print-dialog";
   dialog.setAttribute("aria-labelledby","print-dialog-title");
   dialog.setAttribute("aria-describedby","print-dialog-description");
-  dialog.innerHTML=`<header class="print-dialog-heading"><div><h2 id="print-dialog-title">Preparar impressão</h2><p id="print-dialog-description">NOW · ${esc(units.find(item=>item.id===currentUnit)?.name||"")}</p></div><button type="button" class="icon-action" data-close-print aria-label="Fechar">${icons.close}</button></header>
+  dialog.innerHTML=`<header class="print-dialog-heading"><div><h2 id="print-dialog-title">${plan?"Imprimir planejamento de aula":"Preparar impressão"}</h2><p id="print-dialog-description">NOW · ${esc(units.find(item=>item.id===currentUnit)?.name||"")}</p></div><button type="button" class="icon-action" data-close-print aria-label="Fechar">${icons.close}</button></header>
     <form id="print-config" class="print-config">
       <div class="print-config-main">
         <label class="print-title-field">Título do documento<input name="title" value="${esc(title)}" autocomplete="off"></label>
@@ -496,7 +503,7 @@ function openPrintDialog(defaults={}) {
           <div class="print-sheet-brand"><span></span><span></span></div>
           <strong class="print-sheet-title">${esc(title)}</strong>
           <div class="print-sheet-meta">${previewMeta.map(item=>`<span>${esc(item)}</span>`).join("")}</div>
-          ${sampleRows&&canChooseColumns?`<div class="print-sheet-table">${sampleRows}</div>`:`<div class="print-sheet-lines"><i></i><i></i><i></i><i></i><i></i><i></i></div>`}
+          ${planPreview||(sampleRows&&canChooseColumns?`<div class="print-sheet-table">${sampleRows}</div>`:`<div class="print-sheet-lines"><i></i><i></i><i></i><i></i><i></i><i></i></div>`)}
           <span class="print-sheet-page">A4 · ${orientation==="landscape"?"Paisagem":"Retrato"}</span>
         </div>
       </aside>
@@ -3101,7 +3108,7 @@ async function bind(route) {
     showRoutedDialog(lessonDialog,key,params().get(key));
   }
   app.querySelectorAll("[data-edit-plan]").forEach(button=>button.onclick=()=>{location.hash=lessonRoute({plan:button.dataset.editPlan,date:params().get("date")});});
-  app.querySelectorAll("[data-print-plan]").forEach(button=>button.onclick=()=>{const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.printPlan));if(plan)openPrintDialog({planId:plan.id,title:plan.title,orientation:"portrait",columns:false,onPrint:()=>printLessonPlan(plan)});});
+  app.querySelectorAll("[data-print-plan]").forEach(button=>button.onclick=()=>{const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.printPlan));if(plan)openPrintDialog({planId:plan.id,plan,title:plan.title,orientation:"portrait",columns:false,onPrint:()=>printLessonPlan(plan)});});
   app.querySelectorAll("[data-reuse-plan]").forEach(button=>button.onclick=()=>{
     const plan=(window.lessonPlans||[]).find(item=>item.id===Number(button.dataset.reusePlan));
     if(!plan)return;
@@ -4435,7 +4442,16 @@ function bindAccess(route) {
       dialog.setAttribute("aria-labelledby","permission-editor-title");
       dialog.innerHTML=`<form class="permission-editor"><header class="permission-editor-head"><div class="permission-editor-mark" aria-hidden="true">${icons.key}</div><div class="permission-editor-title"><h2 id="permission-editor-title">Permissões de ${esc(button.dataset.userName)}</h2></div><button class="permission-close" type="button" data-cancel aria-label="Fechar" title="Fechar">${icons.close}</button></header>${current.reason?`<p class="notice permission-editor-notice" role="status">${esc(current.reason)}</p>`:""}<div class="permission-editor-tools"><label class="permission-search"><span aria-hidden="true">⌕</span><input type="search" data-permission-filter placeholder="Buscar permissões ou módulos" aria-label="Buscar permissões ou módulos"></label>${current.editable?`<button type="button" class="permission-reset" data-restore-permissions>Restaurar padrão do perfil</button>`:""}</div><div class="permission-editor-body"><nav class="permission-module-nav" aria-label="Módulos de permissão">${moduleNav||"<p>Nenhum módulo disponível.</p>"}</nav><div class="permission-editor-content"><div class="permission-list">${groups||"<p>Nenhuma permissão cadastrada.</p>"}</div><p class="permission-search-empty" hidden>Nenhuma permissão corresponde à busca.</p></div></div><footer class="permission-editor-footer"><span data-permission-summary>${overrides.size} exceção(ões) ao perfil</span><div class="permission-editor-actions">${current.editable?`<button type="button" class="button-secondary" data-cancel>Cancelar</button><button type="submit" class="permission-save">Salvar alterações</button>`:`<button type="button" class="button-secondary" data-cancel>Fechar</button>`}</div></footer></form>`;
       document.body.append(dialog);
-      dialog.querySelectorAll("[data-cancel]").forEach(cancel=>cancel.onclick=()=>dialog.close());
+      const controls=[...dialog.querySelectorAll("select")];
+      const initial=controls.map(control=>control.value);
+      const closePermissions=async()=>{
+        if(controls.some((control,index)=>control.value!==initial[index])&&!await confirmActionDialog({
+          title:"Descartar alterações de permissões?",message:"As mudanças ainda não salvas serão perdidas.",confirmLabel:"Descartar",cancelLabel:"Continuar editando"
+        }))return;
+        dialog.close();
+      };
+      dialog.querySelectorAll("[data-cancel]").forEach(cancel=>cancel.onclick=closePermissions);
+      dialog.oncancel=event=>{event.preventDefault();void closePermissions();};
       dialog.onclose=()=>dialog.remove();
       const filter=dialog.querySelector("[data-permission-filter]");
       const setModule=module=>{
@@ -4468,7 +4484,7 @@ function bindAccess(route) {
           dialog.close();toast("Permissões atualizadas.");await render();
         } catch(error){reportError(error);}
       };
-      dialog.showModal();
+      showRoutedDialog(dialog,"modal",`editar-permissoes-${button.dataset.userPermissions}`);
     } catch(error){reportError(error);}
   });
   document.querySelectorAll("[data-disable-user]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Desativar usuário",message:"O acesso será desativado e as sessões deste usuário serão encerradas.",confirmLabel:"Desativar usuário"}))return;try{await request(`/api/v1/access/users/${button.dataset.disableUser}/disable`,{method:"POST"});toast("Usuário desativado.");await render();}catch(error){reportError(error);}});

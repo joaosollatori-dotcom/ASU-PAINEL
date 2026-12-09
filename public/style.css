@@ -3515,3 +3515,8 @@ dialog.compact-notice-dialog .actions { justify-content: flex-end; }
 :is(#phase-form, #required-document-form) .settings-field select { appearance: auto; }
 :is(#phase-form, #required-document-form) .settings-switch-row--compact { grid-template-columns: minmax(0, 1fr) auto; }
 html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
+.print-dialog--plan .print-sheet { min-height: 17rem; }
+.print-sheet-plan { display: grid; gap: .45em; margin: .8em 0; }
+.print-sheet-plan > div { border-bottom: 1px solid #e5e7eb; padding-bottom: .35em; }
+.print-sheet-plan dt { font-weight: 700; }
+.print-sheet-plan dd { margin: .15em 0 0; overflow-wrap: anywhere; }
