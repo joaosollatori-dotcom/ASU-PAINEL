@@ -1,4 +1,8 @@
 import { test, before } from 'node:test';
+import { Hono } from 'hono';
+import type { AppEnv } from '../src/types';
+import { academics } from '../src/routes/academics';
+import { HttpError } from '../src/lib/errors';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -361,4 +365,54 @@ test('portal administrativo consulta o histórico de auditoria', async () => {
   const view = await portal(db, adminCtx, unitA);
   assert.equal(view.kind, 'NETWORK_ADMIN');
   assert.equal(typeof view.counts?.auditEvents, 'number');
+});
+
+
+test('permissões de calendário separam criação, autoria e exclusão', async () => {
+  const author = await accessUser('Autor Calendário', 'TEACHER', unitA);
+  const director = await accessUser('Diretor Calendário', 'UNIT_DIRECTOR', unitA);
+  const codes = ['calendar.create', 'calendar.update.own', 'calendar.delete.own'];
+  await pglite.query(`
+    INSERT INTO user_permission_overrides(user_access,permission,effect,scope)
+    SELECT ua.id,p.id,'GRANT','UNIT' FROM user_access ua CROSS JOIN permissions p
+    WHERE ua.user_id=$1 AND p.code=ANY($2::text[])
+  `, [author.userId, codes]);
+  for (const code of codes) author.permissions.add(code);
+  const app = new Hono<AppEnv>();
+  app.use('*', async (c, next) => {
+    c.set('db', db);
+    c.set('auth', c.req.header('X-Test-Actor') === 'director' ? director : author);
+    await next();
+  });
+  app.onError((error, c) => {
+    if (error instanceof HttpError) return c.json({ message: error.message }, error.status);
+    throw error;
+  });
+  app.route('/', academics);
+  const path = `/api/v1/units/${unitA}/academic/calendars`;
+  const call = (method: string, id?: number, data?: { year: number; name: string }, actor = 'author') =>
+    app.request(id == null ? path : `${path}/${id}`, {
+      method, headers: { 'X-Test-Actor': actor, 'Content-Type': 'application/json' },
+      body: data ? JSON.stringify(data) : undefined,
+    });
+
+  const own = { year: yearA, name: 'Calendário do autor' };
+  const other = { year: yearA, name: 'Calendário da direção' };
+  const ownResponse = await call('POST', undefined, own);
+  const otherResponse = await call('POST', undefined, other, 'director');
+  assert.equal(ownResponse.status, 201);
+  assert.equal(otherResponse.status, 201);
+  const { id: ownId } = await ownResponse.json() as { id: number };
+  const { id: otherId } = await otherResponse.json() as { id: number };
+  const response = await call('GET');
+  const list = await response.json() as {id: number; canEdit: boolean; canDelete: boolean}[];
+  assert.equal(list.find(item => item.id === ownId)?.canEdit, true);
+  assert.equal(list.find(item => item.id === otherId)?.canEdit, false);
+  assert.equal(list.find(item => item.id === otherId)?.canDelete, false);
+  assert.equal((await call('POST', undefined, other)).status, 422);
+  assert.equal((await call('PUT', otherId, { ...other, name: 'Alteração indevida' })).status, 404);
+  assert.equal((await call('DELETE', otherId)).status, 404);
+  assert.equal((await call('PUT', ownId, { ...own, name: 'Calendário editado' })).status, 200);
+  assert.equal((await call('DELETE', ownId)).status, 204);
+  assert.equal((await call('DELETE', otherId, undefined, 'director')).status, 204);
 });

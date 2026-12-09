@@ -3531,3 +3531,10 @@ html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
   .overview.stock-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .stock-summary .metric { min-height: 6.5rem; padding: 1rem; }
 }
+
+dialog.enrollment-action-card {
+  width: min(38rem, 90vw);
+  max-width: 90vw;
+  padding: 1.25rem;
+  margin: auto;
+}

@@ -1048,6 +1048,42 @@ test('cancelar análise de inscrição interrompe a operação',async()=>{
  await page.route('**/enrollment-applications',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{id:90,year:10,studentName:'Participante',kind:'Nova matrícula',yearName:'2026',guardianName:'Contato',guardianPhone:'',status:'Recebida'}])}));
  await open('prematriculas');page.once('dialog',dialog=>dialog.dismiss());await page.locator('[data-application-status]').first().click();assert.equal(writes.length,0);
 });
+test('transferências e rematrícula abrem pela URL e solicitam uma única confirmação',async()=>{
+ const destinations=[
+   {...classes[0],id:21,name:'Nova turma',groupName:'Nova turma'},
+   {...classes[0],id:22,year:11,yearName:'2027',name:'Novo período',groupName:'Novo período'}
+ ];
+ await page.route('**/units/1/academic/classes',route=>route.fulfill({json:[...classes,...destinations]}));
+ await page.route('**/units/2/academic/classes',route=>route.fulfill({json:[{...classes[0],id:23,unit:2,name:'Turma destino',groupName:'Turma destino'}]}));
+ const scenarios=[
+   {operation:'class-transfer-form',id:21,path:'class-transfer'},
+   {operation:'reenrollment-form',id:22,path:'reenrollment'},
+   {operation:'unit-transfer-form',id:23,path:'unit-transfer',unit:2}
+ ];
+ for(const scenario of scenarios){
+   await open(`matriculas?modal=matricula-30-${scenario.operation}`);
+   const card=page.locator('#enrollment-action-card[open]');
+   await card.waitFor();
+   assert.equal(await card.locator('button[type=submit]').count(),0);
+   const choose=async()=>{
+     if(scenario.unit)await card.locator('[name=destinationUnit]').selectOption(String(scenario.unit));
+     await card.locator('[name=destinationClass]').selectOption(String(scenario.id));
+   };
+   await choose();
+   const confirmation=page.locator('.confirm-action-dialog[open]');
+   await confirmation.getByRole('button',{name:'Cancelar'}).click();
+   assert.equal(writes.length,0);
+   await page.waitForFunction(()=>document.querySelector('#enrollment-action-card [name=destinationClass]')?.value==='');
+   await choose();
+   await confirmation.getByRole('button',{name:'Confirmar operação'}).click();
+   await card.waitFor({state:'detached'});
+   const write=writes.pop();
+   assert.ok(write.path.endsWith(`/30/${scenario.path}`));
+   assert.deepEqual(JSON.parse(write.body),{...(scenario.unit?{destinationUnit:scenario.unit}:{}),destinationClass:scenario.id});
+   await page.waitForFunction(()=>!location.search.includes('modal='));
+ }
+ assert.deepEqual(errors,[]);
+});
 test('gerar convite não registra envio por email ou WhatsApp',async()=>{
  await page.route('**/academic/classes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([...classes,{...classes[0],id:21,year:11,yearName:'2027',name:'Grupo B'}])}));
  await open('matriculas');
@@ -1055,9 +1091,9 @@ test('gerar convite não registra envio por email ou WhatsApp',async()=>{
  const card=page.locator('#enrollment-action-card');await card.waitFor();
  await card.locator('[data-enrollment-operation="invitation-form"]').click();
  await card.locator('[name="destinationClass"]').selectOption('21');
- page.once('dialog',dialog=>dialog.accept());
- await card.locator('form button[type=submit]').click({noWaitAfter:true});
- await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Link gerado'));
+ await card.getByRole('button',{name:'Gerar link de rematrícula'}).click();
+ await card.getByLabel('Link do convite').waitFor();
+ assert.match(await card.getByLabel('Link do convite').inputValue(),/\/rematricula\?token=test-token$/);
  assert.equal(writes.filter(write=>write.path.endsWith('/sent')).length,0);assert.equal(writes.filter(write=>write.path.endsWith('/reenrollment-invitations')).length,1);
 });
 test('turmas cadastra variações de classe em uma única operação',async()=>{
@@ -1279,7 +1315,7 @@ test('matrículas remove formulários inline e abre nova inscrição em modal',a
  assert.equal(await heading.getByRole('button',{name:'Nova matrícula'}).count(),1);
  assert.equal(await heading.locator('a.icon-action').count(),1);
  assert.equal(await heading.locator('button.icon-action').count(),2);
- assert.equal((await heading.innerText()).trim(),'');
+ assert.equal((await heading.locator('button.icon-action').allTextContents()).join('').trim(),'');
  assert.equal(await heading.getByRole('button',{name:'Imprimir relatório'}).count(),1);
  await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
  await heading.getByRole('button',{name:'Imprimir relatório'}).click();
@@ -1597,15 +1633,12 @@ test('cancelar convite exige confirmação antes de enviar a alteração',async(
   });
   await open('usuarios?tab=convites');
   const cancel=page.locator('[data-cancel-invitation="12"]');
-  const dismissed=page.waitForEvent('dialog').then(async dialog=>{
-    assert.equal(dialog.type(),'confirm');
-    assert.equal(dialog.message(),'Cancelar este convite?');
-    await dialog.dismiss();
-  });
-  await Promise.all([dismissed,cancel.click()]);
+  const dialog=page.getByRole('dialog',{name:'Cancelar convite'});
+  await cancel.click();
+  await dialog.getByRole('button',{name:'Manter convite'}).click();
   assert.equal(writes.length,0);
-  const accepted=page.waitForEvent('dialog').then(dialog=>dialog.accept());
-  await Promise.all([accepted,cancel.click()]);
+  await cancel.click();
+  await dialog.getByRole('button',{name:'Cancelar convite'}).click();
   await cancel.waitFor({state:'detached'});
   assert.equal(writes.length,1);
   assert.deepEqual(errors,[]);
@@ -1632,59 +1665,25 @@ test('ficha oferece pré-matrícula para o ano seguinte',async()=>{
   const write=writes.find(item=>item.path.endsWith('/students/2/pre-enrollment'));
   assert.ok(write);assert.equal(write.body,'{}');
 });
-test('histórico da unidade encerra o ano e lança participantes',async()=>{
+test('histórico lança participantes e o encerramento pertence a Anos letivos',async()=>{
   await open('historico-unidade');
   assert.match(await page.locator('#app h1').innerText(),/Histórico/);
-  assert.doesNotMatch(await page.locator('#app').innerText(),/O histórico guarda as matrículas por ano/);
-  assert.match(await page.locator('#app').innerText(),/2026/);
-  const firstMetric=page.locator('.overview.history-overview .metric').first();
-  assert.match(await firstMetric.innerText(),/Matrículas/);
-  assert.doesNotMatch(await firstMetric.innerText(),/no ano/);
-  const report=page.getByRole('button',{name:'Imprimir relatório do ano'});
-  assert.equal(await report.count(),1);
-  assert.equal(await page.locator('.page-heading-actions [data-print-report]').count(),1);
-  assert.equal(await page.locator('.page-heading-actions button').count(),3);
-  assert.equal(await page.locator('.page-heading-actions [data-open-history-bulk]').count(),1);
-  assert.equal(await page.locator('.page-heading-actions [data-close-year]').count(),1);
-  const yearFilter=page.locator('.page-heading-actions #history-year-filter');
-  assert.equal(await yearFilter.count(),1);
-  assert.equal(await page.locator('#app > #history-year-filter').count(),0);
-  assert.equal(await yearFilter.locator('label').count(),0);
-  assert.doesNotMatch(await yearFilter.innerText(),/opcional/i);
-  const filterBox=await yearFilter.boundingBox(),printBox=await report.boundingBox();
-  assert.ok(filterBox&&printBox&&filterBox.x+filterBox.width<=printBox.x+1,'filtro deve ficar à esquerda da impressão');
-  await page.setViewportSize({width:320,height:844});
-  await page.waitForFunction(()=>document.querySelector('#history-year-filter')?.getClientRects().length===0);
-  assert.equal(await yearFilter.isVisible(),false);
-  await page.setViewportSize({width:1280,height:844});
-  await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed+=1;};});
-  await report.click();
-  await confirmPrint();
-  assert.equal(await page.evaluate(()=>window.__printed),1);
-  const scrollBefore=await page.evaluate(()=>window.scrollY);
-  await page.getByRole('button',{name:'Lançar participantes no histórico de 2026'}).click();
-  const bulkDialog=page.locator('#history-bulk-dialog');
-  assert.equal(await bulkDialog.evaluate(dialog=>dialog.open),true);
-  assert.equal(await page.locator('#history-bulk-details').count(),0);
-  assert.equal(await page.evaluate(()=>window.scrollY),scrollBefore);
-  await bulkDialog.locator('.modal-cancel').click();
-  assert.equal(await bulkDialog.evaluate(dialog=>dialog.open),false);
-  page.once('dialog',dialog=>dialog.accept());
-  await page.locator('[data-close-year]').click();
+  assert.equal(await page.locator('.history-overview, [data-close-year]').count(),0);
+  assert.equal(await page.locator('.page-heading-actions #history-filter [name="year"]').count(),1);
+  await page.locator('[data-open-history-bulk]').click();
+  const bulkDialog=page.locator('#history-bulk-dialog[open]');
+  await bulkDialog.locator('[name="schoolClass"]').selectOption('20');
+  await bulkDialog.locator('[name="students"][value="1"]').check();
+  await bulkDialog.locator('button[type="submit"]').click();
+  await bulkDialog.waitFor({state:'hidden'});
+  const bulk=writes.find(item=>item.path.endsWith('/enrollments/history'));
+  assert.deepEqual(JSON.parse(bulk.body),{year:10,schoolClass:20,students:[1]});
+  await go('anos');
+  await page.getByRole('button',{name:'Encerrar ano letivo 2026'}).click();
+  await page.getByRole('dialog',{name:'Encerrar ano letivo 2026?'}).getByRole('button',{name:'Encerrar ano'}).click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('concluída'));
   const close=writes.find(item=>item.path.endsWith('/enrollments/close-year'));
-  assert.ok(close);assert.deepEqual(JSON.parse(close.body),{year:10});
-  await page.getByRole('button',{name:'Lançar participantes no histórico de 2026'}).click();
-  await page.locator('#history-bulk-form [name="schoolClass"]').selectOption('20');
-  await page.locator('#history-bulk-form [name="students"]').selectOption(['1']);
-  await page.locator('#history-bulk-form button[type="submit"]').click();
-  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('lançada'));
-  const bulk=writes.find(item=>item.path.endsWith('/enrollments/history'));
-  assert.ok(bulk);assert.deepEqual(JSON.parse(bulk.body),{year:10,schoolClass:20,students:[1]});
-  await page.setViewportSize({width:1000,height:844});
-  const metricTops=await page.locator('.overview.history-overview .metric').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().top)));
-  assert.equal(metricTops.length,4);
-  assert.equal(new Set(metricTops).size,1);
+  assert.deepEqual(JSON.parse(close.body),{year:10});
 });
 test('sidebar desktop permanece recolhida e abre o menu flutuante pelo teclado',async()=>{
  await open('inicio');
@@ -1867,6 +1866,21 @@ test('matérias abre cadastro em modal, busca acompanhamento e corrige edição'
   await page.locator('[data-delete-subject="50"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Matéria excluída.');
   assert.ok(writes.some(item=>item.path.endsWith('/academic/subjects/50')));
+});
+
+test('calendário exibe apenas as ações autorizadas de cada registro',async()=>{
+  authPermissions=['calendar.read','calendar.update.own','calendar.delete.own'];
+  await page.route('**/units/1/academic/calendars',route=>route.fulfill({json:[
+    {id:71,year:10,name:'Meu calendário',events:[],canEdit:true,canDelete:false},
+    {id:72,year:10,name:'Calendário da direção',events:[],canEdit:false,canDelete:false}
+  ]}));
+  await open('calendario');
+  assert.equal(await page.locator('[data-open-calendar]').count(),0);
+  assert.equal(await page.locator('[data-delete-calendar]').count(),0);
+  assert.equal(await page.locator('[data-edit-calendar="72"]').count(),0);
+  await page.locator('[data-edit-calendar="71"]').click();
+  await page.locator('#calendar-dialog[open]').waitFor();
+  assert.match(page.url(),/modal=editar-calendario-71/);
 });
 
 test('calendário cria eventos por Enter, edita e separa horários em aba',async()=>{

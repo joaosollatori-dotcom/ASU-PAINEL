@@ -1137,37 +1137,48 @@ document.addEventListener("click",event=>{
 });
 
 function closeEnrollmentCard() {
-  ["#enrollment-action-card","#enrollment-create-card"].forEach(selector=>$(selector)?.remove());
-  if(window.enrollmentCardOutside){document.removeEventListener("click",window.enrollmentCardOutside,true);window.enrollmentCardOutside=null;}
+  for(const selector of ["#enrollment-action-card","#enrollment-create-card"]){
+    const dialog=$(selector);
+    if(!dialog)continue;
+    if(dialog.open)dialog.close();
+    else dialog.remove();
+  }
 }
 
-function placeFloatingCard(card, anchor) {
-  const rect=anchor?.getBoundingClientRect();
-  const width=card.offsetWidth,height=card.offsetHeight;
-  const left=rect?Math.max(12,Math.min(rect.left,window.innerWidth-width-12)):Math.max(12,(window.innerWidth-width)/2);
-  let top=rect?rect.bottom+8:Math.max(12,(window.innerHeight-height)/2);
-  if(top+height>window.innerHeight-12)top=Math.max(12,rect?rect.top-height-8:window.innerHeight-height-12);
-  card.style.left=`${left}px`;
-  card.style.top=`${top}px`;
+const enrollmentOperations = {
+  "class-transfer-form":"Transferir turma",
+  "reenrollment-form":"Inscrever em outro período",
+  "unit-transfer-form":"Transferir unidade",
+  "invitation-form":"Gerar convite"
+};
+
+function enrollmentModalValue(anchor, operation="") {
+  return `matricula-${anchor.dataset.enrollment}${operation?`-${operation}`:""}`;
+}
+
+function syncEnrollmentModalRoute(card, anchor, operation) {
+  if(routedDialog?.dialog!==card)return;
+  const state=resolveRoute();
+  state.query.set("modal",enrollmentModalValue(anchor,operation));
+  const url=routePath(state.route,state.query,state.nested);
+  history.replaceState(null,"",url);
+  routedDialog.url=url;
+  activeUrl=url;
 }
 
 function wireEnrollmentCard(card, anchor) {
-  card.querySelector("[data-close-enrollment]")?.addEventListener("click",closeEnrollmentCard);
-  card.querySelector("[data-operation-back]")?.addEventListener("click",()=>showEnrollmentMain(card,anchor,false));
-  card.onkeydown=event=>{if(event.key==="Escape"){event.preventDefault();closeEnrollmentCard();anchor?.focus({preventScroll:true});}};
-  if(window.enrollmentCardOutside)document.removeEventListener("click",window.enrollmentCardOutside,true);
-  window.enrollmentCardOutside=event=>{if(!card.contains(event.target)&&event.target!==anchor)closeEnrollmentCard();};
-  document.addEventListener("click",window.enrollmentCardOutside,true);
+  card.querySelector("[data-close-enrollment]")?.addEventListener("click",()=>card.close());
+  card.querySelector("[data-operation-back]")?.addEventListener("click",()=>showEnrollmentMain(card,anchor));
 }
 
 function showEnrollmentMain(card, anchor, focusOperations=false) {
   const d=anchor.dataset;
   const operationList=[["class-transfer-form","Transferir turma",icons.transfer],["reenrollment-form","Inscrever em outro período",icons.reenroll],["unit-transfer-form","Transferir unidade",icons.unit],["invitation-form","Gerar convite",icons.invite]];
   const operations=d.status==="Ativa"?operationList.map(([operation,label,icon])=>`<button type="button" class="icon-action" data-enrollment-operation="${operation}" aria-label="${label}" title="${label}">${icon}</button>`).join(""):'<p class="muted">Operações disponíveis apenas para matrícula ativa.</p>';
-  card.innerHTML=`<div class="enrollment-action-head"><div><strong>Alterar matrícula</strong><small>${esc(d.name)} · ${esc(d.className)} · ${esc(d.year)}</small></div></div><form class="enrollment-action-form" data-enrollment="${d.enrollment}" data-class="${d.class}"><label>Origem<input name="origin" value="${esc(d.origin)}" required></label><label>Situação<select name="status">${["Ativa","Cancelada","Transferida"].map(status=>`<option ${status===d.status?"selected":""}>${status}</option>`).join("")}</select></label><label>Situação documental<input name="documentStatus" value="${esc(d.documents)}" required></label><button type="submit" class="icon-action" data-save-enrollment aria-label="Salvar alteração" title="Salvar alteração">${icons.check}</button></form><div class="enrollment-action-operations"><strong>Operações desta inscrição</strong><div class="row-actions">${operations}</div></div>`;
-  placeFloatingCard(card,anchor);
+  card.innerHTML=`<div class="enrollment-action-head"><div><strong>Alterar matrícula</strong><small>${esc(d.name)} · ${esc(d.className)} · ${esc(d.year)}</small></div><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar">${icons.close}</button></div><form class="enrollment-action-form" data-enrollment="${d.enrollment}" data-class="${d.class}"><label>Origem<input name="origin" value="${esc(d.origin)}" required></label><label>Situação<select name="status">${["Ativa","Cancelada","Transferida"].map(status=>`<option ${status===d.status?"selected":""}>${status}</option>`).join("")}</select></label><label>Situação documental<input name="documentStatus" value="${esc(d.documents)}" required></label><button type="submit" class="icon-action" data-save-enrollment aria-label="Salvar alteração" title="Salvar alteração">${icons.check}</button></form><div class="enrollment-action-operations"><strong>Operações desta inscrição</strong><div class="row-actions">${operations}</div></div>`;
+  syncEnrollmentModalRoute(card,anchor);
   wireEnrollmentCard(card,anchor);
-  card.querySelector("form").onsubmit=async event=>{event.preventDefault();const form=event.target;try{const raw=Object.fromEntries(new FormData(form));await request(`/api/v1/units/${currentUnit}/enrollments/${form.dataset.enrollment}`,{method:"PUT",body:JSON.stringify({schoolClass:Number(form.dataset.class),origin:raw.origin,status:raw.status,documentStatus:raw.documentStatus})});closeEnrollmentCard();toast("Matrícula alterada.");await render();}catch(error){reportError(error);}};
+  card.querySelector("form").onsubmit=async event=>{event.preventDefault();const form=event.target;try{const raw=Object.fromEntries(new FormData(form));if(raw.status!==d.status&&!await confirmActionDialog({title:"Alterar situação da matrícula?",message:`Nova situação: <strong>${esc(raw.status)}</strong>.`,confirmLabel:"Confirmar alteração",primary:true}))return;await request(`/api/v1/units/${currentUnit}/enrollments/${form.dataset.enrollment}`,{method:"PUT",body:JSON.stringify({schoolClass:Number(form.dataset.class),origin:raw.origin,status:raw.status,documentStatus:raw.documentStatus})});closeEnrollmentCard();toast("Matrícula alterada.");await render();}catch(error){reportError(error);}};
   card.querySelectorAll("[data-enrollment-operation]").forEach(button=>button.onclick=()=>showEnrollmentOperation(card,anchor,button.dataset.enrollmentOperation));
   (focusOperations?card.querySelector("[data-enrollment-operation]"):card.querySelector("form input"))?.focus({preventScroll:true});
 }
@@ -1176,40 +1187,61 @@ function showEnrollmentOperation(card, anchor, operation) {
   const ctx=window.enrollmentContext||{};
   const origin=(ctx.active||[]).find(item=>item.id===Number(anchor.dataset.enrollment));
   if(!origin){toast("Matrícula não encontrada. Atualize a página e selecione uma matrícula existente.");return;}
-  const titles={"class-transfer-form":"Transferir turma","reenrollment-form":"Inscrever em outro período","unit-transfer-form":"Transferir unidade","invitation-form":"Gerar convite"};
+  const title=enrollmentOperations[operation];
   const classOptions=items=>options(items.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})));
-  let fields="",submitLabel="";
+  let fields="";
   if(operation==="class-transfer-form"){
     fields=`<label>Nova turma<select name="destinationClass" required>${classOptions((ctx.classes||[]).filter(item=>item.available>0&&item.id!==origin.schoolClass&&item.year===origin.year))}</select></label>`;
-    submitLabel="Transferir turma";
   }else if(operation==="reenrollment-form"){
     fields=`<label>Turma do novo ano<select name="destinationClass" required>${classOptions((ctx.classes||[]).filter(item=>item.available>0&&item.year!==origin.year))}</select></label>`;
-    submitLabel="Realizar rematrícula";
   }else if(operation==="unit-transfer-form"){
     fields=`<label>Unidade de destino<select name="destinationUnit" required>${options((ctx.units||[]).filter(unit=>unit.id!==currentUnit))}</select></label><label>Turma de destino<select name="destinationClass" required>${options([],undefined,"Selecione a unidade primeiro")}</select></label>`;
-    submitLabel="Transferir unidade";
   }else if(operation==="invitation-form"){
     fields=`<label>Turma futura<select name="destinationClass">${classOptions(ctx.classes||[])}</select></label><label>Canal<select name="channel"><option>Link</option><option>E-mail</option><option>WhatsApp</option></select></label><label>Validade em dias<input name="validDays" type="number" min="1" max="120" value="30" required></label>`;
-    submitLabel="Gerar link de rematrícula";
   }else return;
-  card.innerHTML=`<div class="enrollment-action-head"><div><strong>${titles[operation]}</strong><small>${esc(origin.studentName)} · ${esc(origin.className)} · ${esc(origin.yearName)}</small></div><div class="row-actions"><button type="button" class="icon-action" data-operation-back aria-label="Voltar" title="Voltar">${icons.back}</button></div></div><form class="enrollment-action-form" id="${operation}" data-operation="${operation}" data-enrollment="${origin.id}"><input type="hidden" name="enrollment" value="${origin.id}">${fields}<button type="submit" class="icon-action" data-save-operation aria-label="${submitLabel}" title="${submitLabel}">${icons.check}</button></form>`;
+  card.innerHTML=`<div class="enrollment-action-head"><div><strong>${title}</strong><small>${esc(origin.studentName)} · ${esc(origin.className)} · ${esc(origin.yearName)}</small></div><div class="row-actions"><button type="button" class="icon-action" data-operation-back aria-label="Voltar" title="Voltar">${icons.back}</button></div></div><form class="enrollment-action-form" id="${operation}" data-operation="${operation}" data-enrollment="${origin.id}"><input type="hidden" name="enrollment" value="${origin.id}">${fields}${operation==="invitation-form"?`<button type="submit">Gerar link de rematrícula</button>`:""}</form>`;
   enhanceClassPickers(card);
-  placeFloatingCard(card,anchor);
+  syncEnrollmentModalRoute(card,anchor,operation);
   wireEnrollmentCard(card,anchor);
   const form=card.querySelector("form");
   if(operation==="unit-transfer-form"){
     const unitSelect=form.querySelector('[name="destinationUnit"]');
     const classSelect=form.querySelector('[name="destinationClass"]');
-    unitSelect.onchange=()=>{const list=(ctx.allDestinationClasses||[]).filter(item=>item.unit===Number(unitSelect.value)&&item.available>0);classSelect.innerHTML=options(list.map(item=>({...item,name:`${item.name} — ${item.available} vagas`})),undefined,"Selecione a turma");};
+    unitSelect.onchange=()=>{const list=(ctx.allDestinationClasses||[]).filter(item=>item.unit===Number(unitSelect.value)&&item.available>0);classSelect.innerHTML=classOptions(list);enhanceClassPickers(form,{refresh:true});};
   }
-  form.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(form));const id=Number(form.dataset.enrollment);let path="",payload={},message="Operação concluída.";
+  let pending=false;
+  form.onsubmit=async event=>{event.preventDefault();if(pending)return;pending=true;try{const raw=Object.fromEntries(new FormData(form));const id=Number(form.dataset.enrollment);let path="",payload={},message="Operação concluída.";
     if(operation==="class-transfer-form"){path=`/api/v1/units/${currentUnit}/enrollments/${id}/class-transfer`;payload={destinationClass:Number(raw.destinationClass)};message="Turma transferida.";}
     else if(operation==="reenrollment-form"){path=`/api/v1/units/${currentUnit}/enrollments/${id}/reenrollment`;payload={destinationClass:Number(raw.destinationClass)};message="Rematrícula realizada.";}
     else if(operation==="unit-transfer-form"){path=`/api/v1/units/${currentUnit}/enrollments/${id}/unit-transfer`;payload={destinationUnit:Number(raw.destinationUnit),destinationClass:Number(raw.destinationClass)};message="Unidade transferida.";}
     else if(operation==="invitation-form"){path=`/api/v1/units/${currentUnit}/enrollments/${id}/reenrollment-invitations`;payload={guardian:null,channel:raw.channel,destinationClass:raw.destinationClass?Number(raw.destinationClass):null,validDays:Number(raw.validDays)};message="Link gerado. O envio ao destinatário deve ser feito por você.";}
-    const result=await request(path,{method:"POST",body:JSON.stringify(payload)});saved(form);closeEnrollmentCard();
-    if(operation==="invitation-form"){const link=`${location.origin}${location.pathname}#rematricula?token=${result.token}`;if(navigator.clipboard)try{await navigator.clipboard.writeText(link);}catch{}prompt("Link de rematrícula (copiado quando permitido):",link);}
-    toast(message);await render();}catch(error){reportError(error);}};
+    if(operation!=="invitation-form"){
+      const destination=form.elements.destinationClass.selectedOptions[0]?.textContent;
+      if(!destination)return;
+      const confirmed=await confirmActionDialog({title:`${title}?`,message:`${esc(origin.studentName)} · ${esc(destination)}`,confirmLabel:"Confirmar operação",primary:true});
+      if(!confirmed){showEnrollmentOperation(card,anchor,operation);return;}
+    }
+    const result=await request(path,{method:"POST",body:JSON.stringify(payload)});
+    saved(form);
+    if(operation==="invitation-form"){
+      const link=new URL("/rematricula",location.origin);
+      link.searchParams.set("token",result.token);
+      card.innerHTML=`<div class="enrollment-action-head"><strong>Link de rematrícula</strong><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar">${icons.close}</button></div><label>Link do convite<input readonly value="${esc(link.href)}"></label><div class="actions"><button type="button" data-copy-invitation-link>Copiar link</button></div>`;
+      wireEnrollmentCard(card,anchor);
+      card.querySelector("[data-copy-invitation-link]").onclick=async()=>{
+        try{await navigator.clipboard.writeText(link.href);toast("Link copiado.");}
+        catch{card.querySelector("input").select();}
+      };
+      toast(message);
+      return;
+    }
+    card.close();toast(message);await render();
+  }catch(error){reportError(error);}finally{pending=false;}};
+  if(operation!=="invitation-form"){
+    form.addEventListener("change",event=>{
+      if(event.target.name==="destinationClass"&&event.target.value)form.requestSubmit();
+    });
+  }
   form.querySelector("select,input:not([type=hidden])")?.focus({preventScroll:true});
 }
 
@@ -1292,15 +1324,17 @@ function openApplicationReviewDialog(button) {
   dialog.querySelector('input[name="status"]:checked')?.focus({preventScroll:true});
 }
 
-function openEnrollmentCard(button, focusOperations=false) {
+function openEnrollmentCard(button, focusOperations=false, operation="") {
   closeEnrollmentCard();
-  const card=document.createElement("div");
+  const card=document.createElement("dialog");
   card.id="enrollment-action-card";
-  card.className="enrollment-action-card";
-  card.setAttribute("role","dialog");
+  card.className="settings-dialog enrollment-action-card";
   card.setAttribute("aria-label","Alterar matrícula");
   document.body.append(card);
-  showEnrollmentMain(card,button,focusOperations);
+  card.addEventListener("close",()=>card.remove(),{once:true});
+  if(operation)showEnrollmentOperation(card,button,operation);
+  else showEnrollmentMain(card,button,focusOperations);
+  showRoutedDialog(card,"modal",enrollmentModalValue(button,operation));
 }
 
 function openEnrollmentCreateCard(studentId, classId) {
@@ -2363,7 +2397,7 @@ async function subjectsPage() {
 function yearsPanel(years) {
   const canManage=hasPermission("academic.manage");
   window.academicRows=years;
-  const rows=years.map(year=>`<tr><td>${esc(year.name)}</td><td>${year.minGrade.toFixed(1)}</td><td>${year.minAttendance.toFixed(1)}%</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-academic="${year.id}" data-resource="years" aria-label="Editar período ${esc(year.name)}" title="Editar período">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-year="${year.id}" data-name="${esc(year.name)}" aria-label="Excluir ano letivo ${esc(year.name)}" title="Excluir">${icons.trash}</button>`:""}${hasPermission("enrollment.update")&&/^\d{4}$/.test(year.name)?`<button type="button" class="icon-action" data-close-year="${esc(year.name)}" aria-label="Encerrar ano letivo ${esc(year.name)}" title="Encerrar ano letivo">${icons.check}</button>`:""}</td></tr>`).join("");
+  const rows=years.map(year=>`<tr><td>${esc(year.name)}</td><td>${year.minGrade.toFixed(1)}</td><td>${year.minAttendance.toFixed(1)}%</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-academic="${year.id}" data-resource="years" aria-label="Editar período ${esc(year.name)}" title="Editar período">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-year="${year.id}" data-name="${esc(year.name)}" aria-label="Excluir ano letivo ${esc(year.name)}" title="Excluir">${icons.trash}</button>`:""}${hasPermission("enrollment.update")?`<button type="button" class="icon-action" data-close-year="${year.id}" data-year-name="${esc(year.name)}" aria-label="Encerrar ano letivo ${esc(year.name)}" title="Encerrar ano letivo">${icons.check}</button>`:""}</td></tr>`).join("");
   const actions=`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-year aria-label="Cadastrar ano letivo" title="Cadastrar ano letivo">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir anos letivos" title="Imprimir anos letivos">${icons.print}</button></div>`;
   const dialog=canManage?`<dialog id="year-dialog" class="settings-dialog year-create-dialog" aria-labelledby="year-dialog-title"><header class="year-dialog-heading"><div><strong id="year-dialog-title">Cadastrar ano letivo</strong><small>Parâmetros de aprovação</small></div><button type="button" class="icon-action" data-close-year-dialog aria-label="Fechar">${icons.close}</button></header><form class="stacked-form application-quick-form" id="year-form"><div class="form-grid">${input("name","Ano letivo","text",true)}${input("minGrade","Média mínima","number",true,'min="0" max="10" step="0.1"')}${input("minAttendance","Frequência mínima (%)","number",true,'min="0" max="100" step="0.1"')}</div><div class="actions year-dialog-actions"><span class="year-dialog-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Cadastrar ano letivo</button></div></form></dialog>`:"";
   return {content:table(["Ano","Média mínima","Frequência mínima","Ações"],rows),actions,dialog};
@@ -2876,20 +2910,20 @@ async function academicStructurePage(forcedTab) {
   if(tab==="events")panel=hasPermission("events.read")?await eventsPanel():{content:'<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p>',actions:""};
   else if(tab==="gallery")panel=hasPermission("gallery.read")?await galleryPanel():{content:'<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p>',actions:""};
   else {
-    const canManage=tab==="schedules"?hasPermission("schedules.manage"):hasPermission("calendar.manage");
+    const canManage=tab==="schedules"?hasPermission("schedules.manage"):hasPermission("calendar.create");
     window.academicCalendars=calendarList;
     window.academicSchedules=scheduleList;
     const now=new Date();
     const today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
     const eventTypes=[["EVENTO","Evento"],["FERIADO","Feriado"],["RECESSO","Recesso"],["AULA","Aula"],["AVALIACAO","Avaliação"],["REUNIAO","Reunião"]];
     const weekdays=["","Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
-    const calendarRows=calendarList.map(item=>`<tr><td>${esc(item.name)}</td><td>${item.startsOn?esc(formatDate(item.startsOn)):"—"}</td><td>${item.endsOn?esc(formatDate(item.endsOn)):"—"}</td><td>${(item.events||[]).length}</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-calendar="${item.id}" aria-label="Editar calendário ${esc(item.name)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-calendar="${item.id}" data-name="${esc(item.name)}" aria-label="Excluir calendário ${esc(item.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+    const calendarRows=calendarList.map(item=>`<tr><td>${esc(item.name)}</td><td>${item.startsOn?esc(formatDate(item.startsOn)):"—"}</td><td>${item.endsOn?esc(formatDate(item.endsOn)):"—"}</td><td>${(item.events||[]).length}</td><td class="row-actions">${(item.canEdit??hasPermission("calendar.update.any"))?`<button type="button" class="icon-action" data-edit-calendar="${item.id}" aria-label="Editar calendário ${esc(item.name)}" title="Editar">${icons.edit}</button>`:""}${(item.canDelete??hasPermission("calendar.delete.any"))?`<button type="button" class="icon-action danger" data-delete-calendar="${item.id}" data-name="${esc(item.name)}" aria-label="Excluir calendário ${esc(item.name)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
     const scheduleRows=scheduleList.map(item=>`<tr><td>${esc(item.className)}</td><td>${esc(item.subjectName)}</td><td>${esc(weekdays[item.weekday]||item.weekday)}</td><td>${esc(item.startsAt)}–${esc(item.endsAt)}</td><td>${esc(item.room||"—")}</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-schedule="${item.id}" aria-label="Editar horário" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-schedule="${item.id}" aria-label="Excluir horário" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
     const plusAction=tab==="schedules"
       ? `<button type="button" class="icon-action" data-open-schedule aria-label="Cadastrar horário" title="Cadastrar horário">${icons.plus}</button>`
       : `<button type="button" class="icon-action" data-open-calendar aria-label="Cadastrar calendário" title="Cadastrar calendário">${icons.plus}</button>`;
     const actions=`<div class="actions page-heading-actions" data-heading-actions>${canManage?plusAction:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir calendário" title="Imprimir">${icons.print}</button></div>`;
-    const calendarDialog=canManage&&tab==="calendar"?`<dialog id="calendar-dialog" class="settings-dialog calendar-dialog" aria-labelledby="calendar-dialog-title"><header class="calendar-dialog-heading"><div><strong id="calendar-dialog-title">Novo calendário</strong><small id="calendar-dialog-description">Organize o período letivo e os eventos importantes.</small></div><button type="button" class="icon-action" data-close-calendar aria-label="Fechar">${icons.close}</button></header><form class="calendar-form" id="calendar-form" data-calendar=""><section class="calendar-form-section"><div class="calendar-form-section-heading"><strong>Identificação</strong><small>Informe o ano letivo e o nome deste calendário.</small></div><div class="form-grid calendar-details-grid"><label>Ano letivo *<select name="year" required>${years.map(year=>`<option value="${year.id}">${esc(year.name)}</option>`).join("")}</select></label><label>Nome do calendário *<input name="name" required autocomplete="off"></label></div></section><section class="calendar-form-section"><div class="calendar-form-section-heading"><strong>Período</strong><small>Defina as datas de início e fim do calendário.</small></div><div class="form-grid calendar-range-grid"><label>Início<input type="date" name="startsOn"></label><label>Fim<input type="date" name="endsOn"></label></div></section><section class="calendar-form-section calendar-event-builder"><div class="calendar-form-section-heading"><strong>Eventos do calendário</strong><small>Adicione feriados, recessos, aulas e outras datas importantes.</small></div><div class="form-grid calendar-event-entry"><label>Data *<input type="date" name="eventDate" value="${today}" required></label><label>Nome do evento *<input name="eventTitle" autocomplete="off" required placeholder="Digite e pressione Enter"></label><label>Tipo *<select name="eventType" required>${eventTypes.map(([value,label])=>`<option value="${value}">${label}</option>`).join("")}</select></label><button type="button" class="icon-action" data-add-calendar-event aria-label="Adicionar evento" title="Adicionar evento">${icons.plus}</button></div><div class="table-wrap"><table><thead><tr><th>Data</th><th>Evento</th><th>Tipo</th><th>Ações</th></tr></thead><tbody id="calendar-event-rows"><tr><td colspan="4" class="empty-state">Nenhum evento adicionado.</td></tr></tbody></table></div></section><div class="actions calendar-form-actions"><span class="calendar-form-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button id="calendar-submit" type="submit" formnovalidate>Salvar calendário</button></div></form></dialog>`:"";
+    const calendarDialog=tab==="calendar"&&(canManage||calendarList.some(item=>item.canEdit??hasPermission("calendar.update.any")))?`<dialog id="calendar-dialog" class="settings-dialog calendar-dialog" aria-labelledby="calendar-dialog-title"><header class="calendar-dialog-heading"><div><strong id="calendar-dialog-title">Novo calendário</strong><small id="calendar-dialog-description">Organize o período letivo e os eventos importantes.</small></div><button type="button" class="icon-action" data-close-calendar aria-label="Fechar">${icons.close}</button></header><form class="calendar-form" id="calendar-form" data-calendar=""><section class="calendar-form-section"><div class="calendar-form-section-heading"><strong>Identificação</strong><small>Informe o ano letivo e o nome deste calendário.</small></div><div class="form-grid calendar-details-grid"><label>Ano letivo *<select name="year" required>${years.map(year=>`<option value="${year.id}">${esc(year.name)}</option>`).join("")}</select></label><label>Nome do calendário *<input name="name" required autocomplete="off"></label></div></section><section class="calendar-form-section"><div class="calendar-form-section-heading"><strong>Período</strong><small>Defina as datas de início e fim do calendário.</small></div><div class="form-grid calendar-range-grid"><label>Início<input type="date" name="startsOn"></label><label>Fim<input type="date" name="endsOn"></label></div></section><section class="calendar-form-section calendar-event-builder"><div class="calendar-form-section-heading"><strong>Eventos do calendário</strong><small>Adicione feriados, recessos, aulas e outras datas importantes.</small></div><div class="form-grid calendar-event-entry"><label>Data *<input type="date" name="eventDate" value="${today}" required></label><label>Nome do evento *<input name="eventTitle" autocomplete="off" required placeholder="Digite e pressione Enter"></label><label>Tipo *<select name="eventType" required>${eventTypes.map(([value,label])=>`<option value="${value}">${label}</option>`).join("")}</select></label><button type="button" class="icon-action" data-add-calendar-event aria-label="Adicionar evento" title="Adicionar evento">${icons.plus}</button></div><div class="table-wrap"><table><thead><tr><th>Data</th><th>Evento</th><th>Tipo</th><th>Ações</th></tr></thead><tbody id="calendar-event-rows"><tr><td colspan="4" class="empty-state">Nenhum evento adicionado.</td></tr></tbody></table></div></section><div class="actions calendar-form-actions"><span class="calendar-form-hints" aria-hidden="true"><kbd>Enter</kbd> salvar <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button id="calendar-submit" type="submit" formnovalidate>Salvar calendário</button></div></form></dialog>`:"";
     const scheduleDialog=canManage&&tab==="schedules"?`<dialog id="schedule-dialog" class="settings-dialog" aria-labelledby="schedule-dialog-title"><div class="enrollment-action-head"><div><strong id="schedule-dialog-title">Novo horário</strong><small>Defina a turma, a matéria e o horário semanal.</small></div></div><form id="schedule-form" data-schedule=""><div class="form-grid"><label>Turma *<select name="classId" required>${classes.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Matéria *<select name="subjectId" required><option value="">Selecione a matéria</option>${subjectList.map(item=>`<option value="${item.id}" data-class="${item.schoolClass}">${esc(item.className)} — ${esc(item.name)}</option>`).join("")}</select></label><label>Dia *<select name="weekday" required>${weekdays.slice(1).map((label,index)=>`<option value="${index+1}">${label}</option>`).join("")}</select></label><label>Início *<input type="time" name="startsAt" value="08:00" required></label><label>Fim *<input type="time" name="endsAt" value="09:00" required></label></div><div class="actions"><button type="submit">Salvar horário</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`:"";
     const content=tab==="schedules"
       ? `<section class="dashboard-block calendar-list">${table(["Turma","Matéria","Dia","Horário","Sala","Ações"],scheduleRows)}</section>`
@@ -3861,7 +3895,7 @@ async function bind(route) {
   app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=async()=>{if(!await flushStudentAutosave())return;button.hasAttribute("data-print-landscape")?openPrintDialog({orientation:"landscape",title:currentDocumentTitle()}):openPrintDialog();});
   document.querySelectorAll("[data-open-application-review]").forEach(button=>button.onclick=()=>openApplicationReviewDialog(button));
   document.querySelectorAll("[data-pre-enrollment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Registrar a pré-matrícula de ${button.dataset.year} para este participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.preEnrollment}/pre-enrollment`,{method:"POST",body:"{}"});toast("Pré-matrícula registrada.");await render();}catch(error){reportError(error);}});
-  document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Encerrar ano letivo?",message:"As matrículas ativas serão marcadas como concluídas e continuarão no histórico.",confirmLabel:"Encerrar ano",primary:true}))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:`Encerrar ano letivo ${button.dataset.yearName}?`,message:"As matrículas ativas serão marcadas como concluídas e continuarão no histórico.",confirmLabel:"Encerrar ano",primary:true}))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-open-history-bulk]").forEach(button=>button.onclick=()=>{const dialog=$("#history-bulk-dialog");if(!dialog)return;showRoutedDialog(dialog,"modal","novo-lancamento-historico");(dialog.querySelector("#history-bulk-search:not(:disabled)")||dialog.querySelector(".modal-cancel"))?.focus({preventScroll:true});});
   document.querySelectorAll("[data-close-stock-movement]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
   document.querySelectorAll("[data-open-uniform]").forEach(button=>button.onclick=()=>{const dialog=$("#uniform-dialog");if(!dialog)return;showRoutedDialog(dialog,"modal","nova-solicitacao");dialog.querySelector("[name=student]")?.focus();});
@@ -3890,7 +3924,7 @@ async function bind(route) {
       const students=checkboxes.filter(input=>input.checked).map(input=>Number(input.value));
       if(!students.length){search?.setCustomValidity("Selecione ao menos um participante para lançar no histórico.");search?.reportValidity();return;}
       search?.setCustomValidity("");
-      try{const data=new FormData(historyBulkForm);const result=await request(`/api/v1/units/${currentUnit}/enrollments/history`,{method:"POST",body:JSON.stringify({year:Number(historyBulkForm.dataset.year),schoolClass:Number(data.get("schoolClass")),students})});saved(historyBulkForm);toast(`${result.created} matrícula(s) lançada(s); ${result.skipped} já existia(m).`);await render();}catch(error){reportError(error);}
+      try{const data=new FormData(historyBulkForm);const result=await request(`/api/v1/units/${currentUnit}/enrollments/history`,{method:"POST",body:JSON.stringify({year:Number(historyBulkForm.dataset.year),schoolClass:Number(data.get("schoolClass")),students})});saved(historyBulkForm);pendingFormView=null;lastFormView=null;$("#history-bulk-dialog")?.close();toast(`${result.created} matrícula(s) lançada(s); ${result.skipped} já existia(m).`);await render();}catch(error){reportError(error);}
     };
   }
   document.querySelectorAll("[data-convert-application]").forEach(button=>button.onclick=()=>{
@@ -4642,6 +4676,11 @@ async function render() {
       const edit=modal.match(/^editar-([a-z]+)-(\d+)$/);
       const attr=edit&&Object.hasOwn(editModalTriggers,edit[1])?editModalTriggers[edit[1]]:null;
       const trigger=attr?`[${attr}="${edit[2]}"]`:Object.hasOwn(modalTriggers,modal)?modalTriggers[modal]:null;
+      const enrollment=route==="matriculas"&&modal.match(/^matricula-(\d+)(?:-([a-z-]+))?$/);
+      if(enrollment&&(!enrollment[2]||Object.hasOwn(enrollmentOperations,enrollment[2]))){
+        const anchor=app.querySelector(`[data-enrollment-actions="${enrollment[1]}"]:not(:disabled)`);
+        if(anchor)openEnrollmentCard(anchor,true,enrollment[2]||"");
+      }
       if(trigger)app.querySelector(trigger)?.click();
     }
     const print=routeState.query.get("print");

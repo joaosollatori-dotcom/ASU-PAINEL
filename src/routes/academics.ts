@@ -1,7 +1,8 @@
-import { sql } from '../db/client';
+import { sql, type Database } from '../db/client';
 import { Hono } from 'hono';
 import type { AppEnv } from '../types';
 import { requirePermission } from '../auth/middleware';
+import { hasPermission, isNetworkAdmin, type AuthContext } from '../auth/context';
 import { fileResponse, noContent } from '../lib/http';
 import {
   academicCalendarInputSchema,
@@ -61,7 +62,7 @@ import {
   updateCalendar,
   updateSchedule,
 } from '../services/academic';
-import { accessibleClassIds, canAccessResource, ownPersonId, requireResource } from '../auth/authorization';
+import { accessibleClassIds, canAccessResource, ownPersonId, permissionScopes, requireResource } from '../auth/authorization';
 import { portal } from '../services/portal';
 import { insightReport, insights } from '../services/intelligence';
 import { AccessDeniedError, BusinessError, NotFoundError } from '../lib/errors';
@@ -222,23 +223,80 @@ academics.get('/api/v1/units/:unitId/portal', async (c) =>
   c.json(await portal(c.get('db'), c.get('auth'), Number(c.req.param('unitId')))),
 );
 
+async function calendarAccess(db: Database, auth: AuthContext, unit: number) {
+  const admin = isNetworkAdmin(auth);
+  const scopes = admin ? null : await permissionScopes(db, auth.appUserId, unit);
+  const scope = (permission: string, id: number | null) => {
+    if (admin) return 'NETWORK';
+    if (!hasPermission(auth, permission)) return null;
+    const entry = scopes?.get(permission);
+    if (!entry || (entry.resourceId != null && entry.resourceId !== id)) return null;
+    return entry.scope;
+  };
+  return {
+    canCreate: ['OWN', 'UNIT', 'NETWORK'].includes(scope('calendar.create', null) ?? ''),
+    ownerFilter(action: 'update' | 'delete', id: number): string | null | undefined {
+      const any = scope(`calendar.${action}.any`, id);
+      const own = scope(`calendar.${action}.own`, id);
+      if (any === 'NETWORK' || any === 'UNIT') return null;
+      if (auth.userId && (any === 'OWN' || (own && own !== 'CLASS'))) return auth.userId;
+      return undefined;
+    },
+  };
+}
+
+function requireCalendarAction(owner: string | null | undefined): string | null {
+  if (owner === undefined) throw new AccessDeniedError('Você não tem permissão para esta ação no calendário. Solicite acesso ao administrador da unidade.');
+  return owner;
+}
+
 academics.get('/api/v1/units/:unitId/academic/calendars', requirePermission('calendar.read'), async (c) => {
   const year = c.req.query('year');
-  return c.json(await calendars(c.get('db'), Number(c.req.param('unitId')), year ? Number(year) : null));
+  const auth = c.get('auth');
+  const db = c.get('db');
+  const unit = Number(c.req.param('unitId'));
+  const access = await calendarAccess(db, auth, unit);
+  const list = await calendars(db, unit, year ? Number(year) : null);
+  return c.json(list.map(({ createdBy, ...item }) => {
+    const can = (action: 'update' | 'delete') => {
+      const owner = access.ownerFilter(action, item.id);
+      return owner === null || owner === createdBy;
+    };
+    return {
+      ...item,
+      canEdit: can('update'),
+      canDelete: can('delete'),
+    };
+  }));
 });
 
-academics.post('/api/v1/units/:unitId/academic/calendars', requirePermission('calendar.manage'), async (c) => {
+academics.post('/api/v1/units/:unitId/academic/calendars', requirePermission('calendar.create'), async (c) => {
   const input = await parseBody(c, academicCalendarInputSchema);
-  return c.json(await saveCalendar(c.get('db'), Number(c.req.param('unitId')), input), 201);
+  const auth = c.get('auth');
+  const db = c.get('db');
+  const unit = Number(c.req.param('unitId'));
+  requireCalendarAction((await calendarAccess(db, auth, unit)).canCreate ? null : undefined);
+  const { createdBy, ...created } = await saveCalendar(db, unit, input, auth.dev ? null : auth.userId);
+  return c.json(created, 201);
 });
 
-academics.put('/api/v1/units/:unitId/academic/calendars/:id', requirePermission('calendar.manage'), async (c) => {
+academics.put('/api/v1/units/:unitId/academic/calendars/:id', requirePermission(null), async (c) => {
+  const db = c.get('db');
+  const unit = Number(c.req.param('unitId'));
+  const id = Number(c.req.param('id'));
+  const access = await calendarAccess(db, c.get('auth'), unit);
+  const owner = requireCalendarAction(access.ownerFilter('update', id));
   const input = await parseBody(c, academicCalendarInputSchema);
-  return c.json(await updateCalendar(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
+  const { createdBy, ...updated } = await updateCalendar(db, unit, id, input, owner);
+  return c.json(updated);
 });
 
-academics.delete('/api/v1/units/:unitId/academic/calendars/:id', requirePermission('calendar.manage'), async (c) => {
-  await removeCalendar(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')));
+academics.delete('/api/v1/units/:unitId/academic/calendars/:id', requirePermission(null), async (c) => {
+  const db = c.get('db');
+  const unit = Number(c.req.param('unitId'));
+  const id = Number(c.req.param('id'));
+  const access = await calendarAccess(db, c.get('auth'), unit);
+  await removeCalendar(db, unit, id, requireCalendarAction(access.ownerFilter('delete', id)));
   return noContent(c);
 });
 

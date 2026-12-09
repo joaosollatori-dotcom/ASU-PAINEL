@@ -211,6 +211,9 @@ export function ensurePedagogicalSchema(db: Database): Promise<void> {
     ]).catch((error) => {
       logSchemaBootstrapFailure('lesson_material_email', error);
     });
+    await runOnce(db, 'calendar-permissions-20261209', "DO $migration$\nBEGIN\nALTER TABLE asu.academic_calendars ADD COLUMN IF NOT EXISTS created_by UUID;\nINSERT INTO asu.permissions(code,module_key,description) VALUES\n  ('calendar.create','calendar','Criar calendários'),\n  ('calendar.update.own','calendar','Editar calendários próprios'),\n  ('calendar.update.any','calendar','Editar calendários da unidade'),\n  ('calendar.delete.own','calendar','Excluir calendários próprios'),\n  ('calendar.delete.any','calendar','Excluir calendários da unidade')\nON CONFLICT (code) DO NOTHING;\nINSERT INTO asu.profile_permissions(profile,permission)\nSELECT pp.profile,new.id\nFROM asu.profile_permissions pp\nJOIN asu.permissions old ON old.id=pp.permission AND old.code='calendar.manage'\nCROSS JOIN asu.permissions new\nWHERE new.code IN ('calendar.create','calendar.update.own','calendar.update.any','calendar.delete.own','calendar.delete.any')\nON CONFLICT DO NOTHING;\nINSERT INTO asu.user_permission_overrides(user_access,permission,effect,created_by,created_at,scope,resource_id)\nSELECT u.user_access,new.id,u.effect,u.created_by,u.created_at,u.scope,u.resource_id\nFROM asu.user_permission_overrides u\nJOIN asu.permissions old ON old.id=u.permission AND old.code='calendar.manage'\nCROSS JOIN asu.permissions new\nWHERE new.code IN ('calendar.create','calendar.update.own','calendar.update.any','calendar.delete.own','calendar.delete.any')\nON CONFLICT DO NOTHING;\nDELETE FROM asu.permissions WHERE code='calendar.manage';\nEND $migration$;\n").catch((error) => {
+      logSchemaBootstrapFailure('calendar_permissions', error);
+    });
     await runOnce(db, SECTION_KEY, SECTION_COLUMNS).catch((error) => {
       logSchemaBootstrapFailure('lesson_plans_section', error);
     });

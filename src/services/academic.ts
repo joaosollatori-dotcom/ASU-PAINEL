@@ -422,6 +422,7 @@ export interface AcademicCalendar {
   endsOn: string | null;
   events: { date: string; title: string; type?: string }[];
   active: boolean;
+  createdBy: string | null;
 }
 
 export interface ClassSchedule {
@@ -462,7 +463,7 @@ export async function calendars(db: Database, unit: number, year: number | null 
   await requireUnit(db, unit);
   const filter = year == null ? sql`` : sql` AND c.year = ${year}`;
   const rows = await query<Record<string, unknown>>(db, sql`
-    SELECT c.id, c.unit, c.year, c.name, c.starts_on "startsOn", c.ends_on "endsOn", c.events, c.active
+    SELECT c.id, c.unit, c.year, c.name, c.starts_on "startsOn", c.ends_on "endsOn", c.events, c.active, c.created_by "createdBy"
     FROM academic_calendars c WHERE c.unit = ${unit} ${filter}
     ORDER BY c.year DESC, c.name
   `);
@@ -475,6 +476,7 @@ export async function calendars(db: Database, unit: number, year: number | null 
     endsOn: dateOnly(entry.endsOn),
     events: Array.isArray(entry.events) ? (entry.events as AcademicCalendar['events']) : [],
     active: Boolean(entry.active),
+    createdBy: entry.createdBy == null ? null : String(entry.createdBy),
   }));
 }
 
@@ -489,18 +491,19 @@ export async function saveCalendar(
     events?: { date: string; title: string; type?: string }[];
     active?: boolean;
   },
+  createdBy: string | null = null,
 ): Promise<AcademicCalendar> {
   await requireYear(db, unit, input.year);
   if (!input.name || input.name.trim() === '') throw new BusinessError('Informe o nome do calendário.');
   const events = normalizeCalendarEvents(input.events);
-  await db.execute(sql`
-    INSERT INTO academic_calendars(unit, year, name, starts_on, ends_on, events, active)
+  const id = await scalar<number>(db, sql`
+    INSERT INTO academic_calendars(unit, year, name, starts_on, ends_on, events, active, created_by)
     VALUES (${unit}, ${input.year}, ${input.name.trim()}, ${input.startsOn ?? null}, ${input.endsOn ?? null},
-      ${JSON.stringify(events)}::jsonb, ${input.active !== false})
-    ON CONFLICT (year, name) DO UPDATE SET starts_on = excluded.starts_on, ends_on = excluded.ends_on,
-      events = excluded.events, active = excluded.active, updated_at = now()
+      ${JSON.stringify(events)}::jsonb, ${input.active !== false}, ${createdBy}::uuid)
+    ON CONFLICT (year, name) DO NOTHING RETURNING id
   `);
-  return (await calendars(db, unit, input.year)).find((entry) => entry.name === input.name.trim())!;
+  if (id == null) throw new BusinessError('Já existe um calendário com esse nome no ano letivo. Informe outro nome.');
+  return (await calendars(db, unit, input.year)).find((entry) => entry.id === Number(id))!;
 }
 
 function normalizeCalendarEvents(events: { date: string; title: string; type?: string }[] | undefined): { date: string; title: string; type: string }[] {
@@ -527,6 +530,7 @@ export async function updateCalendar(
     events?: { date: string; title: string; type?: string }[];
     active?: boolean;
   },
+  owner: string | null = null,
 ): Promise<AcademicCalendar> {
   await requireYear(db, unit, input.year);
   if (!input.name || input.name.trim() === '') throw new BusinessError('Informe o nome do calendário.');
@@ -535,14 +539,14 @@ export async function updateCalendar(
     UPDATE academic_calendars SET year = ${input.year}, name = ${input.name.trim()}, starts_on = ${input.startsOn ?? null},
       ends_on = ${input.endsOn ?? null}, events = ${JSON.stringify(events)}::jsonb, active = ${input.active !== false},
       updated_at = now()
-    WHERE unit = ${unit} AND id = ${id} RETURNING id
+    WHERE unit = ${unit} AND id = ${id} AND (${owner}::uuid IS NULL OR created_by = ${owner}::uuid) RETURNING id
   `);
   if (changed == null) throw new NotFoundError('Calendário não encontrado.');
   return (await calendars(db, unit, input.year)).find((entry) => entry.id === id)!;
 }
 
-export async function removeCalendar(db: Database, unit: number, id: number): Promise<void> {
-  const changed = await scalar<number>(db, sql`DELETE FROM academic_calendars WHERE id = ${id} AND unit = ${unit} RETURNING id`);
+export async function removeCalendar(db: Database, unit: number, id: number, owner: string | null = null): Promise<void> {
+  const changed = await scalar<number>(db, sql`DELETE FROM academic_calendars WHERE id = ${id} AND unit = ${unit} AND (${owner}::uuid IS NULL OR created_by = ${owner}::uuid) RETURNING id`);
   if (changed == null) throw new NotFoundError('Calendário não encontrado.');
 }
 

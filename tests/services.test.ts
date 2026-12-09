@@ -575,7 +575,7 @@ test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
   const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
   assert.equal(rls.rows[0].relrowsecurity, false);
   const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
-  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'daily-diary-20261203', 'evaluation-modes-20261203', 'evaluation-text-20261203170000', 'lesson-material-email-20261209', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'notification-views-20261204', 'occurrence-kind-stock-audience-20261203180000', 'pedagogical-20261203', 'portal-schema-columns-20261205']);
+  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'calendar-permissions-20261209', 'daily-diary-20261203', 'evaluation-modes-20261203', 'evaluation-text-20261203170000', 'lesson-material-email-20261209', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'notification-views-20261204', 'occurrence-kind-stock-audience-20261203180000', 'pedagogical-20261203', 'portal-schema-columns-20261205']);
 });
 
 test('planejamento preenche as colunas legadas e aceita referências opcionais', async () => {
@@ -785,6 +785,21 @@ test('ocorrência da aula pode ser editada e excluída', async () => {
   assert.equal(current.occurrences.some((item) => item.id === occurrence.id), false);
 });
 
+
+test('criar calendário não sobrescreve outro e alterações próprias respeitam a autoria', async () => {
+  const year = await createYear(db, 1, { name: '2098', minGrade: 6, minAttendance: 75 });
+  const owner = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  const input = { year: year.id, name: 'Calendário de teste' };
+  const calendar = await saveCalendar(db, 1, input, owner);
+  assert.equal(calendar.createdBy, owner);
+  await assert.rejects(saveCalendar(db, 1, input, other), /Já existe um calendário/);
+  await assert.rejects(updateCalendar(db, 1, calendar.id, { ...input, name: 'Outro nome' }, other), NotFoundError);
+  await assert.rejects(removeCalendar(db, 1, calendar.id, other), NotFoundError);
+  const updated = await updateCalendar(db, 1, calendar.id, { ...input, name: 'Calendário atualizado' }, owner);
+  assert.equal(updated.createdBy, owner);
+  await removeCalendar(db, 1, calendar.id, owner);
+});
 
 test('matéria, calendário e horário têm edição e exclusão', async () => {
   const year = await createYear(db, 1, { name: '2099', minGrade: 6, minAttendance: 75 });

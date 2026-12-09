@@ -716,6 +716,7 @@ export const academicCalendars = pgTable('academic_calendars', {
   endsOn: date('ends_on'),
   events: jsonb('events').notNull().default([]),
   active: boolean('active').notNull().default(true),
+  createdBy: uuid('created_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
