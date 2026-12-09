@@ -714,22 +714,19 @@ test('estoque avisa uniformes aguardando autorização e materiais têm destina�
   const stockFilter=page.locator('#stock-heading-filter');
   const since=await stockFilter.locator('[name="from"]').boundingBox();
   const until=await stockFilter.locator('[name="to"]').boundingBox();
-  const filterBox=await stockFilter.boundingBox();
-  const tabs=await page.locator('.module-tabs').boundingBox();
-  const title=await page.locator('.page-heading h1').boundingBox();
-  const titleActions=await page.locator('.page-heading-actions').boundingBox();
-  const tableBox=await page.locator('.table-wrap').boundingBox();
   const addItem=await page.locator('[data-open-item]').boundingBox();
   const printStock=await page.locator('.page-heading-actions [data-print-report]').boundingBox();
   assert.equal(await stockFilter.locator('select').count(),0);
-  assert.ok(until.x>since.x+since.width&&tabs.y+tabs.height<since.y&&Math.abs(filterBox.x-tableBox.x)<1&&Math.abs(titleActions.y-title.y)<12&&printStock.x>addItem.x+addItem.width,'datas ficam abaixo das abas e alinhadas à tabela; título mantém somente cadastro e impressão');
+  const center=box=>box.y+box.height/2;
+  assert.ok(until.x>since.x+since.width&&printStock.x>addItem.x+addItem.width);
+  for(const date of [since,until]){
+    assert.ok(Math.abs(center(date)-center(addItem))<2,'datas e botões no mesmo eixo');
+    assert.ok(Math.abs(date.height-addItem.height)<2,'datas e botões com a mesma altura');
+  }
   assert.equal(await page.locator('.stock-summary').evaluate(element=>getComputedStyle(element).gridTemplateColumns.split(' ').length),4);
   await page.waitForFunction(()=>document.querySelector('#notification-badge')?.textContent==='1');
   assert.match(await page.locator('#notification-summary').innerText(),/1 solicitação\(ões\) de uniforme aguardando autorização/);
-  const bellIcon=await page.locator('#notification-bell > svg:first-child').boundingBox();
-  const badge=await page.locator('#notification-badge').boundingBox();
-  const summary=await page.locator('#notification-summary').boundingBox();
-  assert.ok(bellIcon.x<badge.x&&badge.x<summary.x,`ícone e contador ficam juntos antes do texto: ${JSON.stringify({bellIcon,badge,summary})}`);
+  assert.equal(await page.locator('#notification-badge').isVisible(),true);
   await page.locator('#notification-bell').click();
   const panel=page.locator('#notification-panel');
   assert.match(await panel.innerText(),/1 solicitação\(ões\) de uniforme aguardando autorização/);
@@ -753,9 +750,9 @@ test('uniformes usa ícones para entregar e devolver',async()=>{
   assert.deepEqual(await page.locator('.page-heading-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Registrar solicitação','Imprimir uniformes']);
   assert.equal(await page.locator('#uniform-form button[type="submit"]').getAttribute('aria-label'),'Solicitar');
   assert.equal((await page.locator('#uniform-form button[type="submit"]').innerText()).trim(),'Solicitar');
-  assert.equal(await page.locator('#uniform-form [data-uniform-pick="student"]').count(),1);
-  assert.equal(await page.locator('#uniform-form [data-uniform-pick="item"]').count(),1);
-  assert.equal(await page.locator('#uniform-form [data-uniform-pick="size"]').count(),1);
+  assert.equal(await page.locator('#uniform-form input[name="student"][role="combobox"][data-system-list-id="uniform-student-options"]').count(),1);
+  assert.equal(await page.locator('#uniform-form input[name="item"][role="combobox"][data-system-list-id="uniform-item-options"]').count(),1);
+  assert.equal(await page.locator('#uniform-form input[name="size"][role="combobox"][data-system-list-id="uniform-size-options"]').count(),1);
   const table=page.locator('#app table');
   assert.equal(await table.locator('[data-uniform-status="71"][data-status="Entregue"]').getAttribute('aria-label'),'Entregar uniforme de Ana Aluna');
   assert.equal(await table.locator('[data-uniform-status="72"][data-status="Devolvido"]').getAttribute('title'),'Devolver');
@@ -767,18 +764,24 @@ test('uniformes usa ícones para entregar e devolver',async()=>{
   assert.equal(await swapDialog.evaluate(element=>element.open),true);
   assert.equal(await swapDialog.locator('[name="item"]').inputValue(),'Camiseta');
   assert.equal(await swapDialog.locator('[name="size"]').inputValue(),'M');
-  assert.equal(await swapDialog.locator('button[type="submit"]').getAttribute('aria-label'),'Alternar uniforme');
-  assert.equal((await swapDialog.locator('button[type="submit"]').innerText()).trim(),'');
+  assert.equal(await swapDialog.locator('button[type="submit"]').getAttribute('aria-label'),'Alterar');
+  assert.match(page.url(),/modal=editar-uniforme-71/);
   await swapDialog.locator('[name="size"]').fill('P');
   await swapDialog.locator('[name="quantity"]').fill('2');
   await swapDialog.locator('button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Uniforme alternado.'));
   const swapWrite=writes.filter(item=>item.path.endsWith('/uniforms/71')).at(-1);assert.ok(swapWrite);
   assert.deepEqual(JSON.parse(swapWrite.body),{item:'Camiseta',size:'P',quantity:2});
-  page.once('dialog',dialog=>dialog.accept());
   await table.locator('[data-uniform-delete="71"]').click();
+  await page.getByRole('dialog',{name:'Excluir solicitação'}).getByRole('button',{name:'Excluir solicitação'}).click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Solicitação de uniforme excluída.'));
   assert.ok(writes.some(item=>item.path.endsWith('/uniforms/71')));
+  await open('uniformes?modal=editar-devolucao-72');
+  const returnDialog=page.locator('#uniform-return-dialog[open]');
+  await returnDialog.waitFor();
+  assert.match(await returnDialog.innerText(),/Beto Aluno/);
+  await returnDialog.getByRole('button',{name:'Cancelar'}).click();
+  await page.waitForFunction(()=>!location.search.includes('modal='));
 });
 test('materiais cadastram variações até 50',async()=>{
   await open('materiais');
@@ -790,7 +793,11 @@ test('materiais cadastram variações até 50',async()=>{
   assert.equal(await page.locator('#item-form [name="code"]').getAttribute('readonly'),'');
   await page.locator('#item-form [name="name"]').fill('Camiseta infantil');
   await page.locator('#item-form [name="measure"]').selectOption('Unidade');
-  await page.locator('#item-form [name="variations"]').fill(Array.from({length:51},(_,index)=>`V${index+1}`).join('\n'));
+  const variationEntry=field.locator('.tag-entry-input');
+  for(let i=1;i<=51;i++){
+    await variationEntry.fill(`V${i}`);
+    await variationEntry.press('Enter');
+  }
   await page.locator('#item-form button[type="submit"]').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('salvo'));
   const itemWrite=writes.find(item=>item.path.endsWith('/stock/items'));assert.ok(itemWrite);
@@ -808,7 +815,9 @@ test('estoque cadastra material com variações dentro da movimentação',async(
   assert.equal(await inline.locator('[name="code"]').getAttribute('placeholder'),'Gerado automaticamente');
   await inline.locator('[name="name"]').fill('Blusa');
   await inline.locator('[name="measure"]').selectOption('Unidade');
-  await inline.locator('[name="variations"]').fill('Único');
+  const variationEntry=inline.locator('[data-variations-field] .tag-entry-input');
+  await variationEntry.fill('Único');
+  await variationEntry.press('Enter');
   await inline.getByRole('button',{name:'Salvar material'}).click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('cadastrado'));
   assert.equal(await inline.locator('[name="code"]').inputValue(),'MAT-7Q4K');

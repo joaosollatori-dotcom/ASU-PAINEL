@@ -107,6 +107,9 @@ const editModalTriggers = {
   registro:"data-edit-record",
   convite:"data-edit-invitation",
   permissoes:"data-user-permissions",
+  uniforme:"data-uniform-swap",
+  devolucao:"data-uniform-status",
+  documento:"data-document-swap",
 };
 
 function clearDialogRoute(dialog) {
@@ -3571,7 +3574,7 @@ async function bind(route) {
   document.querySelectorAll("[data-document-delete]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o documento ${button.dataset.name} deste participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.student}/documents/${button.dataset.documentDelete}`,{method:"DELETE"});toast("Documento excluído.");await render();}catch(error){reportError(error);}});
   const documentSwapForm=$("#document-swap-form");
   if(documentSwapForm)documentSwapForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(documentSwapForm));const id=documentSwapForm.dataset.document;const student=Number(documentSwapForm.dataset.student);await request(`/api/v1/units/${currentUnit}/students/${student}/documents/${id}`,{method:"PUT",body:JSON.stringify({documentType:raw.documentType,displayName:raw.displayName,status:raw.status,returnedOn:raw.status==="Devolvido"?new Date().toISOString().slice(0,10):null})});$("#document-swap-dialog")?.close();toast("Documento alternado.");await render();}catch(error){reportError(error);}};
-  document.querySelectorAll("[data-document-swap]").forEach(button=>button.onclick=()=>{const form=$("#document-swap-form");if(!form)return;form.dataset.document=button.dataset.documentSwap;form.dataset.student=button.dataset.student;form.querySelector('[name="documentType"]').value=button.dataset.type;form.querySelector('[name="displayName"]').value=button.dataset.name;form.querySelector('[name="status"]').value=button.dataset.status;$("#document-swap-dialog")?.showModal();form.querySelector('[name="documentType"]')?.focus();});
+  document.querySelectorAll("[data-document-swap]").forEach(button=>button.onclick=()=>{const form=$("#document-swap-form");if(!form)return;form.dataset.document=button.dataset.documentSwap;form.dataset.student=button.dataset.student;form.querySelector('[name="documentType"]').value=button.dataset.type;form.querySelector('[name="displayName"]').value=button.dataset.name;form.querySelector('[name="status"]').value=button.dataset.status;const dialog=$("#document-swap-dialog");if(dialog)showRoutedDialog(dialog,"modal",`editar-documento-${button.dataset.documentSwap}`);form.querySelector('[name="documentType"]')?.focus();});
   document.querySelectorAll("[data-close-document-swap]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
   const uniformForm=$("#uniform-form");
   if(uniformForm)uniformForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformForm));const name=String(raw.student||"").trim();const matches=[...uniformForm.querySelectorAll("#uniform-student-options option")].filter(option=>normalizeName(option.value)===normalizeName(name));if(!matches.length)throw new Error("Selecione um aluno da lista.");if(matches.length>1)throw new Error("Há mais de um aluno com esse nome. Abra a ficha do aluno para registrar o uniforme.");const stock=JSON.parse(uniformForm.dataset.stockItems||"[]");const linked=stock.find(entry=>normalizeName(entry.name)===normalizeName(String(raw.item||"")));if(!linked)throw new Error("Selecione um item existente no estoque.");if(!(linked.variations||[]).some(size=>normalizeName(size)===normalizeName(String(raw.size||""))))throw new Error("Selecione um tamanho disponível no estoque para este item.");await request(`/api/v1/units/${currentUnit}/students/${Number(matches[0].dataset.id)}/uniforms`,{method:"POST",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity),enrollment:null,notes:raw.notes||""})});saved(uniformForm);toast("Solicitação de uniforme registrada.");await render();}catch(error){reportError(error);}};
@@ -3937,7 +3940,7 @@ async function bind(route) {
       const dialog=$("#uniform-return-dialog"),form=$("#uniform-return-form");if(!dialog||!form)return;
       form.reset();form.dataset.uniform=button.dataset.uniformStatus;
       $("#uniform-return-summary").textContent=`${button.dataset.name} · ${button.dataset.item} (${button.dataset.size}) · ${button.dataset.quantity} un`;
-      dialog.showModal();form.elements.conditionOnReturn.focus();return;
+      showRoutedDialog(dialog,"modal",`editar-devolucao-${button.dataset.uniformStatus}`);form.elements.conditionOnReturn.focus();return;
     }
     try{await request(`/api/v1/units/${currentUnit}/uniforms/${button.dataset.uniformStatus}/status`,{method:"PUT",body:JSON.stringify({status:button.dataset.status})});toast("Movimentação de uniforme registrada.");await render();}catch(error){reportError(error);}
   });
@@ -4675,7 +4678,7 @@ async function render() {
     if(modal&&!document.querySelector("dialog[open]")){
       const edit=modal.match(/^editar-([a-z]+)-(\d+)$/);
       const attr=edit&&Object.hasOwn(editModalTriggers,edit[1])?editModalTriggers[edit[1]]:null;
-      const trigger=attr?`[${attr}="${edit[2]}"]`:Object.hasOwn(modalTriggers,modal)?modalTriggers[modal]:null;
+      const trigger=attr?`[${attr}="${edit[2]}"]${edit[1]==="devolucao"?'[data-status="Devolvido"]':""}`:Object.hasOwn(modalTriggers,modal)?modalTriggers[modal]:null;
       const enrollment=route==="matriculas"&&modal.match(/^matricula-(\d+)(?:-([a-z-]+))?$/);
       if(enrollment&&(!enrollment[2]||Object.hasOwn(enrollmentOperations,enrollment[2]))){
         const anchor=app.querySelector(`[data-enrollment-actions="${enrollment[1]}"]:not(:disabled)`);
@@ -5152,7 +5155,7 @@ function enhancePage(route) {
     const itemField=uniformSwapForm.querySelector('[name="item"]'),sizeList=$("#uniform-swap-size-options");
     const updateSizes=()=>{if(!sizeList)return;const linked=stock.find(entry=>normalizeName(entry.name)===normalizeName(itemField.value));sizeList.innerHTML=[...new Set(linked?.variations||[])].map(size=>`<option value="${esc(size)}"></option>`).join("");};
     itemField.oninput=updateSizes;itemField.onchange=updateSizes;
-    document.querySelectorAll("[data-uniform-swap]").forEach(button=>button.onclick=()=>{if(button.disabled)return;const dialog=$("#uniform-swap-dialog");if(!dialog)return;uniformSwapForm.dataset.uniform=button.dataset.uniformSwap;itemField.value=button.dataset.item;uniformSwapForm.querySelector('[name="size"]').value=button.dataset.size;uniformSwapForm.querySelector('[name="quantity"]').value=button.dataset.quantity;updateSizes();dialog.showModal();itemField.focus();});
+    document.querySelectorAll("[data-uniform-swap]").forEach(button=>button.onclick=()=>{if(button.disabled)return;const dialog=$("#uniform-swap-dialog");if(!dialog)return;uniformSwapForm.dataset.uniform=button.dataset.uniformSwap;itemField.value=button.dataset.item;uniformSwapForm.querySelector('[name="size"]').value=button.dataset.size;uniformSwapForm.querySelector('[name="quantity"]').value=button.dataset.quantity;updateSizes();showRoutedDialog(dialog,"modal",`editar-uniforme-${button.dataset.uniformSwap}`);itemField.focus();});
     document.querySelectorAll("[data-close-uniform-swap]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
     uniformSwapForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformSwapForm));const linked=stock.find(entry=>normalizeName(entry.name)===normalizeName(String(raw.item||"")));if(!linked)throw new Error("Selecione um item existente no estoque.");if(!(linked.variations||[]).some(size=>normalizeName(size)===normalizeName(String(raw.size||""))))throw new Error("Selecione um tamanho disponível no estoque para este item.");await request(`/api/v1/units/${currentUnit}/uniforms/${uniformSwapForm.dataset.uniform}`,{method:"PUT",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity)})});$("#uniform-swap-dialog")?.close();toast("Uniforme alternado.");await render();}catch(error){reportError(error);}};
   }
