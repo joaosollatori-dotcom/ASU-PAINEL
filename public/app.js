@@ -35,6 +35,8 @@ let activeUrl = `${location.pathname}${location.search}${location.hash}`;
 const dirtyForms = new Set();
 const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
 const mobileMedia = window.matchMedia("(max-width: 960px)");
+const coarsePointer = window.matchMedia("(pointer: coarse)");
+const isMobileSurface = () => mobileMedia.matches && (coarsePointer.matches || navigator.maxTouchPoints > 0);
 const appRoutes = new Set("inicio entrar verificar solicitar-acesso unidades pessoas alunos prematriculas matriculas status historico-unidade documentos-aluno uniformes config-matriculas rematricula anos turmas disciplinas calendario aulas revisao registros eventos galeria diario resultados materiais almoxarifado conexao manutencao perfil usuarios convites solicitacoes perfis permissoes auditoria".split(" "));
 const resolveRoute = (source = location) => {
   const hash = String(source.hash || "").replace(/^#/, "");
@@ -65,6 +67,7 @@ const currentUrl = () => `${location.pathname}${location.search}${location.hash}
 const canonicalizeRouteUrl = () => {
   const state = resolveRoute();
   if ((!state.hashRoute && location.pathname!=="/conexao") || !state.recognized) return;
+  if (currentUrl() === "/#inicio" && mobileRouteScope()) return;
   const next = routePath(state.route, state.query, state.nested);
   history.replaceState(null, "", next);
   activeUrl = next;
@@ -685,6 +688,33 @@ const navGroups = {
   "Administração": [["usuarios","Usuários"],["convites","Convites"],["solicitacoes","Solicitações de Acesso"],["perfis","Perfis"],["permissoes","Permissões"],["auditoria","Auditoria"]]
 };
 
+const mobileRoutes = {
+  TEACHER: ["inicio", "aulas", "diario", "registros"],
+  STUDENT: ["inicio", "eventos", "galeria"],
+  GUARDIAN: ["inicio", "eventos", "galeria"],
+  SECRETARY: ["inicio", "alunos", "pessoas", "prematriculas", "matriculas", "documentos-aluno", "historico-unidade"],
+  UNIT_DIRECTOR: ["inicio", "revisao", "resultados", "eventos"],
+  PEDAGOGICAL: ["inicio", "revisao", "resultados", "eventos"],
+  STOCK: ["inicio", "almoxarifado", "uniformes"],
+  LIBRARIAN: ["inicio", "almoxarifado", "uniformes"],
+  NETWORK_ADMIN: ["inicio"]
+};
+
+const lessonTabRoutes = {plans:"aulas", revisao:"revisao", diario:"diario", registros:"registros", resultados:"resultados"};
+const calendarTabRoutes = {events:"eventos", gallery:"galeria"};
+const mobileRouteKey = ({route, query}) => {
+  const tab = query.get("tab");
+  if (route === "aulas" && Object.hasOwn(lessonTabRoutes, tab)) return lessonTabRoutes[tab];
+  if (route === "calendario" && Object.hasOwn(calendarTabRoutes, tab)) return calendarTabRoutes[tab];
+  return route === "materiais" ? "almoxarifado" : route;
+};
+const mobileRouteScope = () => {
+  if (!isMobileSurface()) return null;
+  const profiles = (auth?.profiles || []).filter(({code}) => Object.hasOwn(mobileRoutes, code));
+  return profiles.length ? new Set(profiles.flatMap(({code}) => mobileRoutes[code])) : null;
+};
+const allowsMobileRoute = (route, scope) => !scope || scope.has(route);
+
 const routeTitles = {
   inicio:"Visão geral", unidades:"Unidades",
   alunos:"Participantes", pessoas:"Pessoas e responsáveis",
@@ -720,6 +750,10 @@ const routePermission = {
 
 const hasPermission = permission => !permission || Boolean(auth && (auth.permissions || []).includes("*")) || Boolean(auth && (auth.permissions || []).includes(permission));
 const isNetworkAdmin = () => Boolean(auth?.profiles?.some(profile=>profile.code==="NETWORK_ADMIN"));
+const canShowRoute = (route, scope, permissionRoute = route) =>
+  allowsMobileRoute(route, scope) && hasPermission(routePermission[permissionRoute]) &&
+  (route !== "manutencao" || isNetworkAdmin());
+
 const authInitials = name => (name || "AS").split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase();
 
 async function request(path, options = {}) {
@@ -1386,8 +1420,13 @@ function setupPageSearch(route) {
   if(!active)return;
   input.placeholder=route==="alunos"?"Buscar participante, página ou ação...":"Buscar na plataforma...";
   input.setAttribute("aria-label","Buscar na plataforma");
-  const entries=Object.values(navGroups).flat()
-    .filter(([key])=>hasPermission(routePermission[navKeyRoute(key)])&&(key!=="manutencao"||isNetworkAdmin()))
+  const scope=mobileRouteScope();
+  const canShowHref=href=>{
+    const state=resolveRoute(new URL(href,location.origin));
+    return hasPermission(routePermission[state.route]) &&
+      canShowRoute(scope ? mobileRouteKey(state) : state.route, scope);
+  };
+  const entries=Object.values(visibleNavGroups(scope)).flat()
     .map(([key,label])=>({label,href:navHref(key),detail:"Página"}));
   const actions=[
     ["Cadastrar participante","/alunos?new=1","people.create"],
@@ -1398,7 +1437,7 @@ function setupPageSearch(route) {
     ["Cadastrar planejamento","/aulas?new=1","lessons.manage"],
     ["Cadastrar evento","/calendario?tab=events&modal=novo-evento","events.manage"],
     ["Cadastrar material","/almoxarifado/materiais?modal=novo-material","stock.manage"],
-  ].filter(([,href,permission])=>hasPermission(permission)&&hasPermission(routePermission[resolveRoute(new URL(href,location.origin)).route]))
+  ].filter(([,href,permission])=>hasPermission(permission)&&canShowHref(href))
     .map(([label,href])=>({label,href,detail:"Ação"}));
   let sequence=0;
   let peopleRequest;
@@ -1419,13 +1458,13 @@ function setupPageSearch(route) {
     if(!term){close();status.textContent="";return;}
     const matches=[...actions,...entries].filter(item=>normalizeName(item.label).includes(term)).slice(0,8);
     renderResults(matches,visible);
-    if(term.length<2||!hasPermission("people.read"))return;
+    if(term.length<2||!hasPermission("people.read")||(scope&&!scope.has("alunos")&&!scope.has("pessoas")))return;
     peopleRequest??=request(`/api/v1/units/${currentUnit}/people`).catch(()=>{peopleRequest=null;return [];});
     const people=await peopleRequest;
     if(id!==sequence||input.oninput!==applySearch)return;
     const found=people.filter(person=>normalizeName(person.name||"").includes(term)).slice(0,8).map(person=>({
       label:person.name,detail:person.category,href:person.category==="Aluno"?`/alunos?student=${person.id}`:`/pessoas?person=${person.id}&edit=1`
-    }));
+    })).filter(({href})=>canShowHref(href));
     renderResults([...found,...matches].slice(0,8),visible);
   };
   input.oninput=applySearch;
@@ -1695,7 +1734,20 @@ function initShell() {
       $("#account-button")?.focus();
     }
   });
-  mobileMedia.addEventListener("change", () => { syncCompactControls(); setNavOpen(false); renderNav(currentRouteKey()); });
+  const syncSurface = () => {
+    syncCompactControls();
+    setNavOpen(false);
+    const routeState = resolveRoute();
+    const scope = mobileRouteScope();
+    const wasGated = navGated;
+    renderNav(routeState.route);
+    if (Boolean(scope) === wasGated) return;
+    setupPageSearch(routeState.route);
+    const hasRouteTabs = ["aulas","diario","registros","calendario","eventos","galeria"].includes(routeState.route);
+    if (hasRouteTabs || !allowsMobileRoute(mobileRouteKey(routeState), scope)) render();
+  };
+  mobileMedia.addEventListener("change", syncSurface);
+  coarsePointer.addEventListener("change", syncSurface);
   document.addEventListener("click", event => {
     const dialog = event.target.closest("dialog");
     if (dialog && event.target === dialog) dialog.close();
@@ -1756,10 +1808,29 @@ function showNavFlyout(button, index) {
   flyout.style.left=`${left}px`;
   flyout.style.top=`${top}px`;
 }
+const mobileNavLinks = {
+  "Inscrições": ["historico-unidade"],
+  "Pedagógico": ["diario", "registros", "revisao", "resultados", "eventos", "galeria"]
+};
+
+function visibleNavGroups(scope) {
+  return Object.fromEntries(Object.entries(navGroups).map(([group, links]) => {
+    const extra = scope ? (mobileNavLinks[group] || []).map(key => [key, routeTitles[key]]) : [];
+    const visible = [...links, ...extra].filter(([key]) => {
+      const route = navKeyRoute(key);
+      const mobileRoute = key.startsWith("almox-") ? "almoxarifado" : route;
+      return canShowRoute(mobileRoute, scope, route);
+    });
+    return [group, visible];
+  }).filter(([, links]) => links.length));
+}
+
+let navGated = false;
 function renderNav(route) {
-  const groups=Object.entries(navGroups)
-    .map(([group,links])=>[group,links.filter(([key])=>hasPermission(routePermission[navKeyRoute(key)])&&(key!=="manutencao"||isNetworkAdmin()))])
-    .filter(([,links])=>links.length);
+  const scope = mobileRouteScope();
+  if (Boolean(scope) !== navGated) navState = null;
+  navGated = Boolean(scope);
+  const groups = Object.entries(visibleNavGroups(scope));
   const activeGroup=groups.findIndex(([,links])=>links.some(([key])=>navKeyActive(key)));
   if(!navState || navState.route!==route)navState={route,expanded:activeGroup<0?0:activeGroup};
   const accordion=!mobileMedia.matches?false:true;
@@ -2830,7 +2901,10 @@ async function lessonPlansPanel() {
 async function lessonPlansPage(forcedTab) {
   const planPanel=await lessonPlansPanel();
   const allowed=["plans","revisao","diario","registros","resultados"];
-  const visibleTabs=["plans","revisao","diario","resultados"];
+  const scope=mobileRouteScope();
+  const visibleTabs=scope
+    ? allowed.filter(key=>canShowRoute(lessonTabRoutes[key],scope))
+    : ["plans","revisao","diario","resultados"];
   const requested=forcedTab||params().get("tab")||"plans";
   const tab=allowed.includes(requested)?requested:"plans";
   let panel=planPanel;
@@ -2840,7 +2914,13 @@ async function lessonPlansPage(forcedTab) {
   else if(tab==="resultados")panel=hasPermission("grades.read")?await resultsPanel():{content:'<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p>',actions:""};
   const titles={plans:"Planejamento de aulas",revisao:"Revisão pedagógica",diario:"Diário de classe",registros:"Diário realizado",resultados:"Resultados"};
   const shortTitle={plans:"Planejamento",revisao:"Revisão",diario:"Diário",registros:"Registros",resultados:"Resultados"}[tab]||"";
-  const href=key=>{const query=new URLSearchParams();query.set("tab",key);for(const name of ["date","class","subject"]){const value=params().get(name);if(value)query.set(name,value);}return `#aulas?${query.toString()}`;};
+  const href=key=>{
+    const query=new URLSearchParams();
+    if(!scope)query.set("tab",key);
+    for(const name of ["date","class","subject"]){const value=params().get(name);if(value)query.set(name,value);}
+    const route=scope ? lessonTabRoutes[key] : "aulas";
+    return `#${route}${query.size ? `?${query}` : ""}`;
+  };
   const tabs=moduleTabs(visibleTabs.map(key=>({key,label:titles[key],href:href(key)})),tab,"Seções de planejamento");
   const editor=tab==="plans"&&panel.editor?`<dialog id="lesson-plan-dialog" class="settings-dialog" aria-labelledby="lesson-plan-title"><header class="enrollment-action-head"><strong id="lesson-plan-title">${params().get("plan")?"Editar planejamento":"Novo planejamento"}</strong><button type="button" class="icon-action" data-close-lesson-plan title="Fechar" aria-label="Fechar">${icons.close}</button></header>${panel.editor}</dialog>`:"";
   return pageTitle(titles[tab],panel.actions,shortTitle)+`${tabs}${panel.content}${editor}${planPanel.dialog||""}${tab!=="plans"&&panel.dialog?panel.dialog:""}`;
@@ -2949,7 +3029,9 @@ async function academicStructurePage(forcedTab) {
   const requested=forcedTab||params().get("tab")||"calendar";
   const tab=allowed.includes(requested)?requested:"calendar";
   const titles={calendar:"Calendário",schedules:"Calendário",events:"Eventos",gallery:"Galeria"};
-  const tabs=moduleTabs(allowed.map(key=>({key,label:{calendar:"Calendário",schedules:"Horários",events:"Eventos",gallery:"Galeria"}[key],href:`#calendario?tab=${key}`})),tab,"Seções de calendário");
+  const scope=mobileRouteScope();
+  const visibleTabs=scope ? allowed.filter(key=>canShowRoute(calendarTabRoutes[key]||"calendario",scope)) : allowed;
+  const tabs=moduleTabs(visibleTabs.map(key=>({key,label:{calendar:"Calendário",schedules:"Horários",events:"Eventos",gallery:"Galeria"}[key],href:scope ? `#${calendarTabRoutes[key]}` : `#calendario?tab=${key}`})),tab,"Seções de calendário");
   let panel;
   if(tab==="events")panel=hasPermission("events.read")?await eventsPanel():{content:'<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p>',actions:""};
   else if(tab==="gallery")panel=hasPermission("gallery.read")?await galleryPanel():{content:'<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p>',actions:""};
@@ -4717,7 +4799,15 @@ async function render() {
   pendingFormView = null;
   clearTimeout(pendingFormTimer);
   if (pending && currentUrl() !== pending.url) { history.replaceState(null, "", pending.url); activeUrl=pending.url; }
-  const routeState=resolveRoute();
+  let routeState=resolveRoute();
+  const scope=mobileRouteScope();
+  if (auth?.selectedUnit && routeState.recognized && routeState.route !== "inicio" &&
+      !allowsMobileRoute(mobileRouteKey(routeState),scope) && allowsMobileRoute("inicio",scope)) {
+    history.replaceState(null,"","/#inicio");
+    activeUrl=currentUrl();
+    routeState=resolveRoute();
+    toast("Esta área está disponível apenas no desktop.");
+  }
   const route=routeState.route;
   if(lastPrintRoute!==route){lastPrintSettings=null;lastPrintRoute=route;}
   if(!auth && !loginChallenge) restoreLoginChallenge();
