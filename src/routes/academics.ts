@@ -17,7 +17,7 @@ import {
   diaryEntryInputSchema,
 } from '../lib/validation';
 import { parseBody, parseValue } from '../lib/validation';
-import { diary, removeDiaryEntry, results, saveDiary, saveDiaryEntry } from '../services/grades';
+import { descriptiveResults, diary, removeDiaryEntry, results, saveDiary, saveDiaryEntry } from '../services/grades';
 import {
   addAttachment,
   approve as approveLessonPlan,
@@ -121,9 +121,14 @@ academics.delete('/api/v1/units/:unitId/classes/:classId/diary/:subject/:date/en
   )),
 );
 
-academics.get('/api/v1/units/:unitId/classes/:classId/results', requirePermission('grades.read'), async (c) =>
-  c.json(await results(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('classId')))),
-);
+academics.get('/api/v1/units/:unitId/classes/:classId/results', requirePermission('grades.read'), async (c) => {
+  const unit = Number(c.req.param('unitId'));
+  const classId = Number(c.req.param('classId'));
+  const month = c.req.query('month');
+  const subjectId = Number(c.req.query('subject') || 0);
+  if (month && subjectId) return c.json(await descriptiveResults(c.get('db'), unit, classId, subjectId, month));
+  return c.json(await results(c.get('db'), unit, classId));
+});
 
 academics.get('/api/v1/units/:unitId/lesson-plans', requirePermission('lessons.read'), async (c) => {
   const classId = c.req.query('classId');

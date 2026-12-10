@@ -440,6 +440,15 @@ function printRecordCount() {
   if(tables.length)return tables.reduce((total,body)=>total+[...body.querySelectorAll("tr")].filter(row=>row.querySelector("td")&&!row.querySelector("td[colspan]")&&!row.classList.contains("empty-row")).length,0);
   return 1;
 }
+function exportTableCsv(table,filename) {
+  if(!table)return;
+  const rows=[...table.rows].filter(row=>!row.querySelector("td[colspan]")).map(row=>[...row.cells].map(cell=>`"${String(cell.innerText||"").trim().replaceAll('"','""')}"`).join(";"));
+  const blob=new Blob([`\uFEFF${rows.join("\r\n")}`],{type:"text/csv;charset=utf-8"});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement("a");
+  link.href=url;link.download=`${filename}.csv`;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function applyPrintSettings(settings) {
   lastPrintSettings=settings;
   let style=document.querySelector("#print-style");
@@ -2608,15 +2617,32 @@ async function resultsPanel() {
   const classId=Number(params.get("class")||classes[0]?.id||0);
   const subjects=classId?await request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${classId}`):[];
   const selectedClass=classes.find(item=>item.id===classId);
-  const notesSubjects=subjects.filter(item=>evaluationModeValues(item.evaluationModes||item.evaluationMode).includes("Notas"));
-  const actions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-print-report aria-label="Imprimir resultados" title="Imprimir resultados">${icons.print}</button></div>`;
-  if(!evaluationModeValues(selectedClass?.evaluationModes||selectedClass?.evaluationMode).includes("Notas") && !notesSubjects.length)return {content:`<p>Modalidade: ${esc(selectedClass?.evaluationMode||"Não definido")}. Não há resultado classificatório por notas.</p>`,actions};
-  const subjectFilter=Number(params.get("subject")||0);
-  const results=classId?await request(`/api/v1/units/${currentUnit}/classes/${classId}/results`):[];
-  const visible=subjectFilter?results.filter(item=>Number(item.subject)===subjectFilter):results;
+  const requestedSubject=Number(params.get("subject")||0);
+  const subjectId=subjects.some(item=>Number(item.id)===requestedSubject)?requestedSubject:Number(subjects[0]?.id||0);
+  const selectedSubject=subjects.find(item=>Number(item.id)===subjectId);
+  const mode=evaluationModeValues(selectedSubject?.evaluationModes||selectedSubject?.evaluationMode);
+  const descriptive=mode.includes("Descritivo")||mode.includes("Descritivo e Frequência")||(mode.includes("Frequência")&&!mode.includes("Notas"));
+  const month=params.get("month")||localIsoDate().slice(0,7);
+  const monthOptions=Array.from({length:12},(_,index)=>{const date=new Date();date.setDate(1);date.setMonth(date.getMonth()-11+index);const value=`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}`;return `<option value="${value}" ${month===value?"selected":""}>${new Intl.DateTimeFormat("pt-BR",{month:"long",year:"numeric"}).format(date)}</option>`;}).join("");
+  const subjectOptions=subjects.map(item=>`<option value="${item.id}" ${subjectId===Number(item.id)?"selected":""}>${esc(item.name)}</option>`).join("");
+  const monthFilter=descriptive?`<label>Mês<select name="month">${monthOptions}</select></label>`:"";
+  const actions=`<div class="actions page-heading-actions" data-heading-actions><form class="results-heading-filter filter-panel" id="results-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><label>Matéria<select name="subject">${subjectOptions||'<option value="">Nenhuma matéria</option>'}</select></label>${monthFilter}</form><button type="button" class="icon-action" data-print-report aria-label="Imprimir resultados" title="Imprimir resultados">${icons.print}</button><button type="button" class="results-export-button" data-export-results>${icons.download}<span>Exportar relatório</span></button></div>`;
+  const results=classId&&subjectId?await request(`/api/v1/units/${currentUnit}/classes/${classId}/results?${new URLSearchParams({subject:String(subjectId),month})}`):[];
+  if(descriptive){
+    const attended=results.map(item=>item.attendance==null?Number.NaN:Number(item.attendance)).filter(Number.isFinite);
+    const averageAttendance=attended.length?Math.round(attended.reduce((sum,value)=>sum+value,0)/attended.length):null;
+    const completed=results.filter(item=>item.feedback_status==="Concluído").length;
+    const feedbackDialog=`<dialog id="results-feedback-dialog" class="settings-dialog results-feedback-dialog"><header><div><strong id="results-feedback-title">Parecer descritivo</strong><small data-results-feedback-name></small></div><button type="button" class="icon-action" data-close-results-feedback aria-label="Fechar">${icons.close}</button></header><div class="results-feedback-copy" data-results-feedback-copy></div><div class="actions"><button type="button" class="button-secondary" data-close-results-feedback>Fechar</button></div></dialog>`;
+    const rows=results.map(item=>`<tr><td>${esc(item.student_name)}</td><td>${Number(item.presences)||0}</td><td>${Number(item.absences)||0}</td><td>${item.attendance==null?"—":`${Number(item.attendance)}%`}</td><td>${esc(item.descriptive_feedback||"Aguardando registro descritivo.")}</td><td><span class="status-chip">${esc(item.feedback_status||"Pendente")}</span></td><td><button type="button" class="button-secondary results-feedback-button" data-view-feedback data-name="${esc(item.student_name)}" data-feedback="${esc(item.descriptive_feedback||"")}">Parecer</button></td></tr>`).join("");
+    const summary=`<section class="results-summary"><div><strong>Modalidade: Descritivo e Frequência</strong><small>Não há resultado classificatório por notas nesta matéria.</small></div><dl><div><dt>Aulas registradas</dt><dd>${Number(results[0]?.registered_days)||0}</dd></div><div><dt>Frequência média</dt><dd>${averageAttendance==null?"—":`${averageAttendance}%`}</dd></div><div><dt>Pareceres concluídos</dt><dd>${completed}/${results.length}</dd></div></dl></section>`;
+    return {content:`${summary}${results.length?table(["Participante","Presenças","Faltas","Frequência","Parecer descritivo","Status","Ações"],rows):'<p class="notice">Não há inscrições ativas para esta turma.</p>'}${feedbackDialog}`,actions};
+  }
+  const notesMode=mode.includes("Notas");
+  if(!notesMode)return {content:`<p class="notice">Modalidade: ${esc(mode.join(" e ")||"Não definida")}. Não há relatório disponível para esta matéria.</p>`,actions};
+  const numericResults=await request(`/api/v1/units/${currentUnit}/classes/${classId}/results`);
+  const visible=numericResults.filter(item=>Number(item.subject)===subjectId);
   const rows=visible.map(item=>`<tr><td>${esc(item.student_name)}</td><td>${esc(item.subject_name)}</td><td>${item.mean??"—"}</td><td>${item.attendance==null?"—":item.attendance+"%"}</td><td>${esc(item.status)}</td></tr>`).join("");
-  const subjectOptions=subjects.map(item=>`<option value="${item.id}" ${subjectFilter===item.id?"selected":""}>${esc(item.name)}</option>`).join("");
-  return {content:`<form class="panel filter-panel" id="results-filter"><label>Turma<select name="class">${options(classes,classId)}</select></label><label>Matéria<select name="subject"><option value="">Todas as matérias</option>${subjectOptions}</select></label><button>Consultar</button></form>${visible.length?table(["Participante","Matéria","Média","Frequência","Resultado"],rows):'<p class="notice">Não há resultados para esta seleção. Verifique se a turma possui matérias com notas e inscrições ativas; os lançamentos são feitos no diário de cada matéria.</p>'}`,actions};
+  return {content:`${visible.length?table(["Participante","Matéria","Média","Frequência","Resultado"],rows):'<p class="notice">Não há resultados para esta seleção. Os lançamentos são feitos no diário da matéria.</p>'}`,actions};
 }
 
 async function resultsPage() {
@@ -3626,7 +3652,21 @@ async function bind(route) {
     if(event.target.name==="hadClass")return;
     diaryFilter.requestSubmit();
   };
-  routeForm("#results-filter",form=>`resultados?class=${form.get("class")}&subject=${form.get("subject")||""}`);
+  routeForm("#results-filter",form=>{const query=new URLSearchParams({tab:"resultados",class:String(form.get("class")||""),subject:String(form.get("subject")||"")});if(form.get("month"))query.set("month",String(form.get("month")));return `aulas?${query}`;});
+  const resultsFilter=$("#results-filter");
+  if(resultsFilter)resultsFilter.onchange=event=>{
+    if(event.target.name==="class")resultsFilter.elements.subject.value="";
+    resultsFilter.requestSubmit();
+  };
+  app.querySelectorAll("[data-view-feedback]").forEach(button=>button.onclick=()=>{
+    const dialog=app.querySelector("#results-feedback-dialog");
+    if(!dialog)return;
+    dialog.querySelector("[data-results-feedback-name]").textContent=button.dataset.name||"";
+    const copy=dialog.querySelector("[data-results-feedback-copy]");
+    copy.textContent=button.dataset.feedback||"Nenhum parecer descritivo foi registrado para este participante no mês selecionado.";
+    dialog.showModal();
+  });
+  app.querySelectorAll("[data-close-results-feedback]").forEach(button=>button.onclick=()=>app.querySelector("#results-feedback-dialog")?.close());
 
   routeForm("#enrollment-history-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `matriculas${query?`?${query}`:""}`;});
   routeForm("#subject-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `disciplinas${query?`?${query}`:""}`;});
@@ -3943,6 +3983,7 @@ async function bind(route) {
   app.querySelector("[data-refresh-status]")?.addEventListener("click",()=>render());
   app.querySelector("[data-status-incidents]")?.addEventListener("click",()=>confirmActionDialog({title:"Histórico de incidentes",message:"Não há incidentes registrados nos últimos 90 dias.",confirmLabel:"Fechar",primary:true,status:true}));
   app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=async()=>{if(!await flushStudentAutosave())return;button.hasAttribute("data-print-landscape")?openPrintDialog({orientation:"landscape",title:currentDocumentTitle()}):openPrintDialog();});
+  app.querySelector("[data-export-results]")?.addEventListener("click",()=>exportTableCsv(app.querySelector(".table-wrap table"),"resultados"));
   document.querySelectorAll("[data-open-application-review]").forEach(button=>button.onclick=()=>openApplicationReviewDialog(button));
   document.querySelectorAll("[data-pre-enrollment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Registrar a pré-matrícula de ${button.dataset.year} para este participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.preEnrollment}/pre-enrollment`,{method:"POST",body:"{}"});toast("Pré-matrícula registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-close-year]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:`Encerrar ano letivo ${button.dataset.yearName}?`,message:"As matrículas ativas serão marcadas como concluídas e continuarão no histórico.",confirmLabel:"Encerrar ano",primary:true}))return;try{const result=await request(`/api/v1/units/${currentUnit}/enrollments/close-year`,{method:"POST",body:JSON.stringify({year:Number(button.dataset.closeYear)})});toast(`${result.closed} matrícula(s) concluída(s).`);await render();}catch(error){reportError(error);}});
@@ -5091,7 +5132,7 @@ function enhancePage(route) {
   enhanceSubjectPicker(app);
   enhanceTagFields(app);
   enhanceResourceFields(app);
-  const trackDirtyForm=event=>{const form=event.target.form;if(form&&!form.classList.contains("filter-panel")&&!form.hasAttribute("data-secondary-action"))dirtyForms.add(form);};
+  const trackDirtyForm=event=>{const form=event.target.form;if(form&&form.dataset.noReturn!=="true"&&!form.classList.contains("filter-panel")&&!form.hasAttribute("data-secondary-action"))dirtyForms.add(form);};
   app.oninput=trackDirtyForm;
   app.onchange=trackDirtyForm;
   if(route==="matriculas"){

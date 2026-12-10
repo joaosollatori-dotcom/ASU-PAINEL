@@ -205,3 +205,37 @@ export async function results(db: Database, unit: number, classId: number): Prom
     GROUP BY e.id, p.id, p.name, s.id, s.name ORDER BY p.name, s.name
   `);
 }
+
+export async function descriptiveResults(
+  db: Database,
+  unit: number,
+  classId: number,
+  subjectId: number,
+  month: string,
+): Promise<Record<string, unknown>[]> {
+  const schoolClass = await requireClass(db, unit, classId);
+  const selected = (await subjects(db, unit, classId)).find((entry) => entry.id === subjectId);
+  if (!selected) throw new BusinessError('Disciplina não pertence à turma selecionada.');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new BusinessError('Informe um mês válido para o relatório.');
+  const from = `${month}-01`;
+  return query<Record<string, unknown>>(db, sql`
+    SELECT e.id enrollment, p.id student, p.name student_name,
+           count(DISTINCT dd.id) FILTER (WHERE dd.had_class) registered_days,
+           count(de.id) FILTER (WHERE dd.had_class AND de.attendance = 'P') presences,
+           count(de.id) FILTER (WHERE dd.had_class AND de.attendance = 'F') absences,
+           round((100.0 * count(de.id) FILTER (WHERE dd.had_class AND de.attendance = 'P')
+             / nullif(count(de.id) FILTER (WHERE dd.had_class), 0))::numeric, 2) attendance,
+           coalesce(string_agg(nullif(btrim(de.notes), ''), ' · ' ORDER BY dd.lesson_date)
+             FILTER (WHERE nullif(btrim(de.notes), '') IS NOT NULL), '') descriptive_feedback,
+           CASE WHEN count(de.id) FILTER (WHERE dd.had_class AND nullif(btrim(de.notes), '') IS NOT NULL) > 0
+             THEN 'Concluído' ELSE 'Pendente' END feedback_status
+    FROM enrollments e
+    JOIN people p ON p.id = e.student AND p.unit = e.unit
+    LEFT JOIN diary_days dd ON dd.unit = e.unit AND dd.class = e.class AND dd.subject = ${subjectId}
+      AND dd.lesson_date >= ${from}::date AND dd.lesson_date < (${from}::date + interval '1 month')
+    LEFT JOIN diary_entries de ON de.day = dd.id AND de.enrollment = e.id
+    WHERE e.unit = ${unit} AND e.class = ${schoolClass.id} AND e.status = 'Ativa'
+    GROUP BY e.id, p.id, p.name
+    ORDER BY p.name
+  `);
+}
