@@ -3464,6 +3464,120 @@ dialog form { width: 100%; align-content: start; justify-items: stretch; }
 :is(#event-dialog,#gallery-dialog) .actions { justify-content: flex-end; }
 #gallery-dialog .gallery-form .file-action { font-size: .8rem; }
 #gallery-dialog .gallery-form .file-name { font-size: .8rem; }
+
+/* Galeria: as regras antigas de 6px tinham especificidade maior que o layout desktop. */
+@media (min-width: 761px) {
+  html body dialog#gallery-dialog {
+    width: min(44rem, 88vw);
+    max-width: min(44rem, 88vw);
+    max-height: min(88vh, 58rem);
+    overflow: auto;
+    border-radius: 1rem;
+  }
+
+  html body dialog#gallery-dialog > .gallery-dialog-heading {
+    gap: 1rem;
+    padding: 1.35rem 1.6rem 1.15rem;
+  }
+
+  html body dialog#gallery-dialog .gallery-dialog-heading strong {
+    font-size: 1.35rem;
+    line-height: 1.25;
+  }
+
+  html body dialog#gallery-dialog .gallery-dialog-heading small {
+    font-size: .9rem;
+    line-height: 1.45;
+  }
+
+  html body dialog#gallery-dialog .gallery-dialog-heading .icon-action {
+    width: 2rem;
+    height: 2rem;
+    min-height: 2rem;
+    flex-basis: 2rem;
+  }
+
+  html body dialog#gallery-dialog .gallery-form {
+    gap: 1.15rem !important;
+    padding: 1.35rem 1.6rem 1.5rem !important;
+  }
+
+  html body dialog#gallery-dialog .gallery-form-section { gap: .85rem; }
+  html body dialog#gallery-dialog .gallery-form-section + .gallery-form-section {
+    padding-top: 1.15rem;
+  }
+  html body dialog#gallery-dialog .gallery-form-section-heading { gap: .25rem; }
+  html body dialog#gallery-dialog .gallery-form-section-heading strong { font-size: 1rem; }
+  html body dialog#gallery-dialog .gallery-form-section-heading small {
+    font-size: .8rem;
+    line-height: 1.45;
+  }
+  html body dialog#gallery-dialog .gallery-form-grid { gap: .8rem 1rem !important; }
+  html body dialog#gallery-dialog .gallery-form-grid > label,
+  html body dialog#gallery-dialog .gallery-form > .gallery-media-section > label {
+    gap: .4rem;
+    font-size: .85rem;
+  }
+  html body dialog#gallery-dialog .gallery-form :is(input, select, textarea) {
+    min-height: 2.65rem;
+    padding: .55rem .75rem;
+    border-radius: .55rem;
+    font-size: .9rem;
+  }
+  html body dialog#gallery-dialog .gallery-form textarea { min-height: 5rem; }
+  html body dialog#gallery-dialog .gallery-form .file-control {
+    min-height: 3.1rem;
+    gap: .65rem;
+    padding: .4rem .5rem;
+    border-radius: .6rem;
+  }
+  html body dialog#gallery-dialog .gallery-form .file-action {
+    min-height: 2.2rem;
+    padding: .3rem .75rem;
+    font-size: .85rem;
+  }
+  html body dialog#gallery-dialog .gallery-form .file-name,
+  html body dialog#gallery-dialog .gallery-form .field-help,
+  html body dialog#gallery-dialog .gallery-form .gallery-edit-source {
+    font-size: .75rem;
+    line-height: 1.45;
+  }
+  html body dialog#gallery-dialog .gallery-form .file-field > span:first-child,
+  html body dialog#gallery-dialog .gallery-form .file-field > small {
+    font-size: .75rem;
+    line-height: 1.45;
+  }
+  html body dialog#gallery-dialog .gallery-form-actions {
+    justify-content: flex-end;
+    gap: .65rem;
+    margin: 0 -1.6rem -1.5rem;
+    padding: 1rem 1.6rem 1.25rem;
+  }
+  html body dialog#gallery-dialog .gallery-form-actions > button {
+    min-width: 8rem;
+    min-height: 2.5rem;
+    padding: .45rem .9rem;
+    font-size: .85rem;
+  }
+
+  dialog.confirm-action-dialog--gallery {
+    width: min(26rem, calc(100vw - 2rem));
+    border-radius: .9rem;
+  }
+  dialog.confirm-action-dialog--gallery > header { padding: 1rem 1.25rem; }
+  dialog.confirm-action-dialog--gallery > header strong { font-size: 1rem; }
+  dialog.confirm-action-dialog--gallery > p {
+    padding: 1rem 1.25rem;
+    font-size: .875rem;
+    line-height: 1.5;
+  }
+  dialog.confirm-action-dialog--gallery > form { gap: .5rem; padding: .8rem 1.25rem 1rem; }
+  dialog.confirm-action-dialog.confirm-action-dialog--gallery > form > .confirm-action-buttons > button {
+    min-height: 2.35rem;
+    padding: .4rem .85rem;
+    font-size: .85rem;
+  }
+}
 .status-history-day.is-operational { background: var(--success); }
 .status-history-day.is-down { background: var(--danger); }
 .status-history-day.is-degraded { background: var(--warning, #d89928); }
@@ -3532,6 +3646,111 @@ html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
 .print-sheet-plan dt { font-weight: 700; }
 .print-sheet-plan dd { margin: .15em 0 0; overflow-wrap: anywhere; }
 .stock-summary .metric::after { content: none; }
+@media screen and (min-width: 761px) {
+  html body dialog#lesson-plan-dialog {
+    display: block;
+    width: min(76rem, calc(100vw - 3rem));
+    max-width: min(76rem, calc(100vw - 3rem));
+    max-height: min(92dvh, 62rem);
+    min-width: min(36rem, calc(100vw - 3rem));
+    padding: 0;
+    overflow: auto;
+    border-radius: 1rem;
+    background: var(--surface-secondary);
+  }
+  html body dialog#lesson-plan-dialog > .enrollment-action-head {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    margin: 0;
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--separator);
+    background: var(--surface-secondary);
+  }
+  html body dialog#lesson-plan-dialog > .enrollment-action-head strong { font-size: 1.25rem; }
+  html body dialog#lesson-plan-dialog > .enrollment-action-head .icon-action {
+    width: 2.25rem;
+    height: 2.25rem;
+    min-height: 2.25rem;
+  }
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-form {
+    width: 100%;
+    max-width: none;
+    gap: 1rem;
+    margin: 0;
+    padding: 1.25rem 1.5rem 1.5rem;
+  }
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-card {
+    gap: 1rem;
+    padding: 1.25rem;
+    border-radius: .875rem;
+    background: var(--surface);
+  }
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-card > header { gap: .3rem; }
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-card > header strong { font-size: 1.05rem; }
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-card > header small,
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-card > label,
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-card .tag-field { font-size: .875rem; }
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-card .form-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: start;
+    gap: .9rem 1rem;
+  }
+  html body dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(3),
+  html body dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(6),
+  html body dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(7),
+  html body dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(8) { grid-column: span 2; }
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-card :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    min-height: 2.65rem;
+    padding: .55rem .75rem;
+    border-radius: .6rem;
+    font-size: .9375rem;
+    background: var(--surface-secondary);
+  }
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-card textarea { min-height: 6rem; }
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-card .tag-entry-input { min-height: 2.5rem; }
+  html body dialog#lesson-plan-dialog .resource-field { gap: .75rem; font-size: .9375rem; }
+  html body dialog#lesson-plan-dialog .resource-tabs { gap: .5rem; }
+  html body dialog#lesson-plan-dialog .resource-tab { min-height: 2.75rem; padding: .5rem .8rem; font-size: .875rem; }
+  html body dialog#lesson-plan-dialog .resource-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; }
+  html body dialog#lesson-plan-dialog .resource-form .file-field { grid-column: 1 / -1; }
+  html body dialog#lesson-plan-dialog #lesson-plan-form .file-field { gap: .45rem; font-size: .875rem; }
+  html body dialog#lesson-plan-dialog #lesson-plan-form .file-control {
+    min-height: 3rem;
+    gap: .65rem;
+    padding: .4rem .5rem;
+    border-radius: .6rem;
+  }
+  html body dialog#lesson-plan-dialog #lesson-plan-form .file-action {
+    min-height: 2.1rem;
+    padding: .35rem .75rem;
+    font-size: .8125rem;
+  }
+  html body dialog#lesson-plan-dialog #lesson-plan-form .file-name,
+  html body dialog#lesson-plan-dialog #lesson-plan-form .file-field > small { font-size: .75rem; }
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-actions { padding-top: 1rem; }
+  html body dialog#lesson-plan-dialog .lesson-plan-editor-actions > button {
+    min-height: 2.75rem;
+    padding: .5rem 1rem;
+    font-size: .9375rem;
+  }
+  dialog.confirm-action-dialog--lesson {
+    width: min(34rem, calc(100vw - 2rem));
+    border-radius: .9rem;
+    background: var(--surface-secondary);
+  }
+  dialog.confirm-action-dialog--lesson > header { padding: 1rem 1.25rem; }
+  dialog.confirm-action-dialog--lesson > header strong { font-size: 1rem; }
+  dialog.confirm-action-dialog--lesson > p { padding: 1rem 1.25rem; font-size: .875rem; line-height: 1.5; }
+  dialog.confirm-action-dialog--lesson > form { gap: .75rem; padding: .8rem 1.25rem 1rem; }
+  dialog.confirm-action-dialog--lesson .confirm-action-reason { gap: .4rem; font-size: .875rem; }
+  dialog.confirm-action-dialog--lesson > form > .confirm-action-buttons { gap: .6rem; }
+  dialog.confirm-action-dialog--lesson > form > .confirm-action-buttons > button {
+    min-height: 2.5rem;
+    padding: .45rem .9rem;
+    font-size: .875rem;
+  }
+}
 @media screen and (min-width: 1100px) {
   .stock-heading-actions,
   .stock-heading-actions .stock-live-filter,
@@ -3541,6 +3760,82 @@ html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
   .stock-heading-actions .stock-live-filter input[type="date"] { width: 8rem; }
   .overview.stock-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .stock-summary .metric { min-height: 6.5rem; padding: 1rem; }
+}
+
+@media screen and (min-width: 1100px) {
+  #diary-filter.diary-filter {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: end;
+    gap: .5rem;
+    width: min(38rem, 55vw);
+    max-width: 38rem;
+  }
+  #diary-filter.diary-filter > label { gap: .25rem; font-size: .6875rem; }
+  #diary-filter.diary-filter :is(select, input[type="date"]) {
+    min-height: var(--heading-control-height, 2.125rem);
+    height: var(--heading-control-height, 2.125rem);
+    padding: .35rem .5rem;
+    font-size: .75rem;
+  }
+  dialog#diary-subject-dialog {
+    width: min(27rem, calc(100vw - 2rem));
+    max-width: min(27rem, calc(100vw - 2rem));
+    min-width: min(20rem, calc(100vw - 2rem));
+    padding: 1.25rem;
+    border-radius: .875rem;
+    background: var(--surface-secondary);
+  }
+  dialog#diary-subject-dialog [hidden] { display: none !important; }
+  dialog#diary-subject-dialog [data-missing-subject] {
+    display: grid;
+    justify-items: center;
+    gap: 1rem;
+    padding: .65rem;
+    text-align: center;
+  }
+  dialog#diary-subject-dialog [data-missing-subject] p {
+    max-width: 26ch;
+    margin: 0;
+    color: var(--text);
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  dialog#diary-subject-dialog [data-missing-subject] button,
+  dialog#diary-subject-dialog #diary-subject-form button {
+    min-height: 2.5rem;
+    padding: .45rem .9rem;
+    font-size: .875rem;
+  }
+  dialog#diary-subject-dialog [data-diary-subject-create] > header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    margin: 0 0 1rem;
+    padding: 0 0 .9rem;
+    border-bottom: 1px solid var(--separator);
+  }
+  dialog#diary-subject-dialog [data-diary-subject-create] > header > div { display: grid; gap: .25rem; }
+  dialog#diary-subject-dialog [data-diary-subject-create] > header strong { font-size: 1rem; }
+  dialog#diary-subject-dialog [data-diary-subject-create] > header small { color: var(--text-secondary); font-size: .75rem; }
+  dialog#diary-subject-dialog #diary-subject-form {
+    display: grid;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  dialog#diary-subject-dialog #diary-subject-form label { gap: .4rem; font-size: .8125rem; }
+  dialog#diary-subject-dialog #diary-subject-form input { min-height: 2.5rem; font-size: .875rem; }
+  dialog#diary-subject-dialog #diary-subject-form .actions {
+    justify-content: flex-end;
+    gap: .5rem;
+    margin: 0;
+    padding-top: .9rem;
+    border-top: 1px solid var(--separator);
+  }
 }
 
 dialog.enrollment-action-card {
@@ -3561,4 +3856,245 @@ dialog.enrollment-action-card {
   html body #uniform-return-dialog #uniform-return-form .uniform-form-actions {
     border-top: 0;
   }
+}
+
+/* Estoque: tipografia, campos e dimensões dos diálogos em escala responsiva. */
+@media screen and (min-width: 48rem) {
+  html body dialog.stock-item-dialog,
+  html body dialog.stock-movement-dialog,
+  html body dialog.uniform-dialog,
+  html body dialog.uniform-return-dialog {
+    box-sizing: border-box;
+    max-height: min(90dvh, 58rem);
+    overflow: auto;
+    border-radius: 1rem;
+    background: var(--surface-secondary);
+  }
+
+  html body dialog.stock-item-dialog {
+    width: min(48rem, calc(100vw - 3rem));
+    max-width: min(48rem, calc(100vw - 3rem));
+    padding: 1.5rem;
+  }
+  html body dialog.stock-item-dialog > .stock-item-heading {
+    align-items: center;
+    gap: 1rem;
+    margin: 0 0 1.25rem;
+    padding: 0 0 1rem;
+  }
+  html body dialog.stock-item-dialog .stock-item-heading strong { font-size: 1.25rem; }
+  html body dialog.stock-item-dialog .stock-item-heading small { font-size: .9rem; }
+  html body dialog.stock-item-dialog .stock-item-heading .icon-action {
+    width: 2.25rem;
+    height: 2.25rem;
+    min-height: 2.25rem;
+    flex-basis: 2.25rem;
+  }
+  html body dialog.stock-item-dialog .stock-item-form { gap: 1rem; }
+  html body dialog.stock-item-dialog .stock-item-fields { gap: .9rem 1rem; }
+  html body dialog.stock-item-dialog .stock-item-fields > label,
+  html body dialog.stock-item-dialog .stock-variation-toggle,
+  html body dialog.stock-item-dialog .variation-field { font-size: .9375rem; }
+  html body dialog.stock-item-dialog .stock-item-fields :is(input, select) {
+    min-height: 2.75rem;
+    padding: .55rem .75rem;
+    font-size: .9375rem;
+  }
+  html body dialog.stock-item-dialog .stock-variation-toggle {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 1rem;
+    min-height: 4.25rem;
+    padding: .9rem 1rem;
+    border-radius: .75rem;
+  }
+  html body dialog.stock-item-dialog .stock-variation-switch { width: 2.75rem; height: 1.5rem; }
+  html body dialog.stock-item-dialog .stock-variation-switch::after { width: 1.125rem; height: 1.125rem; }
+  html body dialog.stock-item-dialog .stock-variation-toggle:has(input:checked) .stock-variation-switch::after { transform: translateX(1.125rem); }
+  html body dialog.stock-item-dialog .stock-variation-copy strong { font-size: 1rem; }
+  html body dialog.stock-item-dialog .stock-variation-copy small,
+  html body dialog.stock-item-dialog .variation-field > small { font-size: .8125rem; line-height: 1.45; }
+  html body dialog.stock-item-dialog .stock-item-actions {
+    gap: .65rem;
+    margin: .25rem -1.5rem -1.5rem;
+    padding: 1rem 1.5rem;
+  }
+  html body dialog.stock-item-dialog .stock-item-actions > button { min-height: 2.75rem; padding: .5rem 1rem; font-size: .9375rem; }
+
+  html body dialog.stock-movement-dialog {
+    width: min(54rem, calc(100vw - 3rem));
+    max-width: min(54rem, calc(100vw - 3rem));
+    padding: 0;
+  }
+  html body dialog.stock-movement-dialog > .stock-movement-heading { gap: 1rem; padding: 1.25rem 1.5rem 1rem; }
+  html body dialog.stock-movement-dialog .stock-movement-heading strong { font-size: 1.25rem; }
+  html body dialog.stock-movement-dialog .stock-movement-heading small { font-size: .875rem; }
+  html body dialog.stock-movement-dialog .stock-movement-form { gap: 1rem; padding: 1.25rem 1.5rem 0; }
+  html body dialog.stock-movement-dialog .stock-movement-fields {
+    grid-template-columns: minmax(0, 2fr) repeat(3, minmax(7rem, 1fr));
+    align-items: end;
+    gap: .9rem;
+  }
+  html body dialog.stock-movement-dialog .stock-movement-fields > label,
+  html body dialog.stock-movement-dialog .stock-movement-material > label,
+  html body dialog.stock-movement-dialog #distribution-fields > label,
+  html body dialog.stock-movement-dialog .stock-movement-note { gap: .4rem; font-size: .875rem; }
+  html body dialog.stock-movement-dialog :is(input:not([type="checkbox"]), select) {
+    min-height: 2.75rem;
+    padding: .55rem .75rem;
+    font-size: .9375rem;
+  }
+  html body dialog.stock-movement-dialog .stock-movement-material { gap: .75rem; }
+  html body dialog.stock-movement-dialog .stock-movement-material > button {
+    min-height: 2.75rem;
+    padding: 0 .25rem;
+    font-size: .875rem;
+  }
+  html body dialog.stock-movement-dialog #distribution-fields { gap: .9rem; padding: 1rem; border-radius: .75rem; }
+  html body dialog.stock-movement-dialog #distribution-fields legend { font-size: .875rem; }
+  html body dialog.stock-movement-dialog .stock-movement-actions {
+    gap: .65rem;
+    margin: 0 -1.5rem;
+    padding: 1rem 1.5rem;
+  }
+  html body dialog.stock-movement-dialog .stock-movement-actions > button { min-height: 2.75rem; padding: .5rem 1rem; font-size: .9375rem; }
+
+  html body dialog.uniform-dialog,
+  html body dialog.uniform-return-dialog {
+    width: min(44rem, calc(100vw - 3rem));
+    max-width: min(44rem, calc(100vw - 3rem));
+    padding: 0;
+  }
+  html body dialog.uniform-dialog > .uniform-dialog-heading,
+  html body dialog.uniform-return-dialog > .uniform-dialog-heading { gap: 1rem; padding: 1.25rem 1.5rem 1rem; }
+  html body dialog.uniform-dialog .uniform-dialog-heading strong,
+  html body dialog.uniform-return-dialog .uniform-dialog-heading strong { font-size: 1.25rem; }
+  html body dialog.uniform-dialog .uniform-dialog-heading small,
+  html body dialog.uniform-return-dialog .uniform-dialog-heading small { font-size: .875rem; line-height: 1.45; }
+  html body dialog.uniform-dialog .uniform-dialog-heading .icon-action,
+  html body dialog.uniform-return-dialog .uniform-dialog-heading .icon-action {
+    width: 2.25rem;
+    height: 2.25rem;
+    min-height: 2.25rem;
+    flex-basis: 2.25rem;
+  }
+  html body dialog.uniform-dialog #uniform-form,
+  html body dialog.uniform-dialog #uniform-swap-form,
+  html body dialog.uniform-return-dialog #uniform-return-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin: 0;
+    padding: 1.25rem 1.5rem 0;
+    font-size: .9375rem;
+  }
+  html body dialog.uniform-dialog #uniform-form > label,
+  html body dialog.uniform-dialog #uniform-swap-form > label,
+  html body dialog.uniform-return-dialog #uniform-return-form > label { gap: .4rem; font-size: .875rem; }
+  html body dialog.uniform-dialog #uniform-form > label:first-child { grid-column: 1 / -1; }
+  html body dialog.uniform-dialog #uniform-form > label:nth-last-of-type(1) { grid-column: 1 / -1; }
+  html body dialog.uniform-dialog :is(input:not([type="checkbox"]), select),
+  html body dialog.uniform-return-dialog :is(select, textarea) {
+    min-height: 2.75rem;
+    padding: .55rem .75rem;
+    font-size: .9375rem;
+  }
+  html body dialog.uniform-return-dialog #uniform-return-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html body dialog.uniform-return-dialog #uniform-return-form > label:nth-child(2) { grid-column: 1 / -1; }
+  html body dialog.uniform-return-dialog #uniform-return-form textarea { min-height: 6rem; }
+  html body dialog.uniform-dialog .uniform-form-actions,
+  html body dialog.uniform-return-dialog .uniform-form-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    gap: .65rem;
+    margin: 0 -1.5rem;
+    padding: 1rem 1.5rem;
+  }
+  html body dialog.uniform-dialog .uniform-form-actions > button,
+  html body dialog.uniform-return-dialog .uniform-form-actions > button { min-height: 2.75rem; padding: .5rem 1rem; font-size: .9375rem; }
+  html body dialog.uniform-dialog .picker-with-list { min-height: 2.75rem; }
+
+  html body dialog.confirm-action-dialog--stock,
+  html body dialog.confirm-action-dialog--uniform {
+    width: min(36rem, calc(100vw - 3rem));
+    max-width: min(36rem, calc(100vw - 3rem));
+    border-radius: 1rem;
+  }
+  html body dialog.confirm-action-dialog--stock > header,
+  html body dialog.confirm-action-dialog--uniform > header { padding: 1.25rem 1.5rem .75rem; }
+  html body dialog.confirm-action-dialog--stock > header strong,
+  html body dialog.confirm-action-dialog--uniform > header strong { font-size: 1.125rem; }
+  html body dialog.confirm-action-dialog--stock > p,
+  html body dialog.confirm-action-dialog--uniform > p { padding: .5rem 1.5rem 1rem; font-size: .9375rem; line-height: 1.5; }
+  html body dialog.confirm-action-dialog--stock .confirm-stock-details {
+    gap: 1rem;
+    margin: 0 1.5rem 1rem;
+    padding: 1rem;
+    font-size: .9375rem;
+  }
+  html body dialog.confirm-action-dialog--stock > form,
+  html body dialog.confirm-action-dialog--uniform > form { gap: .75rem; padding: .75rem 1.5rem 1.25rem; }
+  html body dialog.confirm-action-dialog--stock > form button,
+  html body dialog.confirm-action-dialog--uniform > form button { min-height: 2.75rem; padding: .5rem 1rem; font-size: .9375rem; }
+}
+
+@media screen and (min-width: 68.75rem) {
+  .stock-heading-actions { align-items: flex-end; }
+  .stock-heading-actions .stock-live-filter { align-items: flex-end; gap: .75rem; }
+  .stock-heading-actions .stock-live-filter label { align-items: stretch; gap: .2rem; }
+  .stock-heading-actions .stock-live-filter input[type="date"] {
+    box-sizing: border-box;
+    width: 9rem;
+    height: var(--heading-control-height, 2.125rem);
+    min-height: var(--heading-control-height, 2.125rem);
+    padding-block: 0;
+    font-size: .875rem;
+  }
+}
+
+@media screen and (min-width: 48rem) {
+  html body dialog.confirm-action-dialog--admin,
+  html body dialog.confirm-action-dialog--status {
+    box-sizing: border-box;
+    width: min(34rem, calc(100vw - 3rem));
+    max-width: min(34rem, calc(100vw - 3rem));
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--separator);
+    border-radius: 1rem;
+    background: var(--surface-secondary);
+    box-shadow: var(--shadow-lg, 0 1.5rem 4rem #0005);
+  }
+  html body dialog.confirm-action-dialog--admin > header,
+  html body dialog.confirm-action-dialog--status > header {
+    align-items: center;
+    gap: 1rem;
+    padding: 1.25rem 1.5rem .75rem;
+  }
+  html body dialog.confirm-action-dialog--admin > header strong,
+  html body dialog.confirm-action-dialog--status > header strong {
+    font-size: 1.125rem;
+    line-height: 1.35;
+  }
+  html body dialog.confirm-action-dialog--admin > p,
+  html body dialog.confirm-action-dialog--status > p {
+    padding: .5rem 1.5rem 1.25rem;
+    color: var(--text-secondary);
+    font-size: .9375rem;
+    line-height: 1.55;
+  }
+  html body dialog.confirm-action-dialog--admin > form,
+  html body dialog.confirm-action-dialog--status > form {
+    gap: .75rem;
+    padding: 1rem 1.5rem 1.25rem;
+    border-top: 1px solid var(--separator);
+    background: var(--surface);
+  }
+  html body dialog.confirm-action-dialog--admin .confirm-action-buttons,
+  html body dialog.confirm-action-dialog--status .confirm-action-buttons { gap: .65rem; }
+  html body dialog.confirm-action-dialog--admin .confirm-action-buttons > button,
+  html body dialog.confirm-action-dialog--status .confirm-action-buttons > button {
+    min-height: 2.75rem;
+    padding: .5rem 1rem;
+    font-size: .9375rem;
+  }
+  html body dialog.confirm-action-dialog--status > header { border-bottom: 0; }
 }

@@ -131,6 +131,14 @@ async function teacherPortal(db: Database, context: AuthContext, unit: number): 
       currentVersion: plan.currentVersion,
     })),
     classes: teacherClasses.map((schoolClass) => ({ id: schoolClass.id, name: schoolClass.name, yearName: schoolClass.yearName })),
+    subjects: assignedSubjects.filter((subject) => subject.teacher === person).map((subject) => ({
+      id: subject.id,
+      schoolClass: subject.schoolClass,
+      className: subject.className,
+      name: subject.name,
+      evaluationMode: subject.evaluationMode,
+      evaluationModes: subject.evaluationModes,
+    })),
     pendingPlans: pending.map((plan) => ({ id: plan.id, title: plan.title, status: plan.status })),
   };
 }

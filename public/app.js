@@ -790,6 +790,7 @@ const icons = {
   back: actionIcon('<path d="M19 12H5m6-6-6 6 6 6"/>'),
   history: actionIcon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'),
   notes: actionIcon('<path d="M9 5h6M9 3h6a2 2 0 0 1 2 2v16H7V5a2 2 0 0 1 2-2Z"/><path d="M9 11h6M9 15h4"/>'),
+  review: actionIcon('<path d="M8 3h8l4 4v14H4V3h4Z"/><path d="M8 11h4m-4 4h3"/><circle cx="16.5" cy="15.5" r="3"/><path d="m18.7 17.7 2 2"/>'),
   attendance: actionIcon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 11h18"/><path d="m8 16 2 2 4-4"/>'),
   results: actionIcon('<path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/>'),
   edit: actionIcon('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13 6 5 5"/>'),
@@ -1278,10 +1279,10 @@ function openRoleDialog(button) {
   dialog.querySelector('input[name="role"]:checked')?.focus({preventScroll:true});
 }
 
-function confirmActionDialog({title,message,confirmLabel="Excluir",cancelLabel="Cancelar",closable=true,compact=false,details="",stock=false,uniform=false,reason="",requiredReason=false,emailField=false,alternate=false,primary=false}) {
+function confirmActionDialog({title,message,confirmLabel="Excluir",cancelLabel="Cancelar",closable=true,compact=false,details="",stock=false,uniform=false,gallery=false,lesson=false,admin=false,status=false,reason="",requiredReason=false,emailField=false,alternate=false,primary=false}) {
   return new Promise(resolve=>{
     const dialog=document.createElement("dialog");
-    dialog.className=`confirm-action-dialog${compact?" confirm-action-dialog--compact":""}${stock?" confirm-action-dialog--stock":""}${uniform?" confirm-action-dialog--uniform":""}${reason?" confirm-action-dialog--reason":""}`;
+    dialog.className=`confirm-action-dialog${compact?" confirm-action-dialog--compact":""}${stock?" confirm-action-dialog--stock":""}${uniform?" confirm-action-dialog--uniform":""}${gallery?" confirm-action-dialog--gallery":""}${lesson?" confirm-action-dialog--lesson":""}${admin?" confirm-action-dialog--admin":""}${status?" confirm-action-dialog--status":""}${reason?" confirm-action-dialog--reason":""}`;
     dialog.setAttribute("aria-labelledby","confirm-action-title");
     dialog.innerHTML=`<header><strong id="confirm-action-title">${esc(title)}</strong>${closable?`<button type="button" class="icon-action" data-close aria-label="Fechar">${icons.close}</button>`:""}</header><p>${message}</p>${details}<form>${reason?`<label class="confirm-action-reason">${esc(reason)}${emailField?`<input type="email" name="reason" autocomplete="email" required>`:`<textarea name="reason" rows="3" ${requiredReason?"required":""}></textarea>`}</label>`:""}<div class="confirm-action-buttons"><button type="button" class="button-secondary" data-cancel>${esc(cancelLabel)}</button><button type="submit" class="${primary?"":"confirm-action-danger"}">${esc(confirmLabel)}</button></div></form>`;
     document.body.append(dialog);
@@ -2517,14 +2518,24 @@ function readLastDiary(){
 }
 
 async function diaryPage({embedded=false}={}) {
-  const classes=await request(`/api/v1/units/${currentUnit}/academic/classes`);
+  const [allClasses,portal]=await Promise.all([
+    request(`/api/v1/units/${currentUnit}/academic/classes`),
+    request(`/api/v1/units/${currentUnit}/portal`).catch(()=>null)
+  ]);
+  const teacherDiary=portal?.kind==="TEACHER";
+  const teacherClassIds=new Set((portal?.classes||[]).map(item=>Number(item.id)));
+  const teacherSubjectIds=new Set((portal?.subjects||[]).map(item=>Number(item.id)));
+  const classes=teacherDiary?allClasses.filter(item=>teacherClassIds.has(Number(item.id))):allClasses;
   const params=resolveRoute().query;
   const last=readLastDiary();
-  const previousClass=classes.find(item=>item.id===last?.classId);
-  const classId=Number(params.get("class")||previousClass?.id||classes[0]?.id||0);
+  const requestedClass=Number(params.get("class")||0);
+  const previousClass=classes.find(item=>Number(item.id)===Number(last?.classId));
+  const classId=Number((classes.some(item=>Number(item.id)===requestedClass)?requestedClass:previousClass?.id)||classes[0]?.id||0);
   const selectedClass=classes.find(item=>item.id===classId);
-  const subjects=classId?await request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${classId}`):[];
-  const subjectId=Number(params.get("subject")||subjects.find(item=>classId===last?.classId&&item.id===last.subjectId)?.id||subjects.find(item=>evaluationModeValues(item.evaluationModes||item.evaluationMode).includes("Notas"))?.id||0);
+  const availableSubjects=classId?await request(`/api/v1/units/${currentUnit}/academic/subjects?classId=${classId}`):[];
+  const subjects=teacherDiary?availableSubjects.filter(item=>teacherSubjectIds.has(Number(item.id))):availableSubjects;
+  const requestedSubject=Number(params.get("subject")||0);
+  const subjectId=Number((subjects.some(item=>Number(item.id)===requestedSubject)?requestedSubject:subjects.find(item=>classId===Number(last?.classId)&&Number(item.id)===Number(last?.subjectId))?.id)||subjects.find(item=>evaluationModeValues(item.evaluationModes||item.evaluationMode).includes("Notas"))?.id||subjects[0]?.id||0);
   const selectedSubject=subjects.find(item=>item.id===subjectId);
   const evaluationMode=selectedSubject?.evaluationMode;
   const evaluationModeList=evaluationModeValues(selectedSubject?.evaluationModes||selectedSubject?.evaluationMode);
@@ -2534,7 +2545,8 @@ async function diaryPage({embedded=false}={}) {
   const date=params.get("date")||today;
   const tabs=[["diario","Diário de classe"],["ocorrencias","Ocorrências"],["advertencia","Advertência"],["registro","Registro (aula)"]];
   const tab=tabs.some(([key])=>key===params.get("tab"))?params.get("tab"):"diario";
-  const day=classId&&subjectId?await request(`/api/v1/units/${currentUnit}/classes/${classId}/diary?subject=${subjectId}&date=${date}`):{date,hadClass:false,students:[]};
+  const loadedDay=classId&&subjectId?await request(`/api/v1/units/${currentUnit}/classes/${classId}/diary?subject=${subjectId}&date=${date}`):{date,hadClass:false,students:[]};
+  const day={...loadedDay,hadClass:params.has("hadClass")?params.get("hadClass")==="true":Boolean(loadedDay.hadClass)};
   const [plans,records,enrollments]=classId&&subjectId?await Promise.all([
     request(`/api/v1/units/${currentUnit}/lesson-plans?classId=${classId}`).catch(()=>[]),
     request(`/api/v1/units/${currentUnit}/lesson-records?classId=${classId}&subjectId=${subjectId}&from=${date}&to=${date}`).catch(()=>[]),
@@ -2547,7 +2559,7 @@ async function diaryPage({embedded=false}={}) {
   const closedKey=`asu-diary-closed:${currentUnit}:${classId}:${subjectId}:${date}`;
   let closed=false;try{closed=localStorage.getItem(closedKey)==="1"}catch{}
   closed=Boolean(closed&&day.hadClass);
-  const query=extra=>{const value=new URLSearchParams({class:String(classId),subject:String(subjectId),date,tab,...extra});return value.toString();};
+  const query=extra=>{const value=new URLSearchParams({class:String(classId),subject:String(subjectId),date,tab,hadClass:String(Boolean(day.hadClass)),...extra});return value.toString();};
   const tabNav=`<nav class="diary-tabs" aria-label="Seções do diário de classe">${tabs.map(([key,label])=>`<a class="diary-tab ${tab===key?"is-active":""}" href="#diario?${query({tab:key})}" ${tab===key?'aria-current="page"':""}>${label}</a>`).join("")}</nav>`;
   const activeOccurrences=records.flatMap(item=>(item.occurrences||[]).map(occurrence=>({...occurrence,recordId:item.id})));
   const occurrenceRows=kind=>activeOccurrences.filter(item=>(item.kind||"OCORRENCIA")===kind).map(item=>`<tr><td>${esc(item.studentName||"—")}</td><td>${esc(item.severity||"BAIXA")}</td><td>${esc(item.description)}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-occurrence="${item.id}" data-record="${item.recordId}" data-student="${item.studentId||""}" data-severity="${esc(item.severity||"BAIXA")}" data-kind="${esc(item.kind||"OCORRENCIA")}" data-description="${esc(item.description)}" aria-label="Editar ${kind==="ADVERTENCIA"?"advertência":"ocorrência"}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-diary-occurrence="${item.id}" data-record="${item.recordId}" aria-label="Excluir ${kind==="ADVERTENCIA"?"advertência":"ocorrência"}" title="Excluir">${icons.trash}</button></td></tr>`).join("");
@@ -2575,9 +2587,8 @@ async function diaryPage({embedded=false}={}) {
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions>${filter}${plusAction}<button type="button" class="icon-action" data-print-report aria-label="Imprimir diário de classe" title="Imprimir">${icons.print}</button><span id="diary-autosave" class="autosave-indicator" hidden aria-live="polite">${icons.save}<span>Salvo</span></span></div>`;
   const needsSubject=Boolean(classId&&!subjects.length);
   const subjectDialog=needsSubject?`<dialog id="diary-subject-dialog" data-class="${classId}" class="settings-dialog compact-notice-dialog" aria-labelledby="diary-subject-title">
-    <header class="enrollment-action-head"><strong id="diary-subject-title">Matéria da turma</strong></header>
-    <div data-missing-subject><p>Esta turma ainda não possui matéria cadastrada.</p><div class="actions"><button type="button" class="button-secondary modal-cancel">Fechar</button>${hasPermission("academic.manage")?'<button type="button" data-create-diary-subject>Adicionar matéria</button>':""}</div></div>
-    ${hasPermission("academic.manage")?`<div data-diary-subject-create hidden><form id="diary-subject-form" data-class="${classId}"><label>Nome da matéria *<input name="name" required maxlength="120"></label><small>Acompanhamento por notas e frequência. Os demais dados podem ser complementados em Matérias.</small><div class="actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Adicionar matéria</button></div></form></div>`:""}
+    <div data-missing-subject><p id="diary-subject-title">Esta turma não possui matéria cadastrada.</p>${hasPermission("academic.manage")?'<button type="button" data-create-diary-subject>Adicionar matéria</button>':""}</div>
+    ${hasPermission("academic.manage")?`<div data-diary-subject-create hidden><header><div><strong id="diary-subject-form-title">Adicionar matéria</strong><small>Cadastre o nome agora; você poderá completar os detalhes depois.</small></div><button type="button" class="icon-action" data-cancel-diary-subject aria-label="Fechar">${icons.close}</button></header><form id="diary-subject-form" data-class="${classId}"><label>Nome da matéria *<input name="name" required maxlength="120" placeholder="Ex.: Matemática"></label><div class="actions"><button type="button" class="button-secondary" data-cancel-diary-subject>Cancelar</button><button type="submit">Adicionar matéria</button></div></form></div>`:""}
    </dialog>`:"";
   const notice=!classId?"Cadastre ou selecione uma turma.":needsSubject?"":!subjectId?"Selecione uma matéria para abrir o diário de classe.":!day.students.length?"Esta turma não possui inscrições ativas. Abra Inscrições para incluir participantes.":"";
   const content=tab==="ocorrencias"
@@ -2777,7 +2788,7 @@ async function lessonPlansPanel() {
   </section>`;
   const form = canManage ? `<form class="lesson-plan-editor-form" id="lesson-plan-form" data-plan="${selected?.id||""}" data-attachments="${attachments.length}">
     <section class="lesson-plan-editor-card"><header><strong>Identificação e vínculo</strong><small>Defina o nível, a turma, a matéria e o período de referência.</small></header>${input("title","Título do planejamento","text",false,value(selected?.title))}<div class="form-grid"><label>Nível *<select name="level" required>${Object.entries(levelLabels).map(([key,label])=>`<option value="${key}" ${selected?.level===key?"selected":""}>${label}</option>`).join("")}</select></label><label>Planejamento superior<select name="parentId">${parentOptions}</select></label><label>Turma *<select name="classId" required>${classOptions}</select></label><label>Matéria *<select name="subjectId" required>${subjectOptions}</select></label><label>Educador *<select name="teacherId" required>${teacherOptions}</select></label><label>Data da aula *<input name="scheduledOn" type="date" required value="${esc(selected?.scheduledOn||"")}"></label><label>Início da referência<input name="referenceStart" type="date" value="${esc(selected?.referenceStart||selected?.startsOn||"")}"></label><label>Fim da referência<input name="referenceEnd" type="date" value="${esc(selected?.referenceEnd||selected?.endsOn||"")}"></label></div></section>
-    <section class="lesson-plan-editor-card"><header><strong>Estrutura pedagógica</strong><small>Descreva o objetivo central e adicione itens pressionando Enter.</small></header>${textarea("objective","Objetivo da aula",selected?.objective||"",true)}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[],{required:true,max:15})}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true,required:true,max:5})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true,required:true,max:10})}${resourceField(materialList,(selected?.materialIds||[]).map(Number))}${textarea("notes","Observações",selected?.notes||"",true,"field-full")}</section>
+    <section class="lesson-plan-editor-card"><header><strong>Estrutura pedagógica</strong><small>Descreva o objetivo central e adicione itens pressionando Enter.</small></header>${textarea("objective","Objetivo da aula",selected?.objective||"",true)}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[],{required:true,max:15})}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true,required:true,max:5})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true,required:true,max:10})}${resourceField(materialList,(selected?.materialIds||[]).map(Number))}${textarea("notes","Observações sobre o recurso",selected?.notes||"",true,"field-full")}</section>
     ${["warmup","creation","sharing","resources","referencesText","provocation","evaluation"].map(name=>`<input type="hidden" name="${name}" value="${esc(selected?.[name]||"")}">`).join("")}${attachmentBlock}<div class="actions lesson-plan-editor-actions"><button type="submit">${selected?"Salvar alterações":"Criar planejamento"}</button></div>
   </form>` : "";
   const dialog = "";
@@ -2945,7 +2956,7 @@ async function reviewQueuePanel() {
   const queue=await request(`/api/v1/units/${currentUnit}/lesson-plans/queue`).catch(()=>[]);
   const canApprove=hasPermission("lessons.approve");
   const canReview=hasPermission("lessons.review");
-  const rows=queue.map(item=>`<tr><td><a href="#aulas?tab=plans&plan=${item.id}">${esc(item.title)}</a></td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.level||"LESSON")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${esc(item.status)}</td><td>v${item.currentVersion||1}</td><td class="row-actions">${canReview?`${item.status==="ENVIADO"?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.open}</button>`:""}<button type="button" class="icon-action" data-comment-plan="${item.id}" aria-label="Comentar" title="Comentar">${icons.profile}</button>`:""}${canApprove?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}</td></tr>`).join("");
+  const rows=queue.map(item=>`<tr><td><a href="#aulas?tab=plans&plan=${item.id}">${esc(item.title)}</a></td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.level||"LESSON")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${esc(item.status)}</td><td>v${item.currentVersion||1}</td><td class="row-actions">${canReview?`${item.status==="ENVIADO"?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.review}</button>`:""}<button type="button" class="icon-action" data-comment-plan="${item.id}" aria-label="Comentar" title="Comentar">${icons.profile}</button>`:""}${canApprove?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}</td></tr>`).join("");
   const actions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-print-report aria-label="Imprimir revisão pedagógica" title="Imprimir">${icons.print}</button></div>`;
   return {content:table(["Planejamento","Educador","Turma","Nível","Data","Situação","Versão","Ações"],rows,{emptyContent:`<strong>Nenhum planejamento aguardando revisão.</strong><p class="review-empty-description">Os planejamentos enviados pelos educadores aparecem aqui para aprovação ou solicitação de ajustes.</p>`}),actions};
 }
@@ -3130,12 +3141,12 @@ async function bind(route) {
     const key=params().has("plan")?"plan":"new";
     const closeLesson=async()=>{
       const form=lessonDialog.querySelector("form");
-      if(dirtyForms.has(form)&&!await confirmActionDialog({title:"Descartar alterações?",message:"Os dados ainda não salvos serão perdidos.",confirmLabel:"Descartar",cancelLabel:"Continuar editando"}))return;
+      if(dirtyForms.has(form)&&!await confirmActionDialog({title:"Descartar alterações?",message:"As informações deste planejamento ainda não foram salvas. Se sair agora, as alterações serão perdidas.",confirmLabel:"Descartar alterações",cancelLabel:"Continuar editando",lesson:true}))return;
       saved(form);
       lessonDialog.close();
     };
     if(key==="plan"){
-      for(const name of ["title","objective","notes","referenceStart","referenceEnd"]){
+      for(const name of ["title","objective","bnccSkills","methodology","activities","notes","referenceStart","referenceEnd"]){
         const control=lessonDialog.querySelector(`[name="${name}"]`);
         if(control)control.readOnly=true;
       }
@@ -3165,12 +3176,12 @@ async function bind(route) {
   const lessonAttachments=lessonForm?.querySelector('[name="attachments"]');
   if(lessonAttachments)lessonAttachments.addEventListener("change",()=>{const files=[...lessonAttachments.files||[]],existing=Number(lessonForm.dataset.attachments||0),oversized=files.find(file=>file.size>50*1024*1024);if(files.length+existing>5){toast("Selecione no máximo 5 anexos no total.");lessonAttachments.value="";}else if(oversized){toast(`${oversized.name} excede 50 MB.`);lessonAttachments.value="";}});
   if(lessonForm)lessonForm.onsubmit=async event=>{event.preventDefault();try{const missingTag=[["bnccSkills","Habilidades"],["methodology","Metodologia"],["activities","Atividades"]].find(([field])=>{const wrapper=lessonForm.querySelector(`[data-tag-field="${field}"]`),control=wrapper?.querySelector(`[name="${field}"]`),filled=String(control?.value||"").trim();wrapper?.classList.toggle("is-invalid",!filled);return !filled;});if(missingTag){toast(`Informe ${missingTag[1]}.`);lessonForm.querySelector(`[data-tag-field="${missingTag[0]}"] .tag-entry-input`)?.focus();return;}if(!String(lessonForm.elements.title.value||"").trim())lessonForm.elements.title.value=`Planejamento sem título (${randomCode(4)})`;await lessonForm.querySelector("[data-resource-field]")?.saveDraft?.();const raw=Object.fromEntries(new FormData(lessonForm));const files=[...(lessonForm.querySelector('[name="attachments"]')?.files||[])];delete raw.attachments;const existingAttachments=Number(lessonForm.dataset.attachments||0);if(files.length+existingAttachments>5)throw new Error("O planejamento permite no máximo 5 anexos. Remova um anexo antes de adicionar outro.");const oversized=files.find(file=>file.size>50*1024*1024);if(oversized)throw new Error(`O arquivo ${oversized.name} excede 50 MB. Envie um arquivo menor.`);const payload={...raw,classId:raw.classId?Number(raw.classId):null,teacherId:raw.teacherId?Number(raw.teacherId):null,subjectId:raw.subjectId?Number(raw.subjectId):null,parentId:raw.parentId?Number(raw.parentId):null,scheduledOn:raw.scheduledOn||null,referenceStart:raw.referenceStart||null,referenceEnd:raw.referenceEnd||null,bnccSkills:String(raw.bnccSkills||"").split(",").map(item=>item.trim()).filter(Boolean),materialIds:String(raw.materialIds||"").split(",").map(item=>Number(item)).filter(item=>Number.isFinite(item)&&item>0)};for(const key of Object.keys(payload))if(key.startsWith("materialDraft"))delete payload[key];delete payload.status;const id=lessonForm.dataset.plan||lessonForm.dataset.createdPlan;const plan=await request(`/api/v1/units/${currentUnit}/lesson-plans${id?`/${id}`:""}`,{method:id?"PUT":"POST",body:JSON.stringify(payload)});if(!lessonForm.dataset.plan)lessonForm.dataset.createdPlan=plan.id;const uploaded=lessonAttachments._uploaded??=new Set();for(const file of files){if(uploaded.has(file))continue;const multipart=new FormData();multipart.append("file",file);await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/attachments`,{method:"POST",body:multipart});uploaded.add(file);}await request(`/api/v1/units/${currentUnit}/lesson-plans/${plan.id}/submit`,{method:"POST",body:"{}"});saved(lessonForm);lessonDialog?.close();toast(files.length?`Planejamento salvo com ${files.length} arquivo(s).`:"Planejamento salvo.");pendingFormView=null;lastFormView=null;location.hash=lessonRoute({date:params().get("date")});await render();}catch(error){reportError(error);}};
-  const planAction=async(id,action,body={})=>{try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${id}/${action}`,{method:"POST",body:JSON.stringify(body)});toast("Planejamento atualizado.");await render();}catch(error){reportError(error);}};
+  const planAction=async(id,action,body={},successMessage="Planejamento atualizado.")=>{try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${id}/${action}`,{method:"POST",body:JSON.stringify(body)});toast(successMessage);await render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-submit-plan]").forEach(button=>button.onclick=()=>planAction(button.dataset.submitPlan,"submit"));
-  document.querySelectorAll("[data-start-review]").forEach(button=>button.onclick=()=>planAction(button.dataset.startReview,"start-review"));
-  document.querySelectorAll("[data-approve-plan]").forEach(button=>button.onclick=async()=>{const comment=await confirmActionDialog({title:"Aprovar planejamento",message:"Registre um comentário sobre a aprovação.",confirmLabel:"Aprovar",reason:"Comentário",requiredReason:false,primary:true});if(comment!==null)await planAction(button.dataset.approvePlan,"approve",{comment});});
-  document.querySelectorAll("[data-return-plan]").forEach(button=>button.onclick=async()=>{const comment=await confirmActionDialog({title:"Devolver planejamento",message:"Informe os ajustes necessários para o educador.",confirmLabel:"Devolver",reason:"Comentário",requiredReason:true,primary:true});if(comment!==null)await planAction(button.dataset.returnPlan,"return",{comment});});
-  document.querySelectorAll("[data-comment-plan]").forEach(button=>button.onclick=async()=>{const comment=await confirmActionDialog({title:"Comentar planejamento",message:"Registre sua orientação no histórico da revisão.",confirmLabel:"Comentar",reason:"Comentário",requiredReason:true,primary:true});if(comment!==null)await planAction(button.dataset.commentPlan,"comment",{comment});});
+  document.querySelectorAll("[data-start-review]").forEach(button=>button.onclick=()=>planAction(button.dataset.startReview,"start-review",{},"Análise iniciada."));
+  document.querySelectorAll("[data-approve-plan]").forEach(button=>button.onclick=async()=>{const comment=await confirmActionDialog({title:"Aprovar planejamento",message:"Registre um comentário sobre a aprovação.",confirmLabel:"Aprovar planejamento",reason:"Comentário da aprovação",requiredReason:false,primary:true,lesson:true});if(comment!==null)await planAction(button.dataset.approvePlan,"approve",{comment});});
+  document.querySelectorAll("[data-return-plan]").forEach(button=>button.onclick=async()=>{const comment=await confirmActionDialog({title:"Devolver planejamento",message:"Informe ao educador os ajustes necessários neste planejamento.",confirmLabel:"Devolver planejamento",reason:"Comentário de devolução",requiredReason:true,primary:true,lesson:true});if(comment!==null)await planAction(button.dataset.returnPlan,"return",{comment});});
+  document.querySelectorAll("[data-comment-plan]").forEach(button=>button.onclick=async()=>{const comment=await confirmActionDialog({title:"Comentar planejamento",message:"Registre uma orientação no histórico da revisão.",confirmLabel:"Salvar comentário",reason:"Comentário da revisão",requiredReason:true,primary:true,lesson:true});if(comment!==null)await planAction(button.dataset.commentPlan,"comment",{comment});});
   document.querySelectorAll("[data-copy-plan]").forEach(button=>button.onclick=()=>{const title=prompt("Título da cópia:","Cópia do planejamento");if(title)planAction(button.dataset.copyPlan,"copy",{title});});
   const calendarDialog=$("#calendar-dialog");
   if(calendarDialog){
@@ -3296,7 +3307,7 @@ async function bind(route) {
   document.querySelectorAll("[data-add-homework]").forEach(button=>button.onclick=async()=>{const title=prompt("Título da tarefa:");if(!title)return;const description=prompt("Descrição (opcional):")||"";try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.addHomework}/homework`,{method:"POST",body:JSON.stringify({title,description,dueOn:null})});toast("Tarefa adicionada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-add-occurrence]").forEach(button=>button.onclick=async()=>{const description=prompt("Descrição da ocorrência:");if(!description)return;try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.addOccurrence}/occurrences`,{method:"POST",body:JSON.stringify({description,severity:"BAIXA"})});toast("Ocorrência registrada.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-delete-record]").forEach(button=>button.onclick=async()=>{if(!confirm("Excluir este registro de aula?"))return;try{await request(`/api/v1/units/${currentUnit}/lesson-records/${button.dataset.deleteRecord}`,{method:"DELETE"});toast("Registro excluído.");await render();}catch(error){reportError(error);}});
-  document.querySelectorAll("[data-delete-plan]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Excluir este planejamento?",message:"Confirme a exclusão do planejamento selecionado."}))return;try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${button.dataset.deletePlan}`,{method:"DELETE"});toast("Planejamento excluído.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-delete-plan]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Excluir planejamento",message:"O planejamento e seu histórico serão removidos da unidade. Esta ação não pode ser desfeita.",confirmLabel:"Excluir planejamento",lesson:true}))return;try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${button.dataset.deletePlan}`,{method:"DELETE"});toast("Planejamento excluído.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-delete-plan-attachment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o arquivo "${button.dataset.name}"?`))return;try{await request(`/api/v1/units/${currentUnit}/lesson-plans/${button.dataset.plan}/attachments/${button.dataset.deletePlanAttachment}`,{method:"DELETE"});toast("Arquivo removido.");await render();}catch(error){reportError(error);}});
   const eventForm=$("#event-form");
   const eventDialog=$("#event-dialog");
@@ -3342,12 +3353,12 @@ async function bind(route) {
   };
   if(galleryFilter)galleryFilter.onchange=applyGalleryFilter;
   if(galleryFilterForm)galleryFilterForm.onsubmit=event=>{event.preventDefault();applyGalleryFilter();};
-  document.querySelectorAll("[data-delete-gallery]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Remover mídia",message:"A mídia será removida da galeria da unidade.",confirmLabel:"Remover mídia"}))return;try{await request(`/api/v1/units/${currentUnit}/gallery/${button.dataset.deleteGallery}`,{method:"DELETE"});toast("Mídia removida.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-delete-gallery]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Remover mídia",message:"A mídia será removida da galeria da unidade.",confirmLabel:"Remover mídia",gallery:true}))return;try{await request(`/api/v1/units/${currentUnit}/gallery/${button.dataset.deleteGallery}`,{method:"DELETE"});toast("Mídia removida.");await render();}catch(error){reportError(error);}});
   const resetForm=$("#reset-form");
   if(resetForm){const submit=resetForm.querySelector('button[type="submit"]');const phrase=resetForm.elements.confirmation;const acknowledgement=resetForm.elements.acknowledge;const sync=()=>{submit.disabled=phrase.value!=="RESETAR"||!acknowledgement.checked;};phrase.addEventListener("input",sync);acknowledgement.addEventListener("change",sync);resetForm.onsubmit=async event=>{event.preventDefault();if(phrase.value!=="RESETAR"||!acknowledgement.checked)return;if(!confirm("ALERTA FINAL: isso apagará permanentemente os dados operacionais de TODAS as unidades. Esta ação não pode ser desfeita. Continuar?"))return;try{await request("/api/v1/access/maintenance/reset",{method:"POST",body:JSON.stringify({confirmation:phrase.value})});auth=null;location.hash="entrar";toast("Reset concluído. A sessão foi encerrada.");await render();}catch(error){reportError(error);}};}
   app.querySelectorAll("[data-end-profile-session]").forEach(button=>button.onclick=async()=>{
     const dialogLabel=button.getAttribute("aria-label");
-    if(!await confirmActionDialog({title:"Encerrar sessão?",message:esc(dialogLabel),confirmLabel:"Encerrar sessão"}))return;
+    if(!await confirmActionDialog({title:"Encerrar sessão?",message:esc(dialogLabel),confirmLabel:"Encerrar sessão",cancelLabel:"Manter sessão",admin:true}))return;
     if(button.dataset.sessionCurrent==="true"){await logout();return;}
     try{
       await request(`/api/v1/auth/me/sessions/${encodeURIComponent(button.dataset.endProfileSession)}`,{method:"DELETE"});
@@ -3600,9 +3611,21 @@ async function bind(route) {
   const invitationForm=$("#invitation-form"); if(invitationForm)invitationForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(invitationForm));const invitation=await request(`/api/v1/units/${currentUnit}/enrollments/${raw.enrollment}/reenrollment-invitations`,{method:"POST",body:JSON.stringify({guardian:null,channel:raw.channel,destinationClass:raw.destinationClass?Number(raw.destinationClass):null,validDays:Number(raw.validDays)})});const link=`${location.origin}${location.pathname}#rematricula?token=${invitation.token}`;if(navigator.clipboard)try{await navigator.clipboard.writeText(link);}catch{}prompt("Link de rematrícula (copiado quando permitido):",link);saved(invitationForm);toast("Link gerado. O envio ao destinatário deve ser feito por você.");await render();}catch(error){reportError(error);}};
   operationForm($("#reenrollment-accept-form"),raw=>`/api/v1/reenrollment/${$("#reenrollment-accept-form").dataset.token}/accept`,raw=>({destinationClass:Number(raw.destinationClass)}));
   const routeForm=(selector,target)=>{const form=$(selector);if(form){form.dataset.noReturn="true";form.noValidate=true;form.onsubmit=event=>{event.preventDefault();const next=target(new FormData(form));if(location.hash===`#${next}`)render();else location.hash=next;};}};
-  routeForm("#diary-filter",form=>`diario?class=${form.get("class")}&subject=${form.get("subject")}&date=${form.get("date")}&tab=${form.get("tab")||"diario"}`);
+  routeForm("#diary-filter",form=>{const query=new URLSearchParams({class:form.get("class"),subject:form.get("subject"),date:form.get("date"),tab:form.get("tab")||"diario"});if(form.get("hadClass"))query.set("hadClass",form.get("hadClass"));return `diario?${query}`;});
   const diaryFilter=$("#diary-filter");
-  if(diaryFilter)diaryFilter.onchange=event=>{if(event.target.name!=="hadClass")diaryFilter.requestSubmit();};
+  if(diaryFilter)diaryFilter.onchange=event=>{
+    const key=lastDiaryKey();
+    const remembered={classId:Number(diaryFilter.elements.class.value)||0,subjectId:Number(diaryFilter.elements.subject.value)||null};
+    if(event.target.name!=="hadClass")diaryFilter.elements.hadClass.selectedIndex=-1;
+    if(event.target.name==="class"){
+      diaryFilter.elements.subject.value="";
+      remembered.subjectId=null;
+      dismissedDiarySubject="";
+    }
+    if(key)try{localStorage.setItem(key,JSON.stringify(remembered));}catch{}
+    if(event.target.name==="hadClass")return;
+    diaryFilter.requestSubmit();
+  };
   routeForm("#results-filter",form=>`resultados?class=${form.get("class")}&subject=${form.get("subject")||""}`);
 
   routeForm("#enrollment-history-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `matriculas${query?`?${query}`:""}`;});
@@ -3626,8 +3649,16 @@ async function bind(route) {
     diarySubjectDialog.querySelector("[data-create-diary-subject]")?.addEventListener("click",()=>{
       diarySubjectDialog.querySelector("[data-missing-subject]").hidden=true;
       diarySubjectDialog.querySelector("[data-diary-subject-create]").hidden=false;
+      diarySubjectDialog.setAttribute("aria-labelledby","diary-subject-form-title");
       diarySubjectForm.elements.name.focus();
     });
+    diarySubjectDialog.querySelectorAll("[data-cancel-diary-subject]").forEach(button=>button.addEventListener("click",event=>{
+      if(event.target.closest("form")){
+        diarySubjectDialog.querySelector("[data-diary-subject-create]").hidden=true;
+        diarySubjectDialog.querySelector("[data-missing-subject]").hidden=false;
+        diarySubjectDialog.setAttribute("aria-labelledby","diary-subject-title");
+      }else diarySubjectDialog.close();
+    }));
     if(diarySubjectForm)diarySubjectForm.onsubmit=async event=>{
       event.preventDefault();
       const name=diarySubjectForm.elements.name.value.trim();
@@ -3705,7 +3736,13 @@ async function bind(route) {
     const rows=[...marksForm.querySelectorAll("tbody tr[data-enrollment]")];
     const sync=()=>{const active=diaryHadClass.value==="true";rows.forEach(row=>{row.querySelectorAll("input").forEach(input=>{input.disabled=!active;input.hidden=!active;});row.querySelectorAll(".attendance-option").forEach(label=>{label.hidden=!active;});row.querySelectorAll("[data-diary-dash]").forEach(span=>{span.hidden=active;});});};
     rows.forEach(row=>{const present=row.querySelector("[data-diary-p]"),absent=row.querySelector("[data-diary-f]"),grade=row.querySelector("[data-diary-grade]");if(present)present.onchange=()=>{if(present.checked&&absent)absent.checked=false;scheduleDiarySave();};if(absent)absent.onchange=()=>{if(absent.checked&&present)present.checked=false;scheduleDiarySave();};if(grade)grade.oninput=()=>{diaryComplete=diaryCanComplete();if(diaryWorkspace)diaryWorkspace.dataset.complete=String(diaryComplete);};});
-    diaryHadClass.onchange=()=>{sync();diaryComplete=diaryCanComplete();if(diaryWorkspace)diaryWorkspace.dataset.complete=String(diaryComplete);scheduleDiarySave();};
+    diaryHadClass.onchange=()=>{
+      sync();diaryComplete=diaryCanComplete();if(diaryWorkspace)diaryWorkspace.dataset.complete=String(diaryComplete);scheduleDiarySave();
+      const state=resolveRoute(),query=new URLSearchParams(state.query);
+      query.set("hadClass",diaryHadClass.value);
+      history.replaceState(null,"",routePath(state.route,query,state.nested));
+      activeUrl=currentUrl();
+    };
     marksForm.oninput=()=>{diaryComplete=diaryCanComplete();if(diaryWorkspace)diaryWorkspace.dataset.complete=String(diaryComplete);scheduleDiarySave();};
     marksForm.onchange=()=>{diaryComplete=diaryCanComplete();if(diaryWorkspace)diaryWorkspace.dataset.complete=String(diaryComplete);scheduleDiarySave();};
     sync();
@@ -3904,7 +3941,7 @@ async function bind(route) {
   }
   const connection=$("#connection-form"); if(connection){connection.dataset.noReturn="true";connection.onsubmit=event=>{event.preventDefault();apiBase=new FormData(connection).get("url").replace(/\/$/,"");localStorage.setItem("asu-api-url",apiBase);location.hash="inicio";render();};}
   app.querySelector("[data-refresh-status]")?.addEventListener("click",()=>render());
-  app.querySelector("[data-status-incidents]")?.addEventListener("click",()=>confirmActionDialog({title:"Histórico de incidentes",message:"Não há incidentes registrados nos últimos 90 dias.",confirmLabel:"Fechar",primary:true}));
+  app.querySelector("[data-status-incidents]")?.addEventListener("click",()=>confirmActionDialog({title:"Histórico de incidentes",message:"Não há incidentes registrados nos últimos 90 dias.",confirmLabel:"Fechar",primary:true,status:true}));
   app.querySelectorAll("[data-print-report]").forEach(button=>button.onclick=async()=>{if(!await flushStudentAutosave())return;button.hasAttribute("data-print-landscape")?openPrintDialog({orientation:"landscape",title:currentDocumentTitle()}):openPrintDialog();});
   document.querySelectorAll("[data-open-application-review]").forEach(button=>button.onclick=()=>openApplicationReviewDialog(button));
   document.querySelectorAll("[data-pre-enrollment]").forEach(button=>button.onclick=async()=>{if(!confirm(`Registrar a pré-matrícula de ${button.dataset.year} para este participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.preEnrollment}/pre-enrollment`,{method:"POST",body:"{}"});toast("Pré-matrícula registrada.");await render();}catch(error){reportError(error);}});
@@ -4168,7 +4205,7 @@ async function usersPage() {
     <td class="row-actions">
       ${user.unitId&&hasPermission("users.manage")?`<button type="button" class="icon-action" data-edit-access="${user.appUserId}" data-access-id="${user.accessId||""}" data-unit="${user.unitId}" data-profile="${user.profileId||""}" data-active="${user.active}" data-user-name="${esc(user.name)}" data-valid-from="${esc(user.validFrom||"")}" data-valid-until="${esc(user.validUntil||"")}" aria-label="Editar acesso de ${esc(user.name)}" title="Editar">${icons.edit}</button>`:""}
       ${user.unitId&&hasPermission("users.permissions")?`<button type="button" class="icon-action" data-user-permissions="${user.appUserId}" data-unit="${user.unitId}" data-user-name="${esc(user.name)}" aria-label="Permissões de ${esc(user.name)}" title="Permissões">${icons.key}</button>`:""}
-      ${hasPermission("users.manage")?(user.status==="ACTIVE"?`<button type="button" class="icon-action danger" data-disable-user="${user.appUserId}" aria-label="Desativar acesso de ${esc(user.name)}" title="Desativar">${icons.block}</button>`:`<button type="button" class="icon-action" data-enable-user="${user.appUserId}" aria-label="Ativar acesso de ${esc(user.name)}" title="Ativar">${icons.check}</button>`):""}
+      ${hasPermission("users.manage")?(user.status==="ACTIVE"?`<button type="button" class="icon-action danger" data-disable-user="${user.appUserId}" data-user-name="${esc(user.name)}" aria-label="Desativar acesso de ${esc(user.name)}" title="Desativar">${icons.block}</button>`:`<button type="button" class="icon-action" data-enable-user="${user.appUserId}" aria-label="Ativar acesso de ${esc(user.name)}" title="Ativar">${icons.check}</button>`):""}
     </td>
   </tr>`).join("");
   return `<p>${users.length} vínculo(s) de acesso.</p>${table(["Pessoa","E-mail","Situação","Último acesso","Unidade / perfil","Ações"],rows)}${inviteDialog}`;
@@ -4493,7 +4530,7 @@ function bindAccess(route) {
       const initial=controls.map(control=>control.value);
       const closePermissions=async()=>{
         if(controls.some((control,index)=>control.value!==initial[index])&&!await confirmActionDialog({
-          title:"Descartar alterações de permissões?",message:"As mudanças ainda não salvas serão perdidas.",confirmLabel:"Descartar",cancelLabel:"Continuar editando"
+          title:"Descartar alterações de permissões?",message:"As mudanças ainda não salvas serão perdidas.",confirmLabel:"Descartar alterações",cancelLabel:"Continuar editando",admin:true
         }))return;
         dialog.close();
       };
@@ -4534,7 +4571,7 @@ function bindAccess(route) {
       showRoutedDialog(dialog,"modal",`editar-permissoes-${button.dataset.userPermissions}`);
     } catch(error){reportError(error);}
   });
-  document.querySelectorAll("[data-disable-user]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Desativar usuário",message:"O acesso será desativado e as sessões deste usuário serão encerradas.",confirmLabel:"Desativar usuário"}))return;try{await request(`/api/v1/access/users/${button.dataset.disableUser}/disable`,{method:"POST"});toast("Usuário desativado.");await render();}catch(error){reportError(error);}});
+  document.querySelectorAll("[data-disable-user]").forEach(button=>button.onclick=async()=>{if(!await confirmActionDialog({title:"Desativar usuário",message:`O acesso de <strong>${esc(button.dataset.userName||"este usuário")}</strong> será desativado e todas as sessões serão encerradas.`,confirmLabel:"Desativar usuário",cancelLabel:"Manter acesso",admin:true}))return;try{await request(`/api/v1/access/users/${button.dataset.disableUser}/disable`,{method:"POST"});toast("Usuário desativado.");await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-enable-user]").forEach(button=>button.onclick=async()=>{try{await request(`/api/v1/access/users/${button.dataset.enableUser}/enable`,{method:"POST"});toast("Usuário ativado.");await render();}catch(error){reportError(error);}});
   const editInvitationDialog=$("#edit-invitation-dialog"),editInvitationForm=$("#edit-invitation-form");
   document.querySelectorAll("[data-edit-invitation]").forEach(button=>button.onclick=()=>{
@@ -4561,7 +4598,7 @@ function bindAccess(route) {
   document.querySelectorAll("[data-approve-invitation]").forEach(button=>button.onclick=async()=>{try{const result=await request(`/api/v1/access/invitations/${button.dataset.approveInvitation}/approve`,{method:"POST"});toast(result.inviteLink?"Convite aprovado e enviado.":`Convite aprovado. Código: ${result.code||"—"}`);await render();}catch(error){reportError(error);}});
   document.querySelectorAll("[data-resend-invitation]").forEach(button=>button.onclick=async()=>{
     const id=button.dataset.resendInvitation;
-    const confirm=await confirmActionDialog({title:"Reenviar convite?",message:`Confirma o reenvio para <strong>${esc(button.dataset.email)}</strong>?`,confirmLabel:"Sim, reenviar",cancelLabel:"Não, usar outro e-mail",alternate:true,primary:true});
+    const confirm=await confirmActionDialog({title:"Reenviar convite?",message:`Confirma o reenvio para <strong>${esc(button.dataset.email)}</strong>?`,confirmLabel:"Sim, reenviar",cancelLabel:"Usar outro e-mail",alternate:true,primary:true,admin:true});
     const endpoint=`/api/v1/access/invitations/${id}`;
     try{
       if(confirm===true){
@@ -4571,7 +4608,7 @@ function bindAccess(route) {
         if(confirm!=="alternate")return;
         const original=button.closest("tr").querySelector("[data-edit-invitation]");
         if(!original?.dataset.person)throw new Error("Vincule uma pessoa ao convite antes de alterar o e-mail.");
-        const email=await confirmActionDialog({title:"Enviar para outro e-mail",message:"Informe o novo endereço do destinatário.",confirmLabel:"Atualizar e enviar",reason:"Novo e-mail *",requiredReason:true,emailField:true,primary:true});
+        const email=await confirmActionDialog({title:"Enviar para outro e-mail",message:"Informe o novo endereço do destinatário.",confirmLabel:"Atualizar e enviar",reason:"Novo e-mail *",requiredReason:true,emailField:true,primary:true,admin:true});
         if(!email)return;
         const info=original.dataset;
         const result=await request(endpoint,{method:"PUT",body:JSON.stringify({unit:Number(info.unit)||currentUnit,personId:Number(info.person),profileId:Number(info.profile),email,validFrom:info.validFrom||null,validUntil:info.validUntil||null})});
@@ -4582,7 +4619,7 @@ function bindAccess(route) {
   });
   document.querySelectorAll("[data-cancel-invitation]").forEach(button=>{
     button.onclick=async()=>{
-      if(!await confirmActionDialog({title:"Cancelar convite",message:"O destinatário não poderá mais aceitar este convite.",confirmLabel:"Cancelar convite",cancelLabel:"Manter convite"}))return;
+      if(!await confirmActionDialog({title:"Cancelar convite",message:`O destinatário de <strong>${esc(button.dataset.email||"este convite")}</strong> não poderá mais aceitá-lo.`,confirmLabel:"Cancelar convite",cancelLabel:"Manter convite",admin:true}))return;
       button.disabled=true;
       try{
         await request(`/api/v1/access/invitations/${button.dataset.cancelInvitation}/cancel`,{method:"POST"});
