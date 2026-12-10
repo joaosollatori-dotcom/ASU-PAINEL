@@ -24,7 +24,6 @@ import { addRoles, changeRole, createPerson, roles, search as searchPeople, upda
 import { developmentContext } from '../src/auth/context';
 import { createRequiredDocument, expectations, requiredDocuments, saveExpectation } from '../src/services/student-operations';
 import { AccessDeniedError, BusinessError, checkConstraintMessage, NotFoundError, ValidationError, unwrapDatabaseError, withResolution } from '../src/lib/errors';
-import { ensurePedagogicalSchema } from '../src/db/schema-bootstrap';
 import { eventInputSchema, lessonPlanInputSchema, parseValue } from '../src/lib/validation';
 
 const root = path.join(import.meta.dirname, '..');
@@ -211,21 +210,20 @@ test('uniforme baixa o estoque ao solicitar e não duplica na entrega', async ()
   assert.equal((await items(db, 1)).find((entry) => entry.id === pants.id)!.balance, 4);
 });
 
-test('estoque continua lendo sem a coluna de variações', async () => {
+test('estoque usa a migração de variações sem alterar o schema em requisições', async () => {
   await db.execute(sql`ALTER TABLE stock_items DROP COLUMN variations`);
   try {
-    const existing = await items(db, 1);
-    assert.ok(existing.length > 0);
-    assert.deepEqual(existing[0].variations, []);
-    const item = await createItem(db, 1, 'Sem variação', 'SV', 'un');
-    assert.deepEqual(item.variations, []);
-    const varied = await createItem(db, 1, 'Com variação', 'CV', 'un', ['P', 'M']);
-    assert.deepEqual(varied.variations, ['P', 'M']);
+    await assert.rejects(items(db, 1), (error) => unwrapDatabaseError(error).code === '42703');
+    const { rows } = await pglite.query(`
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'asu' AND table_name = 'stock_items' AND column_name = 'variations'
+    `);
+    assert.equal(rows.length, 0);
   } finally {
-    await db.execute(sql`ALTER TABLE stock_items ADD COLUMN IF NOT EXISTS variations jsonb NOT NULL DEFAULT '[]'::jsonb`);
-    await db.execute(sql`ALTER TABLE stock_items DROP CONSTRAINT IF EXISTS stock_items_variations_array`);
-    await db.execute(sql`ALTER TABLE stock_items ADD CONSTRAINT stock_items_variations_array CHECK (jsonb_typeof(variations) = 'array' AND jsonb_array_length(variations) <= 50)`);
+    await pglite.exec(fs.readFileSync(path.join(root, 'supabase/migrations/20261130210000_stock_variations.sql'), 'utf8'));
   }
+  const item = await createItem(db, 1, 'Com variação', 'CV', 'un', ['P', 'M']);
+  assert.deepEqual(item.variations, ['P', 'M']);
 });
 
 test('documentos com versionamento', async () => {
@@ -578,13 +576,17 @@ test('validação aceita campos opcionais ausentes', () => {
   assert.equal(event.status, '');
 });
 
-test('bootstrap do Worker desabilita RLS e grava marcadores', async () => {
-  await pglite.exec('ALTER TABLE asu.lesson_plans ENABLE ROW LEVEL SECURITY');
-  await ensurePedagogicalSchema(db);
-  const rls = await pglite.query("SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='asu' AND c.relname='lesson_plans'");
+test('as migrações preparam calendário, estoque e ocorrências sem bootstrap', async () => {
+  const { rows } = await pglite.query(`
+    SELECT table_name, column_name FROM information_schema.columns
+    WHERE table_schema = 'asu' AND (table_name, column_name) IN (
+      ('academic_calendars', 'created_by'), ('stock_items', 'variations'),
+      ('stock_items', 'audience'), ('classroom_occurrences', 'kind')
+    )
+  `);
+  assert.equal(rows.length, 4);
+  const rls = await pglite.query("SELECT relrowsecurity FROM pg_class WHERE oid = 'asu.lesson_plans'::regclass");
   assert.equal(rls.rows[0].relrowsecurity, false);
-  const keys = await pglite.query('SELECT key FROM schema_bootstrap ORDER BY key');
-  assert.deepEqual(keys.rows.map((row) => row.key), ['asu-rls-20261203', 'calendar-permissions-20261209', 'daily-diary-20261203', 'evaluation-modes-20261203', 'evaluation-text-20261203170000', 'lesson-material-email-20261209', 'lesson-materials-20261203', 'lesson-plans-legacy-20261203', 'lesson-plans-section-20261203', 'notification-views-20261204', 'occurrence-kind-stock-audience-20261203180000', 'pedagogical-20261203', 'portal-schema-columns-20261205']);
 });
 
 test('planejamento preenche as colunas legadas e aceita referências opcionais', async () => {

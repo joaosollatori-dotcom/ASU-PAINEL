@@ -41,7 +41,7 @@ tests/                  banco (PGlite), serviços e fluxos de navegador
 
 ## Banco de dados
 
-Aplique as migrações versionadas no Supabase antes do primeiro deploy. A API usa o esquema `asu`.
+Aplique as migrações versionadas no Supabase antes de publicar versões do Worker com mudanças de schema. A API usa o esquema `asu`.
 
 ```sh
 # com a CLI do Supabase linkada ao projeto

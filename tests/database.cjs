@@ -86,3 +86,56 @@ test('migrações preservam registros; quantidades mantêm precisão; acessos e 
     await db.close();
   }
 });
+
+test('migração do calendário preserva negações e vínculos no schema legado', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      CREATE SCHEMA asu;
+      CREATE TABLE asu.academic_calendars (id integer PRIMARY KEY);
+      CREATE TABLE asu.user_access (id bigint PRIMARY KEY);
+      INSERT INTO asu.user_access VALUES (1), (2);
+      CREATE TABLE asu.permissions (
+        id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        code text UNIQUE, module_key text, description text
+      );
+      INSERT INTO asu.permissions (code, module_key) VALUES ('calendar.manage', 'calendar');
+      CREATE TABLE asu.profile_permissions (
+        profile integer, permission integer REFERENCES asu.permissions ON DELETE CASCADE,
+        PRIMARY KEY (profile, permission)
+      );
+      INSERT INTO asu.profile_permissions VALUES (1, 1);
+      CREATE TABLE asu.user_permission_overrides (
+        user_access_id bigint REFERENCES asu.user_access,
+        permission integer REFERENCES asu.permissions ON DELETE CASCADE,
+        granted boolean NOT NULL,
+        changed_by uuid, changed_at timestamptz NOT NULL DEFAULT now(),
+        user_access integer, effect text NOT NULL DEFAULT 'ALLOW', scope text, resource_id bigint,
+        PRIMARY KEY (user_access_id, permission)
+      );
+      INSERT INTO asu.user_permission_overrides
+        (user_access_id, permission, granted, changed_at, scope, resource_id)
+      VALUES (1, 1, false, '2026-12-01T00:00:00Z', 'UNIT', 10);
+      CREATE TABLE asu.schema_bootstrap (key text PRIMARY KEY);
+    `);
+
+    const migration = fs.readFileSync(path.join(root, 'supabase/migrations/20261209133000_calendar_permissions.sql'), 'utf8');
+    await db.exec(migration);
+    await db.exec(migration);
+    const { rows } = await db.query(`
+      SELECT effect, scope, resource_id::int, created_at = '2026-12-01T00:00:00Z'::timestamptz AS same_date
+      FROM asu.user_permission_overrides WHERE user_access = 1
+    `);
+    assert.deepEqual(rows, Array.from({ length: 5 }, () => ({
+      effect: 'DENY', scope: 'UNIT', resource_id: 10, same_date: true,
+    })));
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM asu.profile_permissions')).rows[0].n, 5);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM asu.schema_bootstrap')).rows[0].n, 1);
+    await db.exec(`
+      INSERT INTO asu.user_permission_overrides (user_access, permission, effect)
+      SELECT 2, id, 'GRANT' FROM asu.permissions WHERE code = 'calendar.create';
+    `);
+  } finally {
+    await db.close();
+  }
+});
