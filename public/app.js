@@ -3705,7 +3705,15 @@ async function bind(route) {
   if(uniformForm)uniformForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(uniformForm));const name=String(raw.student||"").trim();const matches=[...uniformForm.querySelectorAll("#uniform-student-options option")].filter(option=>normalizeName(option.value)===normalizeName(name));if(!matches.length)throw new Error("Selecione um aluno da lista.");if(matches.length>1)throw new Error("Há mais de um aluno com esse nome. Abra a ficha do aluno para registrar o uniforme.");const stock=JSON.parse(uniformForm.dataset.stockItems||"[]");const linked=stock.find(entry=>normalizeName(entry.name)===normalizeName(String(raw.item||"")));if(!linked)throw new Error("Selecione um item existente no estoque.");if(!(linked.variations||[]).some(size=>normalizeName(size)===normalizeName(String(raw.size||""))))throw new Error("Selecione um tamanho disponível no estoque para este item.");await request(`/api/v1/units/${currentUnit}/students/${Number(matches[0].dataset.id)}/uniforms`,{method:"POST",body:JSON.stringify({item:raw.item,size:raw.size,quantity:Number(raw.quantity),enrollment:null,notes:raw.notes||""})});saved(uniformForm);toast("Solicitação de uniforme registrada.");await render();}catch(error){reportError(error);}};
   const settingsForm=$("#enrollment-settings-form"); if(settingsForm)settingsForm.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(settingsForm));await request(`/api/v1/units/${currentUnit}/enrollment-settings/${settingsForm.dataset.year}`,{method:"PUT",body:JSON.stringify({portalEnabled:raw.portalEnabled==="on",reenrollmentEnabled:raw.reenrollmentEnabled==="on",financialStageRequired:false,documentsRequiredBeforeApproval:raw.documentsRequiredBeforeApproval==="on",instructions:raw.instructions||"",terms:raw.terms||""})});saved(settingsForm);toast("Configurações salvas.");await render();}catch(error){reportError(error);}};
   const settingsYear=$("#settings-year-filter [name=\"year\"]");
-  if(settingsYear)settingsYear.onchange=()=>{location.hash=`config-matriculas?year=${settingsYear.value}`;};
+  if(settingsYear)settingsYear.onchange=()=>{
+    if(!canLeave()){
+      settingsYear.value = settingsForm.dataset.year;
+      return;
+    }
+    pendingFormView = null;
+    lastFormView = null;
+    navigateRoute("config-matriculas", new URLSearchParams({year:settingsYear.value}));
+  };
   document.querySelectorAll("[data-open-phase-modal]").forEach(button=>button.onclick=()=>{const dialog=$("#phase-dialog");if(!dialog)return;showRoutedDialog(dialog,"modal","nova-fase");dialog.querySelector('[name="name"]')?.focus();});
   document.querySelectorAll("[data-close-phase-modal]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
   document.querySelectorAll("[data-open-required-document]").forEach(button=>button.onclick=()=>{const dialog=$("#required-document-dialog");if(!dialog)return;showRoutedDialog(dialog,"modal","novo-documento-obrigatorio");dialog.querySelector('[name="name"]')?.focus();});
