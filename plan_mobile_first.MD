@@ -19,9 +19,9 @@ Mantém-se o roteamento por hash. Justificativas:
 - O roteamento já é centralizado: `resolveRoute()`, `renderNav()`, `routePermission` e `navGroups` em `app.js`. O feature gating e o app shell da Fase 2 funcionam sobre hash sem mudança de arquitetura.
 - Se no futuro o app shell crescer a ponto de justificar componentes, adotar **Preact + HTM** (sem build step, compatível com o modelo atual) antes de qualquer framework completo. Essa decisão fica registrada aqui e deve ser reavaliada somente após a Fase 3.
 
-### 2. Financeiro e RH não têm superfície mobile
+### 2. Financeiro, RH e somente leitura não existem no produto
 
-FINANCE e HR saem da matriz: a associação é de projeto social com trabalho voluntário, sem vínculo CLT, e esses módulos não têm uso no dia a dia. Perfis que possuem apenas FINANCE ou HR ficam desktop-only.
+Os perfis FINANCE, HR e READ_ONLY são removidos do produto por inteiro (desktop e mobile): a associação é de projeto social com trabalho voluntário, sem vínculo CLT, e não há demanda real para esses módulos. Detalhe na Fase 0; a migração de remoção é tarefa própria, fora do escopo deste plano.
 
 ## Fase 0 — Matriz de escopo mobile por perfil (fonte de verdade)
 
@@ -35,8 +35,8 @@ Definição do que cada perfil vê em telas pequenas. **O desktop continua com t
 | UNIT_DIRECTOR / PEDAGOGICAL | Visão geral + pontos de atenção, revisão de planejamentos, resultados, eventos |
 | STOCK / LIBRARIAN | Almoxarifado (movimentos, solicitações, estoque), uniformes |
 | NETWORK_ADMIN | Apenas visão geral. Administração (usuários, convites, perfis, permissões, auditoria, manutenção, config-matriculas), gestão acadêmica completa e almoxarifado ficam desktop-only |
-| FINANCE / HR | Sem superfície mobile (desktop-only) |
-| READ_ONLY | Apenas visão geral |
+
+Perfis que **não existem no produto** (decisão do dono do projeto, dezembro/2026): **FINANCE**, **HR** e **READ_ONLY**. A associação é de projeto social com trabalho voluntário, sem vínculo CLT: não há módulo financeiro, de RH ou de somente leitura, em desktop ou mobile. A remoção definitiva desses perfis (migração em `access_profiles`, permissões e seeds) é uma tarefa própria fora do escopo deste plano, mas nenhum wireframe, rota mobile ou matriz deve considerá-los.
 
 Perfis não listados explicitamente recebem o comportamento padrão: visão geral + o que já é permitido por `routePermission` (comportamento atual), até a matriz ser estendida.
 
