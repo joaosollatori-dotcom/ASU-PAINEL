@@ -54,6 +54,7 @@ Perfis não listados explicitamente recebem o comportamento padrão: visão gera
 - Home personalizada por perfil no lugar da visão geral genérica: professor vê agenda e pendências; secretaria vê fila de documentos/matrículas; aluno vê notas e próximos eventos. A API `/portal` já entrega a maior parte.
 - Topbar compacta: busca e seletor de unidade só para quem precisa (regra por perfil na Fase 0).
 - Touch targets ≥ 44px, alturas em `100dvh`, modais viram bottom-sheets em telas pequenas.
+- **Base da PWA junto com o shell** (não deixar para depois): `manifest.webmanifest` com nome, ícones (incluindo 512px) e tema; service worker que cachearia o shell (HTML, CSS, JS, ícones) com estratégia network-first para HTML e assets versionados, para o app abrir offline em tela cheia com ícone próprio. O cache do service worker precisa respeitar a convenção de `?v=` do `AGENTS.md` (versão nova = cache novo). Dados da API continuam sempre da rede nesta fase.
 
 ## Fase 3 — Adaptação dos módulos prioritários (~2–3 semanas, um PR por módulo)
 
@@ -76,6 +77,16 @@ Padrões por módulo: tabela → cartões (padrão já existente no estoque), va
 
 - Migrar gradualmente o CSS para mobile-first (layout base em mobile, `min-width` para desktop) nos blocos de maior churn — os `@media` de 720/760/960px de `style.css` viram referência.
 - Documentar a matriz de perfis no `AGENTS.md` e em `docs/DDD_E_REQUISITOS.md`.
+
+## Fase 6 — PWA completa e distribuição
+
+Refinamento da base de PWA criada na Fase 2:
+
+- Estratégia de cache de leitura da API (`/api/v1` GETs) com stale-while-revalidate, para as telas principais abrirem com último dado conhecido offline e sincronizarem ao voltar a conexão. Mutações seguem sempre online; estados de erro/offline ficam explícitos na UI.
+- Tela/página offline amigável quando não há dado em cache.
+- Prompt de instalação (evento `beforeinstallprompt`) apresentado com critério (ex.: 2ª visita de um perfil com uso mobile).
+- Testes Playwright cobrindo carregamento offline do shell e atualização de versão via `?v=`.
+- Decisão de distribuição: PWA instalável pode ser empacotada como TWA (Trusted Web Activity) com Bubblewrap/PWABuilder para publicar na Play Store — exige conta de desenvolvedor Google (US$ 25 única) e os ícones do manifest. App nativo (React Native/Flutter) segue descartado: duplicaria o frontend.
 
 ## Convenções de execução
 
