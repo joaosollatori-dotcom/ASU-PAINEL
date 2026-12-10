@@ -98,7 +98,12 @@ app.get('/health/schema', async (c) => {
       EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'classes' AND column_name = 'group_name') AS classes_group_name,
       EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'classes' AND column_name = 'section') AS classes_section,
       EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'classes' AND column_name = 'evaluation_mode') AS classes_evaluation_mode,
-      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'subjects' AND column_name = 'evaluation_mode') AS subjects_evaluation_mode
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'subjects' AND column_name = 'evaluation_mode') AS subjects_evaluation_mode,
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'academic_calendars' AND column_name = 'created_by') AS academic_calendars_created_by,
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'user_permission_overrides' AND column_name = 'created_by') AS user_permission_overrides_created_by,
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'classroom_occurrences' AND column_name = 'kind') AS classroom_occurrences_kind,
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'stock_items' AND column_name = 'variations') AS stock_items_variations,
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'asu' AND table_name = 'stock_items' AND column_name = 'audience') AS stock_items_audience
   `);
   const tables = Array.from(result as unknown as Record<string, unknown>[])[0] ?? {};
   return c.json({ ok: Object.values(tables).every(Boolean), tables });
