@@ -877,7 +877,7 @@ const formEvaluationModes = (form,data) => {
 };
 const table = (headers, rows, options = {}) => {
   const canSort = header => options.sortable ? options.sortable.includes(header) : !["Situação","Ação","Ações"].includes(header);
-  return `<div class="table-wrap"><table><thead><tr>${headers.map((header,index)=>`<th${options.headerClasses?.[index]?` class="${esc(options.headerClasses[index])}"`:''}>${canSort(header)?`<button type="button" class="table-sort" data-table-sort="${index}" aria-label="Ordenar por ${esc(header)}">${esc(header)}</button>`:esc(header)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${headers.length}" class="empty-state">${options.emptyContent || "Nenhum registro encontrado."}</td></tr>`}</tbody></table></div>`;
+  return `<div class="table-wrap${options.wrapperClass ? ` ${esc(options.wrapperClass)}` : ""}"><table><thead><tr>${headers.map((header,index)=>`<th${options.headerClasses?.[index]?` class="${esc(options.headerClasses[index])}"`:''}>${canSort(header)?`<button type="button" class="table-sort" data-table-sort="${index}" aria-label="Ordenar por ${esc(header)}">${esc(header)}</button>`:esc(header)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${headers.length}" class="empty-state">${options.emptyContent || "Nenhum registro encontrado."}</td></tr>`}</tbody></table></div>`;
 };
 const input = (name,label,type="text",required=true,extra="") => `<label>${esc(label)}${required?" *":""}<input name="${name}" type="${type}" ${required?"required":""} ${extra}></label>`;
 const fileField = (name,label,{required=true,accept="",help="",multiple=false,capture=""}={}) => `<label class="file-field"><span data-file-label>${esc(label)}${required?" *":""}</span><span class="file-control"><input name="${name}" type="file" ${required?"required":""} ${multiple?"multiple":""} ${accept?`accept="${esc(accept)}"`:""} ${capture?`capture="${esc(capture)}"`:""}><span class="file-action">${capture?"Abrir câmera":"Escolher arquivo"}</span><span class="file-name" data-file-name>Nenhum arquivo selecionado</span></span>${help?`<small>${esc(help)}</small>`:""}</label>`;
@@ -1391,10 +1391,9 @@ function openEnrollmentCard(button, focusOperations=false, operation="") {
   showRoutedDialog(card,"modal",enrollmentModalValue(button,operation));
 }
 
-function mobileFormSteps(form, stages, actions, review) {
+function mobileFormSteps(form, stages, actions, review, group) {
   if (!form || !actions || !mobileRouteScope()) return;
   const submit = actions.querySelector('[type="submit"]');
-  const cancel = actions.querySelector(".modal-cancel");
   const navigation = document.createElement("div");
   navigation.className = "mobile-step-actions";
   navigation.innerHTML = '<button type="button" class="button-secondary">Voltar</button><button type="button">Avançar</button>';
@@ -1421,10 +1420,12 @@ function mobileFormSteps(form, stages, actions, review) {
       field.classList.toggle("mobile-step-inactive", index !== position);
       if (field.matches("details")) field.open = index === position;
     }));
+    if (group) {
+      group.classList.toggle("mobile-step-inactive", !panels[position].fields.some(field => group.contains(field)));
+    }
     back.hidden = position === 0;
     next.hidden = last;
     if (submit) submit.classList.toggle("mobile-step-inactive", !last);
-    if (cancel) cancel.classList.toggle("mobile-step-inactive", position !== 0 && !last);
     heading.textContent = `Etapa ${position + 1} de ${panels.length} · ${panels[position].title}`;
     if (last && review) {
       panels[position].fields[0].innerHTML = review().map(([label, value]) =>
@@ -1496,6 +1497,22 @@ function openEnrollmentCreateCard(studentId, classId) {
   dialog.querySelector("select")?.focus({preventScroll:true});
 }
 
+function filterParticipantCards(globalTerm) {
+  const localSearch = $("#app .mobile-participant-search");
+  const tableBody = $("#app .participant-list tbody");
+  if (!localSearch || !tableBody || !mobileRouteScope()) return null;
+  const localTerm = normalizeName(localSearch.querySelector("input").value.trim());
+  let visible = 0;
+  for (const row of tableBody.rows) {
+    if (row.querySelector(".empty-state")) continue;
+    const name = normalizeName(row.cells[0].textContent);
+    row.hidden = !name.includes(localTerm) || !normalizeName(row.textContent).includes(globalTerm);
+    if (!row.hidden) visible++;
+  }
+  localSearch.querySelector("p").hidden = !(localTerm || globalTerm) || visible > 0;
+  return visible;
+}
+
 function setupPageSearch(route) {
   const widget=$("#page-search"), title=$("#module-title"), input=$("#page-search-input"), status=$("#page-search-status"), results=$("#page-search-results");
   if(!widget||!title||!input||!status||!results)return;
@@ -1505,6 +1522,7 @@ function setupPageSearch(route) {
   input.value="";
   results.hidden=true;
   if(!active)return;
+  if(route==="alunos")filterParticipantCards("");
   input.placeholder=route==="alunos"?"Buscar participante, página ou ação...":"Buscar na plataforma...";
   input.setAttribute("aria-label","Buscar na plataforma");
   const scope=mobileRouteScope();
@@ -1537,10 +1555,13 @@ function setupPageSearch(route) {
   const applySearch=async()=>{
     const id=++sequence;
     const term=normalizeName(input.value.trim());
-    let visible=0;
-    for(const row of document.querySelectorAll("#app .table-wrap tbody tr")){
-      row.hidden=Boolean(term)&&!normalizeName(row.textContent).includes(term);
-      if(!row.hidden)visible++;
+    let visible=route==="alunos" ? filterParticipantCards(term) : null;
+    if(visible===null){
+      visible=0;
+      for(const row of document.querySelectorAll("#app .table-wrap tbody tr")){
+        row.hidden=Boolean(term)&&!normalizeName(row.textContent).includes(term);
+        if(!row.hidden)visible++;
+      }
     }
     if(!term){close();status.textContent="";return;}
     const matches=[...actions,...entries].filter(item=>normalizeName(item.label).includes(term)).slice(0,8);
@@ -1633,7 +1654,10 @@ function initMobileSearch() {
   const sheet = $("#mobile-search-sheet");
   const widget = $("#page-search");
   const originalParent = widget.parentElement;
-  const returnWidget = () => originalParent.append(widget);
+  const returnWidget = () => {
+    originalParent.append(widget);
+    if (filterParticipantCards("") !== null) $("#page-search-input").value = "";
+  };
   sheet.addEventListener("close", returnWidget);
   sheet.addEventListener("focusout", event => {
     if (sheet.open && !sheet.contains(event.relatedTarget) && event.relatedTarget) sheet.close();
@@ -2396,7 +2420,7 @@ async function studentsPage() {
     const actions=`<div class="actions page-heading-actions participants-heading-actions"><button type="button" class="icon-action" data-print-participants aria-label="Imprimir lista de participantes" title="Imprimir">${icons.print}</button>${canCreate?`<button type="button" class="participant-new-button" data-open-student-create aria-label="Novo participante" title="Novo participante">${icons.plus}<span>Novo</span></button>`:""}</div>`;
     const createDialog=canCreate?`<dialog id="student-create-dialog" class="enrollment-modal participant-create-dialog" aria-labelledby="student-create-title" aria-describedby="student-create-description"><header class="participant-create-heading"><div><h2 id="student-create-title">Novo participante</h2><small id="student-create-description">Dados iniciais da ficha</small></div><button type="button" class="icon-action" data-close-student-create aria-label="Fechar cadastro">${icons.close}</button></header><form id="student-create-form" class="student-create-form"><div class="enrollment-create-fields"><label>Nome completo *<input name="name" type="text" placeholder="Ex.: Ana Kelly Silva" required></label>${input("birth","Data de nascimento","date",false,'placeholder="dd/mm/aaaa"')}${input("phone","Telefone","tel",false,'placeholder="(00) 90000-0000"')}</div><div class="actions enrollment-create-actions student-create-actions"><span class="participant-create-hints" aria-hidden="true"><kbd>Enter</kbd> cadastrar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Cadastrar participante</button></div></form></dialog>`:"";
     const heading=`<div class="page-heading participants-page-heading"><div><h1>Participantes <span class="page-heading-count">${students.length}</span></h1></div>${actions}</div>`;
-    return heading+`${filterForm}${table(["Participante","Idade","Contato","Responsável","Ações"],rows)}${createDialog}`;
+    return heading+`${filterForm}${table(["Participante","Idade","Contato","Responsável","Ações"],rows,{wrapperClass:"participant-list"})}${createDialog}`;
   }
   if(detail&&!params().has("edit")) {
     const optional=(permission,path,fallback=[])=>hasPermission(permission)?request(path).catch(()=>fallback):Promise.resolve(fallback);
@@ -3196,9 +3220,9 @@ async function lessonPlansPanel() {
     ${attachments.length?table(["Arquivo","Tamanho","Ações"],attachmentRows):'<p class="notice">Nenhum arquivo anexado.</p>'}
   </section>`;
   const form = canManage ? `<form class="lesson-plan-editor-form" id="lesson-plan-form" data-plan="${selected?.id||""}" data-attachments="${attachments.length}">
-    <section class="lesson-plan-editor-card"><header><strong>Identificação e vínculo</strong><small>Defina o nível, a turma, a matéria e o período de referência.</small></header>${input("title","Título do planejamento","text",false,value(selected?.title))}<div class="form-grid"><label>Nível *<select name="level" required>${Object.entries(levelLabels).map(([key,label])=>`<option value="${key}" ${selected?.level===key?"selected":""}>${label}</option>`).join("")}</select></label><label>Planejamento superior<select name="parentId">${parentOptions}</select></label><label>Turma *<select name="classId" required>${classOptions}</select></label><label>Matéria *<select name="subjectId" required>${subjectOptions}</select></label><label>Educador *<select name="teacherId" required>${teacherOptions}</select></label><label>Data da aula *<input name="scheduledOn" type="date" required value="${esc(selected?.scheduledOn||"")}"></label><label>Início da referência<input name="referenceStart" type="date" value="${esc(selected?.referenceStart||selected?.startsOn||"")}"></label><label>Fim da referência<input name="referenceEnd" type="date" value="${esc(selected?.referenceEnd||selected?.endsOn||"")}"></label></div></section>
-    <section class="lesson-plan-editor-card"><header><strong>Estrutura pedagógica</strong><small>Descreva o objetivo central e adicione itens pressionando Enter.</small></header>${textarea("objective","Objetivo da aula",selected?.objective||"",true)}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[],{required:true,max:15})}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true,required:true,max:5})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true,required:true,max:10})}${resourceField(materialList,(selected?.materialIds||[]).map(Number))}${textarea("notes","Observações sobre o recurso",selected?.notes||"",true,"field-full")}</section>
-    ${["warmup","creation","sharing","resources","referencesText","provocation","evaluation"].map(name=>`<input type="hidden" name="${name}" value="${esc(selected?.[name]||"")}">`).join("")}${attachmentBlock}<div class="actions lesson-plan-editor-actions"><button type="submit">${selected?"Salvar alterações":"Criar planejamento"}</button></div>
+    <section class="lesson-plan-editor-card" data-lesson-identity><header><strong>Identificação e vínculo</strong><small>Defina o nível, a turma, a matéria e o período de referência.</small></header>${input("title","Título do planejamento","text",false,value(selected?.title))}<div class="form-grid"><label>Nível *<select name="level" required>${Object.entries(levelLabels).map(([key,label])=>`<option value="${key}" ${selected?.level===key?"selected":""}>${label}</option>`).join("")}</select></label><label>Planejamento superior<select name="parentId">${parentOptions}</select></label><label>Turma *<select name="classId" required>${classOptions}</select></label><label>Matéria *<select name="subjectId" required>${subjectOptions}</select></label><label>Educador *<select name="teacherId" required>${teacherOptions}</select></label><label>Data da aula *<input name="scheduledOn" type="date" required value="${esc(selected?.scheduledOn||"")}"></label><label>Início da referência<input name="referenceStart" type="date" value="${esc(selected?.referenceStart||selected?.startsOn||"")}"></label><label>Fim da referência<input name="referenceEnd" type="date" value="${esc(selected?.referenceEnd||selected?.endsOn||"")}"></label></div></section>
+    <section class="lesson-plan-editor-card" data-lesson-pedagogy><header><strong>Estrutura pedagógica</strong><small>Descreva o objetivo central e adicione itens pressionando Enter.</small></header>${textarea("objective","Objetivo da aula",selected?.objective||"",true)}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[],{required:true,max:15})}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true,required:true,max:5})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true,required:true,max:10})}${resourceField(materialList,(selected?.materialIds||[]).map(Number))}${textarea("notes","Observações sobre o recurso",selected?.notes||"",true,"field-full")}</section>
+    ${["warmup","creation","sharing","resources","referencesText","provocation","evaluation"].map(name=>`<input type="hidden" name="${name}" value="${esc(selected?.[name]||"")}">`).join("")}${attachmentBlock}<div class="actions lesson-plan-editor-actions">${selected?"":'<button type="button" class="button-secondary modal-cancel mobile-step-cancel">Cancelar</button>'}<button type="submit">${selected?"Salvar alterações":"Criar planejamento"}</button></div>
   </form>` : "";
   const dialog = "";
   const versionBlock = selected && Array.isArray(versionList) && versionList.length ? `<section class="dashboard-block"><h2>Versões</h2>${table(["Versão","Situação","Criada em"],versionList.map(item=>`<tr><td>v${item.version}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
@@ -3590,6 +3614,8 @@ async function bind(route) {
       lessonDialog.querySelectorAll("[data-tag-field]").forEach(field=>field.inert=true);
     }
     lessonDialog.querySelector("[data-close-lesson-plan]").onclick=closeLesson;
+    const cancelLesson=lessonDialog.querySelector(".mobile-step-cancel");
+    if(cancelLesson)cancelLesson.onclick=event=>{event.stopPropagation();void closeLesson();};
     lessonDialog.oncancel=event=>{event.preventDefault();void closeLesson();};
     showRoutedDialog(lessonDialog,key,params().get(key));
   }
@@ -5549,22 +5575,19 @@ function enhanceMobileModule(app, route) {
       label.className = "mobile-action-caption";
       label.setAttribute("aria-hidden","true");
       label.textContent = action.title;
+      action.classList.add("mobile-labeled-action");
       action.append(label);
     }
   }
   const filters = app.querySelector("#student-filter");
-  const tableBody = filters?.nextElementSibling?.querySelector("tbody");
-  if (tableBody) {
+  if (filters && app.querySelector(".participant-list")) {
     const search = document.createElement("div");
     search.className = "mobile-participant-search";
     search.innerHTML = '<label>Buscar participante<input type="search" placeholder="Nome" autocomplete="off"></label><p role="status" hidden>Nenhum participante encontrado.</p>';
     filters.before(search);
-    const searchInput = search.querySelector("input");
-    const rows = [...tableBody.querySelectorAll("tr:not(:has(.empty-state))")];
-    searchInput.oninput = () => {
-      const term = normalizeName(searchInput.value.trim());
-      rows.forEach(row => { row.hidden = !normalizeName(row.cells[0].textContent).includes(term); });
-      search.querySelector("p").hidden = !term || rows.some(row => !row.hidden);
+    search.querySelector("input").oninput = () => {
+      const globalInput = $("#mobile-search-sheet[open] #page-search-input");
+      filterParticipantCards(normalizeName(globalInput?.value.trim() || ""));
     };
   }
 }
@@ -5633,18 +5656,26 @@ function enhancePage(route) {
   const lessonEditor = app.querySelector('#lesson-plan-form:not([data-plan=""])');
   const newLesson = app.querySelector('#lesson-plan-form[data-plan=""]');
   if (newLesson && mobileRouteScope()) {
-    const [identity, pedagogy] = newLesson.querySelectorAll(".lesson-plan-editor-card");
-    const [header, objective, skills, ...method] = pedagogy.children;
-    pedagogy.classList.add("mobile-lesson-pedagogy");
-    mobileFormSteps(newLesson, [
-      ["Identificação e vínculo", [identity]], ["Objetivos e habilidades", [header, objective, skills]],
-      ["Metodologia, atividades e anexos", [...method, newLesson.querySelector(".lesson-attachments")]]
-    ], newLesson.querySelector(".lesson-plan-editor-actions"), () => [
-      ["Título", newLesson.elements.title.value],
-      ["Turma", selectedOptionText(newLesson.elements.classId)],
-      ["Matéria", selectedOptionText(newLesson.elements.subjectId)],
-      ["Data da aula", formatDate(newLesson.elements.scheduledOn.value)]
-    ]);
+    const identity = newLesson.querySelector("[data-lesson-identity]");
+    const pedagogy = newLesson.querySelector("[data-lesson-pedagogy]");
+    const attachments = newLesson.querySelector(".lesson-attachments");
+    const goals = [
+      pedagogy?.querySelector("header"),
+      newLesson.elements.objective?.closest("label"),
+      pedagogy?.querySelector('[data-tag-field="bnccSkills"]')
+    ];
+    if (identity && pedagogy && attachments && goals.every(field => field?.parentElement === pedagogy)) {
+      const method = [...pedagogy.children].filter(field => !goals.includes(field));
+      mobileFormSteps(newLesson, [
+        ["Identificação e vínculo", [identity]], ["Objetivos e habilidades", goals],
+        ["Metodologia, atividades e anexos", [...method, attachments]]
+      ], newLesson.querySelector(".lesson-plan-editor-actions"), () => [
+        ["Título", newLesson.elements.title.value],
+        ["Turma", selectedOptionText(newLesson.elements.classId)],
+        ["Matéria", selectedOptionText(newLesson.elements.subjectId)],
+        ["Data da aula", formatDate(newLesson.elements.scheduledOn.value)]
+      ], pedagogy);
+    }
   }
   if (lessonEditor && mobileRouteScope()) lessonEditor.classList.add("mobile-lesson-detail");
   const trackDirtyForm=event=>{const form=event.target.form;if(form&&form.dataset.noReturn!=="true"&&!form.classList.contains("filter-panel")&&!form.hasAttribute("data-secondary-action"))dirtyForms.add(form);};

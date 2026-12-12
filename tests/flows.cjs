@@ -1857,6 +1857,12 @@ test('Fase 3 filtra cartões de participantes e registra matrícula em três eta
   await search.fill('Nome igual');
   const card=page.locator('#app tbody tr:visible').first();
   assert.equal(await card.evaluate(row=>getComputedStyle(row).display),'grid');
+  await page.locator('#mobile-topbar-search').tap();
+  await page.locator('#page-search-input').fill('ninguém');
+  assert.equal(await card.count(),0);
+  await page.getByRole('button',{name:'Fechar busca'}).tap();
+  await card.waitFor();
+  assert.equal(await search.inputValue(),'Nome igual');
   await page.setViewportSize(mobileGatingViewport.viewport);
   await open('matriculas');
   await page.getByRole('button',{name:'Nova matrícula'}).tap();
@@ -1868,6 +1874,7 @@ test('Fase 3 filtra cartões de participantes e registra matrícula em três eta
   assert.match(await step.textContent(),/Etapa 1 de 3/);
   await dialog.locator('[name="student"]').selectOption('2');
   await advance.tap();
+  assert.equal(await dialog.getByRole('button',{name:'Cancelar',exact:true}).isVisible(),true);
   await dialog.locator('[name="schoolClass"]').selectOption('20');
   await advance.tap();
   assert.match(await step.textContent(),/Etapa 3 de 3/);
@@ -1879,6 +1886,31 @@ test('Fase 3 filtra cartões de participantes e registra matrícula em três eta
   await page.getByText('Matrícula registrada.',{exact:true}).waitFor();
   const record=writes.find(item=>item.path.endsWith('/enrollments'));
   assert.deepEqual(JSON.parse(record.body),{student:2,schoolClass:20,origin:'Matrícula presencial'});
+});
+
+test('Fase 3 mantém os dados e o salvamento automático na ficha mobile',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/students/2',async route=>{
+    if(route.request().method()!=='PUT')return route.fallback();
+    await route.fulfill({json:applicationStudentDetail});
+  });
+  await open('alunos?student=2&edit=1');
+  const form=page.locator('#student-form');
+  const step=form.locator('.mobile-step-heading');
+  const name=form.locator('[name="name"]');
+  const street=form.locator('[name="street"]');
+  assert.match(await step.textContent(),/Etapa 1 de \d+ · Identificação do aluno/);
+  assert.equal(await street.isVisible(),false);
+  const autosave=page.waitForResponse(response=>response.ok()&&response.request().method()==='PUT'&&response.url().endsWith('/students/2'));
+  await name.fill('Participante editado no celular');
+  await form.getByRole('button',{name:'Avançar'}).tap();
+  assert.match(await step.textContent(),/Etapa 2 de \d+ · Endereço/);
+  assert.equal(await name.isVisible(),false);
+  assert.equal(await street.isVisible(),true);
+  assert.equal((await autosave).request().postDataJSON().name,'Participante editado no celular');
+  await form.getByRole('button',{name:'Voltar'}).tap();
+  assert.equal(await name.inputValue(),'Participante editado no celular');
 });
 
 test('Fase 3 registra presença e valida nota no diário mobile',async()=>{
@@ -1908,7 +1940,10 @@ test('Fase 3 divide o planejamento mobile e preserva os dados ao voltar',async()
   await open('aulas?new=1');
   const form=page.locator('#lesson-plan-form');
   const step=form.locator('.mobile-step-heading');
+  const pedagogy=form.locator('[data-lesson-pedagogy]');
+  const cancel=form.getByRole('button',{name:'Cancelar',exact:true});
   assert.match(await step.textContent(),/Etapa 1 de 4/);
+  assert.equal(await pedagogy.isVisible(),false);
   await form.locator('[name="title"]').fill('Planejamento por etapas');
   await form.locator('[name="classId"]').selectOption('20');
   await form.locator('[name="subjectId"]').selectOption('50');
@@ -1916,11 +1951,17 @@ test('Fase 3 divide o planejamento mobile e preserva os dados ao voltar',async()
   await form.locator('[name="scheduledOn"]').fill('2026-12-12');
   await form.getByRole('button',{name:'Avançar'}).tap();
   assert.match(await step.textContent(),/Etapa 2 de 4/);
+  assert.equal(await cancel.isVisible(),true);
+  assert.equal(await pedagogy.isVisible(),true);
   await form.locator('[name="objective"]').fill('Praticar leitura musical');
   const skills=form.locator('[data-tag-field="bnccSkills"] .tag-entry-input');
   await skills.fill('EF05MA01');
   await skills.press('Enter');
   await form.getByRole('button',{name:'Avançar'}).tap();
+  assert.match(await step.textContent(),/Etapa 3 de 4/);
+  await cancel.tap();
+  const confirmation=page.getByRole('dialog',{name:'Descartar alterações?'});
+  await confirmation.getByRole('button',{name:'Continuar editando'}).tap();
   assert.match(await step.textContent(),/Etapa 3 de 4/);
   for(const [key,value] of [['methodology','Prática guiada'],['activities','Leitura pela turma']]){
     const entry=form.locator(`[data-tag-field="${key}"] .tag-entry-input`);
@@ -1930,6 +1971,7 @@ test('Fase 3 divide o planejamento mobile e preserva os dados ao voltar',async()
   await form.locator('[name="notes"]').fill('Levar material impresso');
   await form.getByRole('button',{name:'Avançar'}).tap();
   assert.match(await step.textContent(),/Etapa 4 de 4/);
+  assert.equal(await pedagogy.isVisible(),false);
   assert.match(await form.locator('.mobile-step-review').innerText(),/Planejamento por etapas/);
   await form.getByRole('button',{name:'Voltar'}).tap();
   assert.equal(await form.locator('.lesson-attachments').isVisible(),true);

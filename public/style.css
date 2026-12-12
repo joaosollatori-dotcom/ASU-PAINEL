@@ -4274,11 +4274,11 @@ dialog.enrollment-action-card {
 }
 
 .mobile-step-heading, .mobile-step-actions, .mobile-step-review, .mobile-action-caption,
-.mobile-diary-actions, .mobile-participant-search { display: none; }
+.mobile-diary-actions, .mobile-participant-search, .mobile-step-cancel { display: none; }
 
 @media screen and (max-width: 960px) {
-  .mobile-shell-active .mobile-step-inactive,
-  .mobile-shell-active .mobile-lesson-pedagogy:not(:has(> :not(.mobile-step-inactive))) { display: none !important; }
+  .mobile-shell-active .mobile-step-inactive { display: none !important; }
+  .mobile-shell-active .mobile-stepped-form .mobile-step-cancel { display: inline-flex; }
   .mobile-shell-active .mobile-step-heading {
     display: block;
     grid-column: 1 / -1;
@@ -4320,7 +4320,7 @@ dialog.enrollment-action-card {
     min-height: 44px;
     min-width: 44px;
   }
-  .mobile-shell-active .mobile-module .row-actions .icon-action:has(.mobile-action-caption) {
+  .mobile-shell-active .mobile-module .row-actions .mobile-labeled-action {
     display: inline-flex;
     align-items: center;
     justify-content: center;
