@@ -4272,3 +4272,98 @@ dialog.enrollment-action-card {
   .mobile-profile-tools :is(button, select) { min-height: 44px; }
   #mobile-notes-subject { min-height: 44px; }
 }
+
+.mobile-step-heading, .mobile-step-actions, .mobile-step-review, .mobile-action-caption,
+.mobile-diary-actions, .mobile-participant-search { display: none; }
+
+@media screen and (max-width: 960px) {
+  .mobile-shell-active .mobile-step-inactive,
+  .mobile-shell-active .mobile-lesson-pedagogy:not(:has(> :not(.mobile-step-inactive))) { display: none !important; }
+  .mobile-shell-active .mobile-step-heading {
+    display: block;
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 10px 0;
+    color: var(--text-secondary);
+    font-weight: 700;
+  }
+  .mobile-shell-active .mobile-step-review {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    margin: 0;
+    background: var(--surface);
+    border: 1px solid var(--separator);
+    border-radius: var(--radius-md);
+  }
+  .mobile-step-review dt { color: var(--text-secondary); font-size: .875rem; }
+  .mobile-step-review dd { margin-inline-start: 0; overflow-wrap: anywhere; }
+  .mobile-shell-active .mobile-step-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mobile-shell-active .mobile-stepped-form .actions {
+    position: sticky;
+    bottom: var(--mobile-bar-height);
+    z-index: 2;
+    padding-block: 8px;
+    background: var(--surface);
+  }
+  .mobile-shell-active dialog .mobile-stepped-form .actions { bottom: 0; }
+  .mobile-shell-active .mobile-stepped-form :is(button, select, input:not([type="checkbox"],[type="radio"],[type="file"])) {
+    min-height: 44px;
+  }
+  .mobile-shell-active .mobile-stepped-form :is(.enrollment-create-hints, .participant-create-hints) { display: none; }
+  .mobile-shell-active .mobile-stepped-form .enrollment-create-fields { grid-template-columns: minmax(0, 1fr); }
+  .mobile-shell-active .mobile-lesson-detail .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .mobile-shell-active .mobile-participant-search { display: block; margin-bottom: 12px; }
+  .mobile-participant-search label { display: grid; gap: 4px; }
+  .mobile-shell-active .mobile-diary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 8px; }
+  .mobile-shell-active .mobile-module :is(.mobile-diary-actions button, .diary-note input, .diary-attendance .attendance-option, .mobile-participant-search input, .row-actions .icon-action) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .mobile-shell-active .mobile-module .row-actions .icon-action:has(.mobile-action-caption) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 4px;
+    padding: 5px 8px;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    white-space: normal;
+  }
+  .mobile-shell-active .mobile-action-caption {
+    display: block;
+    font-size: .75rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .mobile-shell-active #document-form input[capture] { cursor: pointer; }
+}
+
+@media screen and (min-width: 721px) and (max-width: 960px) {
+  .mobile-shell-active .mobile-module .table-wrap { overflow: visible; background: transparent; border: 0; box-shadow: none; }
+  .mobile-shell-active .mobile-module .table-wrap table { min-width: 0; }
+  .mobile-shell-active .mobile-module .table-wrap thead { display: none; }
+  .mobile-shell-active .mobile-module .table-wrap tbody { display: grid; gap: 12px; }
+  .mobile-shell-active .mobile-module .table-wrap tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 16px;
+    border: 1px solid var(--separator);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+  .mobile-shell-active .mobile-module .table-wrap td {
+    display: grid;
+    grid-template-columns: minmax(100px, 30%) minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+    overflow-wrap: anywhere;
+  }
+  .mobile-shell-active .mobile-module .table-wrap td::before { content: attr(data-label); color: var(--text-secondary); }
+  .mobile-shell-active .mobile-module .table-wrap :is(.row-actions, .diary-attendance) { display: flex; flex-wrap: wrap; }
+  .mobile-shell-active .mobile-module .table-wrap :is(.row-actions, .empty-state, td[colspan])::before { content: none; }
+  .mobile-shell-active .mobile-module .table-wrap :is(.empty-state, td[colspan]) { display: block; }
+}
