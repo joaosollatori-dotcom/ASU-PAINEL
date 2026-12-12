@@ -1541,6 +1541,16 @@ test('nova inscrição é rápida, sugere aluno e reaproveita cadastro existente
  assert.doesNotMatch(await page.locator('#app').innerText(),/Pré-matrícula para um novo participante|Saúde: um campo vazio/);
  await page.getByRole('button',{name:'Nova inscrição'}).click();
  const form=page.locator('#application-form');await form.waitFor({state:'visible'});
+ const submitApplication=async action=>{
+   await Promise.all([
+     page.waitForResponse(response=>response.request().method()==='POST' &&
+       new URL(response.url()).pathname.endsWith('/enrollment-applications')),
+     action()
+   ]);
+   await form.waitFor({state:'hidden'});
+   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Inscrição recebida.');
+   return JSON.parse(writes.filter(item=>item.path.endsWith('/enrollment-applications')).at(-1).body);
+ };
  assert.equal(await form.locator('[name="year"]').inputValue(),'11');
  assert.deepEqual(await form.locator('[name="year"] option').evaluateAll(options=>options.map(option=>option.textContent.trim())),['Selecione','2026','2027']);
  assert.equal(await form.locator('[name="desiredGroup"]').evaluate(el=>el.required),true);
@@ -1558,26 +1568,20 @@ test('nova inscrição é rápida, sugere aluno e reaproveita cadastro existente
  await form.locator('[name="name"]').fill('Aluno Existente');
  await page.waitForTimeout(350);
  assert.equal(await page.locator('#application-student-results-name [data-application-student="3"]').count(),1);
- await page.locator('#application-student-results-name [data-application-student="3"]').click();
- await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Inscrição recebida.');
- let write=writes.filter(item=>item.path.endsWith('/enrollment-applications')).at(-1);let body=JSON.parse(write.body);
+ let body=await submitApplication(()=>page.locator('#application-student-results-name [data-application-student="3"]').click());
  assert.equal(body.studentId,3);assert.equal(body.desiredClass,21);
  await page.getByRole('button',{name:'Nova inscrição'}).click();
  assert.equal(await form.locator('[name="name"]').inputValue(),'');
  await form.locator('[name="cpf"]').fill('52998224725');
  await page.waitForTimeout(350);
  assert.equal(await page.locator('#application-student-results-cpf [data-application-student="3"]').count(),1);
- await page.locator('#application-student-results-cpf [data-application-student="3"]').click();
- await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Inscrição recebida.');
- write=writes.filter(item=>item.path.endsWith('/enrollment-applications')).at(-1);body=JSON.parse(write.body);
+ body=await submitApplication(()=>page.locator('#application-student-results-cpf [data-application-student="3"]').click());
  assert.equal(body.studentId,3);
  await page.getByRole('button',{name:'Nova inscrição'}).click();
  assert.equal(await form.locator('[name="name"]').inputValue(),'');
  await form.locator('[name="name"]').fill('Novo Aluno');
  await form.locator('[name="cpf"]').fill('');
- await form.locator('button').filter({hasText:'Enviar inscrição'}).click();
- await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Inscrição recebida.');
- write=writes.filter(item=>item.path.endsWith('/enrollment-applications')).at(-1);body=JSON.parse(write.body);
+ body=await submitApplication(()=>form.locator('button').filter({hasText:'Enviar inscrição'}).click());
  assert.equal(body.year,11);assert.equal(body.desiredClass,21);assert.equal(body.kind,'Nova matrícula');assert.equal(body.origin,'Portal de pré-matrícula');
  assert.deepEqual(body.student,{name:'Novo Aluno',cpf:''});assert.equal(body.studentId,undefined);
 });
