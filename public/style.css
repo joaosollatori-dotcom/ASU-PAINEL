@@ -4226,7 +4226,7 @@ dialog.enrollment-action-card {
     background: var(--surface);
   }
   .mobile-shell-active dialog :is(button, input:not([type="checkbox"], [type="radio"], [type="file"]), select) { min-height: 44px; }
-  #mobile-search-sheet { padding-inline: 16px; min-height: min(52dvh, 380px); }
+  #mobile-search-sheet { padding-inline: 16px; }
   #mobile-search-sheet > header { display: flex; align-items: center; justify-content: space-between; }
   #mobile-search-sheet #page-search { display: flex; width: 100%; margin-top: .75rem; }
   #mobile-search-sheet #page-search-results { position: static; width: 100%; box-shadow: none; }
@@ -4253,6 +4253,9 @@ dialog.enrollment-action-card {
     overflow-wrap: anywhere;
     text-decoration: none;
   }
+  .mobile-home-metric.insight-critical { border-inline-start: 4px solid var(--danger); }
+  .mobile-home-metric.insight-warning { border-inline-start: 4px solid var(--warning); }
+  .mobile-home-metric.insight-info { border-inline-start: 4px solid var(--info); }
   .mobile-home-metric strong { font-size: 1.3rem; }
   .mobile-home-metric span, .mobile-home-list small, .mobile-home-metric small { color: var(--text-secondary); }
   .mobile-home-list { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }

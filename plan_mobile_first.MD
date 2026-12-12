@@ -47,6 +47,7 @@ Perfis não listados explicitamente recebem o comportamento padrão: visão gera
 - `isMobileSurface()` baseado em `mobileMedia` + `navigator.maxTouchPoints`, reavaliado no listener de `mobileMedia` que já existe em `app.js:1698`.
 - Falha segura: perfil ausente da matriz mantém o comportamento atual.
 - Atualizar `?v=` em `public/index.html` (convenção do AGENTS.md).
+- As correções de estoque, planejamento e configuração de matrículas do PR #18 foram necessárias para estabilizar testes que já falhavam na `main`. O gating está separado dessas correções no histórico de commits.
 
 ## Fase 2 — App shell mobile (~1 semana)
 
@@ -54,6 +55,8 @@ Perfis não listados explicitamente recebem o comportamento padrão: visão gera
 - Home personalizada por perfil no lugar da visão geral genérica: professor vê agenda e pendências; secretaria vê fila de documentos/matrículas; aluno vê notas e próximos eventos. A API `/portal` já entrega a maior parte.
 - Topbar compacta: busca e seletor de unidade só para quem precisa (regra por perfil na Fase 0).
 - Touch targets ≥ 44px, alturas em `100dvh`, modais viram bottom-sheets em telas pequenas.
+- `perfil` é uma rota comum de conta e preferências em qualquer superfície, inclusive para os perfis da matriz. As permissões e o filtro da Fase 1 continuam valendo para os módulos.
+- A home do professor considera atrasado um diário sem registro de uma aula agendada em um dia anterior, não cancelada, para matéria com notas e turma com matrícula ativa. A home do aluno mostra eventos. Comunicados dependem de um módulo e uma API próprios, ainda indisponíveis.
 - **Base da PWA junto com o shell** (não deixar para depois): `manifest.webmanifest` com nome, ícones (incluindo 512px) e tema; service worker que cachearia o shell (HTML, CSS, JS, ícones) com estratégia network-first para HTML e assets versionados, para o app abrir offline em tela cheia com ícone próprio. O cache do service worker precisa respeitar a convenção de `?v=` do `AGENTS.md` (versão nova = cache novo). Dados da API continuam sempre da rede nesta fase.
 
 ## Fase 3 — Adaptação dos módulos prioritários (~2–3 semanas, um PR por módulo)

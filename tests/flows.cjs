@@ -1750,6 +1750,62 @@ test('busca no mobile filtra páginas, ações e pessoas pela matriz',async()=>{
   }
 });
 
+test('home mobile do professor separa agenda, planos e diários atrasados',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage(mobileGatingViewport);
+  const today=new Date().toLocaleDateString('sv-SE');
+  await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{
+    kind:'TEACHER',agenda:[{date:today,startsAt:'08:00',className:'Grupo A',subjectName:'Música'}],
+    pendingPlans:[{title:'Plano 1'}],counts:{overdueDiaries:3}
+  }}));
+  await open('inicio');
+  assert.equal(new URL(page.url()).pathname,'/inicio');
+  assert.equal(new URL(page.url()).hash,'');
+  const home=page.locator('.mobile-home');
+  await home.getByText('Música',{exact:true}).waitFor();
+  assert.match(await home.getByRole('link',{name:/Planejamentos pendentes/}).innerText(),/1/);
+  assert.match(await home.getByRole('link',{name:/Diários atrasados/}).innerText(),/3/);
+});
+
+test('home mobile da coordenação e da direção abre relatórios e prioriza gravidade',async()=>{
+  for(const code of ['PEDAGOGICAL','UNIT_DIRECTOR']){
+    authProfiles=[{...teacherProfile,code}];
+    await createPage(mobileGatingViewport);
+    await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{
+      kind:'UNIT_DIRECTOR',counts:{pendingPlans:2,classes:4,activeEnrollments:30,teachers:5}
+    }}));
+    await page.route('**/api/v1/units/1/intelligence/insights',route=>route.fulfill({json:[
+      {key:'photos',title:'Fotos pendentes',severity:'info',count:5},
+      {key:'attendance',title:'Frequência em atenção',severity:'critical',count:2}
+    ]}));
+    await page.route('**/api/v1/units/1/intelligence/insights/attendance',route=>route.fulfill({json:{
+      title:'Relatório de frequência',description:'Participantes com baixa frequência',headers:['Participante'],rows:[['Pessoa de Teste']]
+    }}));
+    await open('inicio');
+    const cards=page.locator('.mobile-insight');
+    assert.match(await cards.first().innerText(),/Crítico.*Frequência em atenção/s);
+    await cards.first().tap();
+    await page.locator('#app h1').filter({hasText:'Relatório de frequência'}).waitFor();
+    await open('inicio?attention=attendance');
+    await page.locator('.attention-report-page').getByText('Pessoa de Teste').waitFor();
+  }
+});
+
+test('home mobile de almoxarifado e administrador respeita os destinos de cada perfil',async()=>{
+  authProfiles=[{...teacherProfile,code:'STOCK'}];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/stock/items',route=>route.fulfill({json:[{id:1,name:'Camiseta',balance:0}]}));
+  await page.route('**/api/v1/units/1/uniforms',route=>route.fulfill({json:[{id:1,status:'Solicitado'}]}));
+  await open('inicio');
+  assert.match(await page.getByRole('link',{name:/Materiais sem saldo/}).innerText(),/Camiseta/);
+  assert.match(await page.getByRole('link',{name:/Solicitações aguardando autorização/}).innerText(),/1/);
+  authProfiles=authFixture.profiles;
+  await createPage(mobileGatingViewport);
+  await open('inicio');
+  await page.getByText('Gestão completa disponível no desktop.').waitFor();
+  assert.deepEqual(await page.locator('#mobile-bottom-nav a,#mobile-bottom-nav button').allTextContents(),['Início','Busca','Perfil']);
+});
+
 test('home mobile da secretaria mostra a fila e abre formulários em folha inferior',async()=>{
   authProfiles=[secretaryProfile];
   await createPage(mobileGatingViewport);
@@ -1762,6 +1818,9 @@ test('home mobile da secretaria mostra a fila e abre formulários em folha infer
   assert.match(await home.getByRole('link',{name:/Pré-matrículas para revisão/}).innerText(),/18/);
   assert.equal(await page.locator('#mobile-topbar-search').isVisible(),true);
   assert.equal(await page.locator('#unit-picker').isVisible(),true);
+  await home.getByRole('link',{name:'Novo participante'}).tap();
+  await page.locator('#student-create-dialog[open]').waitFor();
+  await page.locator('#student-create-dialog').evaluate(dialog=>dialog.close());
   await page.getByRole('navigation',{name:'Navegação inferior'}).getByRole('link',{name:'Matrículas'}).tap();
   await page.getByRole('button',{name:'Nova matrícula'}).tap();
   const sheet=page.locator('#enrollment-create-card[open]');
@@ -1791,15 +1850,20 @@ test('PWA abre os arquivos da interface offline sem armazenar respostas da API',
     const key=(await caches.keys()).find(name=>name.startsWith('now-shell-'));
     return (await (await caches.open(key)).keys()).map(request=>new URL(request.url).pathname);
   });
-  assert.ok(urls.includes('/index.html') && urls.includes('/now-icon-512.png') && urls.includes('/app.js'));
+  assert.ok(urls.includes('/index.html') && urls.includes('/now-icon-512.png') && urls.includes('/now-icon-maskable-512.png') && urls.includes('/app.js'));
   assert.equal(urls.some(url=>url.startsWith('/api/')),false);
-  await page.unroute('**/api/v1/**');
-  await page.route('**/api/v1/**',route=>route.abort('internetdisconnected'));
+  const blockApi=route=>route.abort('internetdisconnected');
+  await page.route('**/api/v1/**',blockApi);
   await page.context().setOffline(true);
   const response=await page.goto(base+'/inicio');
   assert.equal(response.fromServiceWorker(),true);
   await page.locator('#offline-shell-notice').waitFor();
   await page.locator('#login-form').waitFor();
+  await page.unroute('**/api/v1/**',blockApi);
+  await page.context().setOffline(false);
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.getByRole('heading',{name:'Visão geral'}).waitFor();
+  assert.equal(await page.locator('#offline-shell-notice').isHidden(),true);
   assert.deepEqual(errors,[]);
 });
 

@@ -10,6 +10,7 @@ const assetTypes = new Map([
   ["/now-logo.png", /image\/png/],
   ["/now-icon-192.png", /image\/png/],
   ["/now-icon-512.png", /image\/png/],
+  ["/now-icon-maskable-512.png", /image\/png/],
   ["/manifest.webmanifest", /json|manifest/]
 ]);
 const shellRoutes = new Set(["/", "/index.html", "/inicio", "/entrar", "/verificar", "/solicitar-acesso",
@@ -27,14 +28,14 @@ self.addEventListener("install", event => event.waitUntil((async () => {
   const response = await fetch(shellPath, {cache: "reload"});
   if (!hasType(response, /text\/html/)) throw new Error("Falha ao carregar a interface do Now.");
   const html = await response.clone().text();
-  const versioned = Array.from(html.matchAll(/["'](\/(?:app\.js|style\.css|preview-api\.js)\?v=[^"']+)["']/g), ([, path]) => path);
-  const cachedVersion = ["/app.js", "/style.css", "/preview-api.js"].map(name =>
-    versioned.find(path => path.startsWith(`${name}?v=`))?.split("v=")[1]).join(".");
-  if (versioned.length !== 3 || cachedVersion !== version) {
-    throw new Error("Versão dos arquivos da interface indisponível.");
-  }
-  const icons = [...assetTypes.keys()].filter(path => !/\.(js|css)$/.test(path));
-  const assets = await Promise.all([...versioned, ...icons].map(async path => {
+  const versioned = new Map(Array.from(html.matchAll(/["'](\/[^"'?]+)\?v=([^"']+)["']/g), ([, path, value]) => [path, value]));
+  const shellAssets = [...assetTypes.keys()].map(path => {
+    const value = versioned.get(path);
+    return value ? `${path}?v=${value}` : path;
+  });
+  const cachedVersion = ["/app.js", "/style.css", "/preview-api.js"].map(path => versioned.get(path)).join(".");
+  if (cachedVersion !== version) throw new Error("Versão dos arquivos da interface indisponível.");
+  const assets = await Promise.all(shellAssets.map(async path => {
     const asset = await fetch(path, {cache: "reload"});
     if (!hasType(asset, assetTypes.get(new URL(path, self.location.origin).pathname))) {
       throw new Error(`Falha ao carregar ${path}.`);
@@ -43,7 +44,10 @@ self.addEventListener("install", event => event.waitUntil((async () => {
   }));
   const cache = await caches.open(cacheName);
   await Promise.all([[shellPath, response], ...assets].map(([path, asset]) => cache.put(path, asset)));
-})()));
+})().catch(error => {
+  console.warn("Não foi possível preparar o Now para uso offline.", error);
+  throw error;
+})));
 
 self.addEventListener("activate", event => event.waitUntil((async () => {
   const keys = await caches.keys();

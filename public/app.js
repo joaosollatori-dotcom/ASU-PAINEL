@@ -67,7 +67,8 @@ const currentUrl = () => `${location.pathname}${location.search}${location.hash}
 const canonicalizeRouteUrl = () => {
   const state = resolveRoute();
   if ((!state.hashRoute && location.pathname!=="/conexao") || !state.recognized) return;
-  if (currentUrl() === "/#inicio" && mobileRouteScope()) return;
+  if (history.state?.mobileDesktopOnlyRedirect && state.hashRoute && state.route === "inicio" &&
+      !state.query.size && mobileRouteScope()) return;
   const next = routePath(state.route, state.query, state.nested);
   history.replaceState(null, "", next);
   activeUrl = next;
@@ -1999,21 +2000,23 @@ async function loadUnits(force = false) {
 }
 
 async function mobileHome() {
-  const profile = mobilePrimaryProfile();
+  const primaryProfile = mobilePrimaryProfile();
   const scope = mobileRouteScope();
   const unitPath = `/api/v1/units/${currentUnit}`;
-  const overview = profile === "NETWORK_ADMIN";
-  const stock = profile === "STOCK";
-  const notes = profile === "STUDENT" && params().get("view") === "notas";
+  const overview = primaryProfile === "NETWORK_ADMIN";
+  const stock = primaryProfile === "STOCK";
   const can = key => canShowRoute(key, scope);
   const optional = path => request(path).catch(() => null);
-  const [portal, events, stockItems, uniforms, summary, insights] = await Promise.all([
-    overview || stock ? null : optional(`${unitPath}/portal`),
+  const portal = overview || stock ? null : await optional(`${unitPath}/portal`);
+  const profile = portal?.kind || primaryProfile;
+  const notes = profile === "STUDENT" && params().get("view") === "notas";
+  const canReadInsights = profile === "UNIT_DIRECTOR" && hasPermission("intelligence.read");
+  const [events, stockItems, uniforms, summary, insights] = await Promise.all([
     profile === "STUDENT" && !notes && can("eventos") ? optional(`${unitPath}/events`) : null,
     stock && can("almoxarifado") ? optional(`${unitPath}/stock/items`) : null,
     stock && can("uniformes") ? optional(`${unitPath}/uniforms`) : null,
     overview ? optional("/api/v1/dashboard") : null,
-    profile === "UNIT_DIRECTOR" && hasPermission("intelligence.read") ? optional(`${unitPath}/intelligence/insights`) : null
+    canReadInsights ? optional(`${unitPath}/intelligence/insights`) : []
   ]);
   const unitName = portal?.unit?.name || units.find(unit => Number(unit.id) === currentUnit)?.name || "";
   const greeting = auth.name ? `Olá, ${auth.name.split(/\s+/)[0]}` : "";
@@ -2031,26 +2034,38 @@ async function mobileHome() {
   const grid = html => `<div class="mobile-home-grid">${html}</div>`;
   const link = (key, label, query = "") => can(key) ? `<a class="mobile-home-link" href="/${key}${query}">${label}</a>` : "";
   let content = "";
-  if (profile === "TEACHER" && portal?.kind === "TEACHER") {
+  if (profile === "TEACHER" && portal) {
     const agenda = (portal.agenda || []).filter(item => item.date === today).sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)));
     content = section("Agenda do dia", list(agenda.slice(0, 2).map(item => [
       item.subjectName || item.className || "Aula", [item.startsAt?.slice(0, 5), item.className].filter(Boolean).join(" · ")
     ]), "Nenhuma aula agendada para hoje.") + link("diario", "Abrir diário") + (agenda.length > 2 ? link("aulas", "Ver planejamentos") : "")) +
-      section("Pendências", grid(metric("Planejamentos pendentes", portal.pendingPlans?.length || 0, "aulas"))) +
+      section("Pendências", grid(metric("Planejamentos pendentes", portal.pendingPlans?.length || 0, "aulas") +
+        (can("diario") ? metric("Diários atrasados", portal.counts?.overdueDiaries, "diario") : ""))) +
       section("Minhas turmas", list((portal.classes || []).map(item => [item.name, item.yearName]), "Nenhuma turma vinculada."));
-  } else if (profile === "SECRETARY" && portal?.kind === "SECRETARY") {
+  } else if (profile === "SECRETARY" && portal) {
     const counts = portal.counts || {};
     content = section("Fila de atendimento", grid(metric("Documentos pendentes", counts.pendingDocuments, "documentos-aluno") +
-      metric("Pré-matrículas para revisão", counts.applications, "prematriculas"))) +
+      metric("Pré-matrículas para revisão", counts.applications, "prematriculas")) +
+      (hasPermission("people.create") ? link("alunos", "Novo participante", "?new=1") : "")) +
       section("Resumo da unidade", grid(metric("Matrículas ativas", counts.activeEnrollments, "matriculas") +
       metric("Participantes", counts.students, "alunos")));
-  } else if (profile === "UNIT_DIRECTOR" && portal?.kind === "UNIT_DIRECTOR") {
+  } else if (profile === "UNIT_DIRECTOR" && portal) {
     const counts = portal.counts || {};
+    const severityLabels = {critical:"Crítico", warning:"Atenção", info:"Informativo"};
+    const severityRank = {critical:0, warning:1, info:2};
+    const attention = insights?.slice().sort((a,b) =>
+      (severityRank[a.severity] ?? 2) - (severityRank[b.severity] ?? 2)
+    ).slice(0, 3).map(item => {
+      const severity = Object.hasOwn(severityLabels, item.severity) ? item.severity : "info";
+      return `<a class="mobile-home-metric mobile-insight insight-${severity}" href="/inicio?attention=${encodeURIComponent(item.key)}">
+        <small>${severityLabels[severity]}</small><span>${esc(item.title)}</span><strong>${esc(item.count)}</strong>
+      </a>`;
+    }).join("");
     content = section("Revisão pedagógica", grid(metric("Planejamentos pendentes", counts.pendingPlans, "revisao", portal.pendingPlans?.[0]?.title))) +
-      section("Pontos de atenção", insights === null ? empty("Nenhum indicador disponível.") :
-        list(insights.slice(0, 3).map(item => [item.title, String(item.count)]), "Nenhuma pendência apontada.")) +
+      (canReadInsights ? section("Pontos de atenção", insights === null ? unavailable() :
+        attention ? grid(attention) : empty("Nenhuma pendência apontada.")) : "") +
       section("Resumo da unidade", grid(metric("Turmas", counts.classes) + metric("Matrículas ativas", counts.activeEnrollments) + metric("Educadores", counts.teachers)));
-  } else if (profile === "STUDENT" && portal?.kind === "STUDENT") {
+  } else if (profile === "STUDENT" && portal) {
     const selectedSubject = params().get("materia");
     const marks = (portal.marks || []).filter(item => !selectedSubject || String(item.subjectId) === selectedSubject);
     const attendance = marks.filter(item => ["P","F"].includes(item.attendance));
@@ -2092,10 +2107,13 @@ async function mobileHome() {
     ${content}</div>`;
 }
 
+const accessDeniedPage = () => pageTitle("Acesso não autorizado")+`<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p><p><a class="button-secondary" href="#inicio">Voltar ao início</a></p>`;
+
 async function dashboard() {
-  if (mobileRouteScope()) return mobileHome();
   const attentionKey=params().get("attention");
+  if (mobileRouteScope() && !attentionKey) return mobileHome();
   if(attentionKey){
+    if (!hasPermission("intelligence.read")) return accessDeniedPage();
     const report=await request(`/api/v1/units/${currentUnit}/intelligence/insights/${encodeURIComponent(attentionKey)}`);
     const cell=value=>{
       if(value==null||value==="")return "—";
@@ -5023,7 +5041,7 @@ async function render() {
   const scope=mobileRouteScope();
   if (auth?.selectedUnit && routeState.recognized && routeState.route !== "inicio" &&
       !allowsMobileRoute(mobileRouteKey(routeState),scope) && allowsMobileRoute("inicio",scope)) {
-    history.replaceState(null,"","/#inicio");
+    history.replaceState({mobileDesktopOnlyRedirect:true},"","/#inicio");
     activeUrl=currentUrl();
     routeState=resolveRoute();
     toast("Esta área está disponível apenas no desktop.");
@@ -5054,7 +5072,7 @@ async function render() {
     renderNav(route);
     const required=routePermission[route];
     if((required&&!hasPermission(required))||(route==="manutencao"&&!isNetworkAdmin())){
-      app.innerHTML=pageTitle("Acesso não autorizado")+`<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p><p><a class="button-secondary" href="#inicio">Voltar ao início</a></p>`;
+      app.innerHTML=accessDeniedPage();
       return;
     }
     if(route!=="conexao"&&route!=="status") await loadUnits();
@@ -5681,22 +5699,28 @@ initShell();
 let shellConnectionFailed = false;
 const syncOfflineNotice = () => { $("#offline-shell-notice").hidden = navigator.onLine && !shellConnectionFailed; };
 window.addEventListener("online", () => {
-  shellConnectionFailed = false;
-  syncOfflineNotice();
+  if (shellConnectionFailed && !auth && !authLoading) {
+    void bootstrap();
+  } else {
+    shellConnectionFailed = false;
+    syncOfflineNotice();
+  }
 });
 window.addEventListener("offline", syncOfflineNotice);
 syncOfflineNotice();
 
 async function bootstrap() {
+  authLoading = true;
   restoreLoginChallenge();
   try {
     if(!(await consumeMagicLink())) auth=await request("/api/v1/auth/me");
     if(auth){ clearLoginChallenge(); if(auth.selectedUnit) currentUnit=Number(auth.selectedUnit)||currentUnit; }
+    shellConnectionFailed = false;
   } catch(error) {
     auth=null;
     shellConnectionFailed = error instanceof TypeError;
-    syncOfflineNotice();
   }
+  syncOfflineNotice();
   authLoading=false;
   render();
 }
@@ -5706,5 +5730,6 @@ bootstrap();
 if ("serviceWorker" in navigator && !githubPages) {
   const versions = [document.currentScript.src, $('link[href^="/style.css?v="]').href,
     $('script[src^="/preview-api.js?v="]').src].map(url => new URL(url).searchParams.get("v"));
-  navigator.serviceWorker.register(`/sw.js?${new URLSearchParams({v:versions.join(".")})}`).catch(() => {});
+  navigator.serviceWorker.register(`/sw.js?${new URLSearchParams({v:versions.join(".")})}`)
+    .catch(error => console.warn("Não foi possível registrar o service worker do Now.", error));
 }
