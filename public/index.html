@@ -9,6 +9,8 @@
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
   <title>Now — Gestão de projetos sociais</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/now-icon-192.png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <script>
     (() => {
@@ -20,9 +22,9 @@
       } catch {}
     })();
   </script>
-  <link rel="stylesheet" href="/style.css?v=now-20261210-06">
+  <link rel="stylesheet" href="/style.css?v=now-20261212-01">
   <script src="/preview-api.js?v=now-20261208-01" defer></script>
-  <script src="/app.js?v=now-20261210-08" defer></script>
+  <script src="/app.js?v=now-20261212-01" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#app">Pular para o conteúdo</a>
@@ -82,6 +84,10 @@
               <path d="M4 7h16M4 12h16M4 17h16"/>
             </svg>
           </button>
+          <a class="mobile-shell-brand" href="/inicio" aria-label="Now — Início"><img src="/favicon.svg" width="36" height="36" alt="Now"></a>
+          <button class="icon-button" id="mobile-topbar-search" type="button" data-open-mobile-search aria-label="Buscar na plataforma" aria-haspopup="dialog" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+          </button>
           <div class="topbar-heading">
             <strong class="current-school" id="module-title">Now</strong>
             <div class="page-search" id="page-search" hidden>
@@ -124,10 +130,15 @@
         </div>
       </header>
 
+      <p id="offline-shell-notice" role="status" hidden>Sem conexão. Reconecte para acessar os dados do painel.</p>
       <main class="content-frame" id="app" tabindex="-1"></main>
     </div>
   </div>
 
+  <nav id="mobile-bottom-nav" aria-label="Navegação inferior" hidden></nav>
+  <dialog id="mobile-search-sheet" aria-labelledby="mobile-search-title">
+    <header><h2 id="mobile-search-title">Busca</h2><button class="icon-button modal-cancel" type="button" aria-label="Fechar busca">×</button></header>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   <div id="live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 </body>

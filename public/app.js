@@ -713,7 +713,7 @@ const mobileRouteScope = () => {
   const profiles = (auth?.profiles || []).filter(({code}) => Object.hasOwn(mobileRoutes, code));
   return profiles.length ? new Set(profiles.flatMap(({code}) => mobileRoutes[code])) : null;
 };
-const allowsMobileRoute = (route, scope) => !scope || scope.has(route);
+const allowsMobileRoute = (route, scope) => !scope || route === "perfil" || scope.has(route);
 
 const routeTitles = {
   inicio:"Visão geral", unidades:"Unidades",
@@ -1479,6 +1479,106 @@ function setupPageSearch(route) {
   };
 }
 
+const mobileProfileGroups = {
+  NETWORK_ADMIN: ["NETWORK_ADMIN"],
+  UNIT_DIRECTOR: ["UNIT_DIRECTOR", "PEDAGOGICAL"],
+  SECRETARY: ["SECRETARY"],
+  TEACHER: ["TEACHER"],
+  STUDENT: ["STUDENT", "GUARDIAN"],
+  STOCK: ["STOCK", "LIBRARIAN"]
+};
+const mobilePrimaryProfile = () => Object.keys(mobileProfileGroups).find(group =>
+  auth?.profiles?.some(({code}) => mobileProfileGroups[group].includes(code))
+);
+const mobileNavigation = {
+  NETWORK_ADMIN: ["busca"],
+  UNIT_DIRECTOR: ["revisao", "resultados", "eventos"],
+  SECRETARY: ["alunos", "matriculas", "documentos-aluno"],
+  TEACHER: ["aulas", "diario", "busca"],
+  STUDENT: ["notas", "eventos", "galeria"],
+  STOCK: ["almoxarifado", "uniformes"]
+};
+const hasMobileTopbarTools = profile => ["NETWORK_ADMIN", "UNIT_DIRECTOR", "SECRETARY", "STOCK"].includes(profile);
+const mobileSearchIcon = actionIcon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>');
+
+function mobileNavigationItems(profile, scope) {
+  return ["inicio", ...mobileNavigation[profile], "perfil"].filter(key =>
+    ["busca", "notas"].includes(key) || canShowRoute(key, scope)
+  );
+}
+
+function renderMobileShell() {
+  const scope = mobileRouteScope();
+  const active = Boolean(scope && auth?.selectedUnit);
+  const nav = $("#mobile-bottom-nav");
+  const search = $("#mobile-topbar-search");
+  const unit = $(".school-switch");
+  document.body.classList.toggle("mobile-shell-active", active);
+  nav.hidden = !active;
+  const profile = mobilePrimaryProfile();
+  const topbarTools = active && hasMobileTopbarTools(profile);
+  search.hidden = !topbarTools;
+  unit.hidden = active && (!topbarTools || (auth.units || []).length < 2);
+  if (!active) {
+    $("#mobile-search-sheet").close();
+    nav.replaceChildren();
+    return;
+  }
+  const state = resolveRoute();
+  const route = mobileRouteKey(state);
+  const current = route === "inicio" && profile === "STUDENT" && state.query.get("view") === "notas" ? "notas" : route;
+  const labels = {inicio:"Início", aulas:"Aulas", diario:"Diário", busca:"Busca", perfil:"Perfil", notas:"Notas",
+    eventos:"Eventos", galeria:"Galeria", revisao:"Revisão", resultados:"Resultados", alunos:"Participantes",
+    matriculas:"Matrículas", "documentos-aluno":"Documentos", almoxarifado:"Almoxarifado", uniformes:"Uniformes"};
+  const glyphs = {inicio:actionIcon(navIcons[0]), aulas:actionIcon(navIcons[3]), diario:icons.notes, busca:mobileSearchIcon,
+    perfil:icons.profile, notas:icons.results, eventos:icons.attendance, galeria:icons.gallery, revisao:icons.review,
+    resultados:icons.results, alunos:actionIcon(navIcons[1]), matriculas:icons.document, "documentos-aluno":icons.layers,
+    almoxarifado:actionIcon(navIcons[4]), uniformes:actionIcon('<path d="m8 4-6 4 3 5 3-2v9h8v-9l3 2 3-5-6-4a4 4 0 0 1-8 0Z"/>')};
+  nav.innerHTML = mobileNavigationItems(profile, scope).map(key => {
+    const content = `${glyphs[key]}<span>${labels[key]}</span>`;
+    if (key === "busca") return `<button type="button" data-open-mobile-search aria-haspopup="dialog">${content}</button>`;
+    const href = key === "notas" ? "/inicio?view=notas" : `/${key}`;
+    return `<a href="${href}" ${current === key ? 'aria-current="page"' : ""}>${content}</a>`;
+  }).join("");
+}
+
+function initMobileSearch() {
+  const sheet = $("#mobile-search-sheet");
+  const widget = $("#page-search");
+  const originalParent = widget.parentElement;
+  const returnWidget = () => originalParent.append(widget);
+  sheet.addEventListener("close", returnWidget);
+  sheet.addEventListener("focusout", event => {
+    if (sheet.open && !sheet.contains(event.relatedTarget) && event.relatedTarget) sheet.close();
+  });
+  document.addEventListener("click", event => {
+    if (event.target.closest("[data-open-mobile-search]")) {
+      sheet.append(widget);
+      setupPageSearch(currentRouteKey());
+      sheet.showModal();
+      $("#page-search-input").focus();
+    }
+    if (event.target.closest("#mobile-search-sheet a[href]")) {
+      sheet.close();
+      returnWidget();
+    }
+  }, true);
+}
+
+function mobileProfileOptions() {
+  const scope = mobileRouteScope();
+  if (!scope) return "";
+  const primaryItems = mobileNavigationItems(mobilePrimaryProfile(), scope);
+  const links = Object.values(visibleNavGroups(scope)).flat().filter(([key]) => !primaryItems.includes(navKeyRoute(key)));
+  const unitOptions = (auth.units || []).map(unit => `<option value="${Number(unit.id)}" ${Number(unit.id) === currentUnit ? "selected" : ""}>${esc(unit.name)}</option>`).join("");
+  return `<section class="my-profile-section mobile-profile-tools">
+    <h2>Preferências</h2>
+    ${(auth.units || []).length > 1 ? `<label>Unidade ativa<select id="profile-unit-picker">${unitOptions}</select></label>` : ""}
+    <button type="button" id="profile-theme">Mudar aparência</button>
+    <button type="button" id="profile-logout">Sair da conta</button>
+  </section>${links.length ? `<section class="my-profile-section"><h2>Mais áreas</h2><nav class="mobile-profile-links" aria-label="Mais áreas">${links.map(([key,label]) => `<a href="${navHref(key)}">${esc(label)}</a>`).join("")}</nav></section>` : ""}`;
+}
+
 function syncCompactControls() {
   const footer=$("#sidebar-footer"), actions=$("#topbar-actions"), theme=$("#theme-toggle");
   const account=document.querySelector(".account-menu");
@@ -1489,6 +1589,7 @@ function syncCompactControls() {
 
 function syncShell() {
   syncCompactControls();
+  renderMobileShell();
   const name = auth?.name || "Administrador";
   const email = auth?.email || "Acesso à rede";
   const profiles = (auth?.profiles || []).map(profile => profile.name).filter(Boolean).join(", ") || "Acesso à rede";
@@ -1667,6 +1768,7 @@ async function logout() {
 }
 
 function initShell() {
+  initMobileSearch();
   document.addEventListener("submit", event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
@@ -1742,8 +1844,9 @@ function initShell() {
     const wasGated = navGated;
     renderNav(routeState.route);
     if (Boolean(scope) === wasGated) return;
+    renderMobileShell();
     setupPageSearch(routeState.route);
-    const hasRouteTabs = ["aulas","diario","registros","calendario","eventos","galeria"].includes(routeState.route);
+    const hasRouteTabs = ["inicio","perfil","aulas","diario","registros","calendario","eventos","galeria"].includes(routeState.route);
     if (hasRouteTabs || !allowsMobileRoute(mobileRouteKey(routeState), scope)) render();
   };
   mobileMedia.addEventListener("change", syncSurface);
@@ -1895,7 +1998,102 @@ async function loadUnits(force = false) {
   if(unitPicker) unitPicker.disabled = units.length===0;
 }
 
+async function mobileHome() {
+  const profile = mobilePrimaryProfile();
+  const scope = mobileRouteScope();
+  const unitPath = `/api/v1/units/${currentUnit}`;
+  const overview = profile === "NETWORK_ADMIN";
+  const stock = profile === "STOCK";
+  const notes = profile === "STUDENT" && params().get("view") === "notas";
+  const can = key => canShowRoute(key, scope);
+  const optional = path => request(path).catch(() => null);
+  const [portal, events, stockItems, uniforms, summary, insights] = await Promise.all([
+    overview || stock ? null : optional(`${unitPath}/portal`),
+    profile === "STUDENT" && !notes && can("eventos") ? optional(`${unitPath}/events`) : null,
+    stock && can("almoxarifado") ? optional(`${unitPath}/stock/items`) : null,
+    stock && can("uniformes") ? optional(`${unitPath}/uniforms`) : null,
+    overview ? optional("/api/v1/dashboard") : null,
+    profile === "UNIT_DIRECTOR" && hasPermission("intelligence.read") ? optional(`${unitPath}/intelligence/insights`) : null
+  ]);
+  const unitName = portal?.unit?.name || units.find(unit => Number(unit.id) === currentUnit)?.name || "";
+  const greeting = auth.name ? `Olá, ${auth.name.split(/\s+/)[0]}` : "";
+  const today = new Date().toLocaleDateString("sv-SE");
+  const dateLabel = new Date().toLocaleDateString("pt-BR", {weekday:"long", day:"numeric", month:"long"});
+  const empty = text => `<p class="mobile-home-empty">${esc(text)}</p>`;
+  const unavailable = () => empty("Não foi possível carregar estes dados. Atualize a página para tentar novamente.");
+  const section = (title, html) => `<section class="mobile-home-section"><h2>${title}</h2>${html}</section>`;
+  const list = (rows, fallback) => rows.length ? `<ul class="mobile-home-list">${rows.map(([title, detail]) =>
+    `<li><strong>${esc(title)}</strong>${detail ? `<small>${esc(detail)}</small>` : ""}</li>`).join("")}</ul>` : empty(fallback);
+  const metric = (title, value, key, detail = "") => {
+    const content = `<span>${esc(title)}</span><strong>${esc(value ?? "—")}</strong>${detail ? `<small>${esc(detail)}</small>` : ""}`;
+    return key && can(key) ? `<a class="mobile-home-metric" href="/${key}">${content}</a>` : `<div class="mobile-home-metric">${content}</div>`;
+  };
+  const grid = html => `<div class="mobile-home-grid">${html}</div>`;
+  const link = (key, label, query = "") => can(key) ? `<a class="mobile-home-link" href="/${key}${query}">${label}</a>` : "";
+  let content = "";
+  if (profile === "TEACHER" && portal?.kind === "TEACHER") {
+    const agenda = (portal.agenda || []).filter(item => item.date === today).sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)));
+    content = section("Agenda do dia", list(agenda.slice(0, 2).map(item => [
+      item.subjectName || item.className || "Aula", [item.startsAt?.slice(0, 5), item.className].filter(Boolean).join(" · ")
+    ]), "Nenhuma aula agendada para hoje.") + link("diario", "Abrir diário") + (agenda.length > 2 ? link("aulas", "Ver planejamentos") : "")) +
+      section("Pendências", grid(metric("Planejamentos pendentes", portal.pendingPlans?.length || 0, "aulas"))) +
+      section("Minhas turmas", list((portal.classes || []).map(item => [item.name, item.yearName]), "Nenhuma turma vinculada."));
+  } else if (profile === "SECRETARY" && portal?.kind === "SECRETARY") {
+    const counts = portal.counts || {};
+    content = section("Fila de atendimento", grid(metric("Documentos pendentes", counts.pendingDocuments, "documentos-aluno") +
+      metric("Pré-matrículas para revisão", counts.applications, "prematriculas"))) +
+      section("Resumo da unidade", grid(metric("Matrículas ativas", counts.activeEnrollments, "matriculas") +
+      metric("Participantes", counts.students, "alunos")));
+  } else if (profile === "UNIT_DIRECTOR" && portal?.kind === "UNIT_DIRECTOR") {
+    const counts = portal.counts || {};
+    content = section("Revisão pedagógica", grid(metric("Planejamentos pendentes", counts.pendingPlans, "revisao", portal.pendingPlans?.[0]?.title))) +
+      section("Pontos de atenção", insights === null ? empty("Nenhum indicador disponível.") :
+        list(insights.slice(0, 3).map(item => [item.title, String(item.count)]), "Nenhuma pendência apontada.")) +
+      section("Resumo da unidade", grid(metric("Turmas", counts.classes) + metric("Matrículas ativas", counts.activeEnrollments) + metric("Educadores", counts.teachers)));
+  } else if (profile === "STUDENT" && portal?.kind === "STUDENT") {
+    const selectedSubject = params().get("materia");
+    const marks = (portal.marks || []).filter(item => !selectedSubject || String(item.subjectId) === selectedSubject);
+    const attendance = marks.filter(item => ["P","F"].includes(item.attendance));
+    const frequency = attendance.length ? `${Math.round(100 * attendance.filter(item => item.attendance === "P").length / attendance.length)}%` : "—";
+    const marksList = list((notes ? marks : marks.slice(0, 3)).map(item => [item.subjectName, [
+      item.date && formatDate(item.date), item.grade == null ? "" : `Nota ${item.grade}`,
+      item.attendance === "P" ? "Presente" : item.attendance === "F" ? "Falta" : ""
+    ].filter(Boolean).join(" · ")]), "Nenhum lançamento disponível.");
+    const subjects = portal.subjects || [];
+    const filter = notes && subjects.length ? `<label>Matéria<select id="mobile-notes-subject"><option value="">Todas as matérias</option>${subjects.map(item =>
+      `<option value="${Number(item.id)}" ${String(item.id) === selectedSubject ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select></label>` : "";
+    content = section(notes ? "Lançamentos" : "Notas recentes", filter + grid(metric("Frequência", frequency)) + marksList +
+      (notes ? "" : link("inicio", "Ver notas e frequência", "?view=notas")));
+    if (!notes) {
+      const upcoming = (events || []).filter(item => Date.parse(item.startsAt) >= Date.now() && item.status !== "CANCELADO")
+        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)).slice(0, 2);
+      content += section("Minhas matérias", list(subjects.map(item => [item.name, item.teacherName]), "Nenhuma matéria vinculada."));
+      if (can("eventos")) content += section("Próximos eventos", events === null ? unavailable() :
+        list(upcoming.map(item => [item.title, formatDateTime(item.startsAt)]), "Nenhum evento agendado.") + link("eventos", "Ver eventos"));
+    }
+  } else if (stock) {
+    const zeroStock = (stockItems || []).filter(item => Number(item.balance) <= 0);
+    content = section("Almoxarifado", grid(
+      metric("Solicitações aguardando autorização", uniforms?.filter(item => item.status === "Solicitado").length, "uniformes") +
+      metric("Materiais sem saldo", stockItems ? zeroStock.length : null, "almoxarifado", zeroStock[0]?.name)
+    ) + (hasPermission("stock.manage") ? link("almoxarifado", "Novo movimento", "?tab=movimentos&modal=nova-movimentacao") : ""));
+  } else if (overview) {
+    content = '<p class="mobile-home-notice">Gestão completa disponível no desktop.</p>' +
+      section("Resumo por unidade", summary ? (summary.units || []).map(unit =>
+        `<article class="mobile-home-unit"><h3>${esc(unit.name)}</h3>${grid(
+          metric("Participantes", unit.students) + metric("Turmas", unit.classes) +
+          metric("Matrículas ativas", unit.active_enrollments) + metric("Matérias sem educador", unit.subjects_without_teacher)
+        )}</article>`).join("") || empty("Nenhuma unidade disponível.") : unavailable());
+  } else {
+    content = unavailable();
+  }
+  return `<div class="mobile-home">${pageTitle(notes ? "Notas e frequência" : "Visão geral")}
+    ${notes ? "" : `<p class="mobile-home-greeting"><strong>${esc(greeting)}</strong><span>${esc([unitName, dateLabel].filter(Boolean).join(" · "))}</span></p>`}
+    ${content}</div>`;
+}
+
 async function dashboard() {
+  if (mobileRouteScope()) return mobileHome();
   const attentionKey=params().get("attention");
   if(attentionKey){
     const report=await request(`/api/v1/units/${currentUnit}/intelligence/insights/${encodeURIComponent(attentionKey)}`);
@@ -2838,6 +3036,7 @@ async function profilePage() {
     <div class="my-profile-edit-grid">
       <section class="my-profile-section"><h2>Suas informações</h2><p class="my-profile-section-note">Mantenha seus dados de contato atualizados.</p><form class="my-profile-form" id="profile-form"><label>Nome completo *<input name="name" required value="${esc(auth?.name||"")}" maxlength="120"></label><label>Telefone<input name="phone" type="tel" value="${esc(auth?.phone||"")}" maxlength="30" autocomplete="tel"></label><label>Data de nascimento<input name="birth" type="date" value="${esc(auth?.birth||"")}" autocomplete="bday"></label><label>E-mail<input value="${esc(auth?.email||"")}" disabled></label><small class="my-profile-field-note">O e-mail é gerenciado pela autenticação.</small><small id="profile-save-status" role="status"></small></form></section>
     </div>
+    ${mobileProfileOptions()}
     <section class="my-profile-section profile-sessions">
       <h2>Sessões ativas</h2>
       ${sessions===null?'<p>Não foi possível consultar as sessões. Atualize a página para tentar novamente.</p>':!sessions.length?'<p>Nenhuma sessão registrada.</p>':`<ul>${sessions.map(session=>`<li><div><strong>${esc(deviceLabel(session.userAgent||""))}</strong><small>${session.current?"Este dispositivo":`Última renovação em ${esc(formatDateTime(session.lastSeenAt||session.createdAt))}`}</small></div><button type="button" class="icon-action" data-end-profile-session="${esc(session.id)}" data-session-current="${session.current}" aria-label="Encerrar sessão de ${esc(deviceLabel(session.userAgent||""))}" title="Encerrar sessão">${icons.close}</button></li>`).join("")}</ul>`}
@@ -3095,6 +3294,19 @@ async function lessonRecordsPanel() {
 }
 
 async function bind(route) {
+  $("#mobile-notes-subject")?.addEventListener("change", event => {
+    const query = new URLSearchParams({view:"notas"});
+    if (event.target.value) query.set("materia", event.target.value);
+    navigateRoute("inicio", query);
+  });
+  $("#profile-theme")?.addEventListener("click", () => $("#theme-toggle").click());
+  $("#profile-logout")?.addEventListener("click", logout);
+  $("#profile-unit-picker")?.addEventListener("change", async event => {
+    const picker = $("#unit-picker");
+    picker.value = event.target.value;
+    await picker.onchange({target:picker});
+    event.target.value = picker.value;
+  });
   window.__diaryPresenceCleanup?.();window.__diaryPresenceCleanup=null;
   const submitJson=(selector,path,transform=value=>value)=>{const form=$(selector);if(!form)return;form.onsubmit=async event=>{event.preventDefault();try{const data=new FormData(form);const raw=Object.fromEntries(data);if(form.querySelector("[data-evaluation-modes],[data-evaluation-text]")){const evaluationModes=formEvaluationModes(form,data);if(evaluationModes.length<2)throw new Error("Selecione pelo menos duas formas de acompanhamento.");raw.evaluationModes=evaluationModes;delete raw.evaluationMode;}await request(path,{method:"POST",body:JSON.stringify(transform(raw))});saved(form);form.closest("dialog")?.close();toast("Registro salvo com sucesso.");await render();}catch(error){reportError(error);}};};
   const yearDialog=$("#year-dialog");
@@ -5466,13 +5678,33 @@ async function consumeMagicLink() {
   } catch(error) { reportError(error); return false; }
 }
 initShell();
+let shellConnectionFailed = false;
+const syncOfflineNotice = () => { $("#offline-shell-notice").hidden = navigator.onLine && !shellConnectionFailed; };
+window.addEventListener("online", () => {
+  shellConnectionFailed = false;
+  syncOfflineNotice();
+});
+window.addEventListener("offline", syncOfflineNotice);
+syncOfflineNotice();
+
 async function bootstrap() {
   restoreLoginChallenge();
   try {
     if(!(await consumeMagicLink())) auth=await request("/api/v1/auth/me");
     if(auth){ clearLoginChallenge(); if(auth.selectedUnit) currentUnit=Number(auth.selectedUnit)||currentUnit; }
-  } catch(error) { auth=null; }
+  } catch(error) {
+    auth=null;
+    shellConnectionFailed = error instanceof TypeError;
+    syncOfflineNotice();
+  }
   authLoading=false;
   render();
 }
 bootstrap();
+
+
+if ("serviceWorker" in navigator && !githubPages) {
+  const versions = [document.currentScript.src, $('link[href^="/style.css?v="]').href,
+    $('script[src^="/preview-api.js?v="]').src].map(url => new URL(url).searchParams.get("v"));
+  navigator.serviceWorker.register(`/sw.js?${new URLSearchParams({v:versions.join(".")})}`).catch(() => {});
+}

@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Now — Gestão de projetos sociais",
+  "short_name": "Now",
+  "lang": "pt-BR",
+  "start_url": "/inicio",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f5f7",
+  "theme_color": "#0b4f9c",
+  "icons": [
+    {"src": "/now-icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/now-icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml"}
+  ]
+}

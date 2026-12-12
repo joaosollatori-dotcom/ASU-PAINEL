@@ -14,7 +14,7 @@ const applicationStudentDetail={student:{...applicationStudent,rgIssuer:'SSP',rg
 const enrollment={id:30,unit:1,student:2,studentName:'Nome igual',schoolClass:20,className:'Grupo A',year:10,yearName:'2026',origin:'Presencial',status:'Ativa',documentStatus:'Pendente',notes:'Preservar',financialStatus:'Não informado'};
 const doc={id:40,student:2,documentType:'Identificação',displayName:'Documento',fileName:'arquivo.pdf',sizeBytes:100,version:1,status:'Entregue',notes:'Preservar',enrollment:30};
 before(async()=>{
-  server=http.createServer((req,res)=>{const name=!path.extname(req.url.split('?')[0])?'index.html':req.url.split('?')[0].slice(1);const file=path.join(__dirname,'..','public',name);if(!fs.existsSync(file)){res.writeHead(404).end();return;}res.setHeader('Content-Type',name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(file));});
+  server=http.createServer((req,res)=>{const name=!path.extname(req.url.split('?')[0])?'index.html':req.url.split('?')[0].slice(1);const file=path.join(__dirname,'..','public',name);if(!fs.existsSync(file)){res.writeHead(404).end();return;}const mime={'.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};res.setHeader('Content-Type',mime[path.extname(name)]||'text/html');res.end(fs.readFileSync(file));});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base=`http://127.0.0.1:${server.address().port}`;
   browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
 });
@@ -1654,13 +1654,21 @@ test('mobile com toque limita o menu do professor às rotas da matriz',async()=>
   await createPage(mobileGatingViewport);
   await open('inicio');
   assert.deepEqual(await navPaths(),['/aulas','/diario','/inicio','/registros']);
-  await page.locator('#mobile-menu-button').click();
-  await page.locator('#main-nav').getByRole('button',{name:'Pedagógico'}).click();
-  await page.getByRole('link',{name:'Diário realizado',exact:true}).click();
+  const nav=page.getByRole('navigation',{name:'Navegação inferior'});
+  assert.deepEqual(await nav.locator('a,button').allTextContents(),['Início','Aulas','Diário','Busca','Perfil']);
+  assert.equal(await page.locator('#sidebar').isVisible(),false);
+  assert.equal(await page.locator('#mobile-topbar-search').isVisible(),false);
+  assert.equal(await page.locator('#unit-picker').isVisible(),false);
+  await nav.getByRole('link',{name:'Diário',exact:true}).tap();
+  await page.locator('#app h1').filter({hasText:'Diário de classe'}).waitFor({state:'attached'});
+  await page.getByRole('link',{name:'Diário realizado',exact:true}).tap();
   await page.locator('#app h1').filter({hasText:'Diário realizado'}).waitFor();
   assert.deepEqual(await page.locator('#app .module-tabs a').allTextContents(),[
     'Planejamento de aulas','Diário de classe','Diário realizado'
   ]);
+  await nav.getByRole('link',{name:'Perfil',exact:true}).tap();
+  await page.getByRole('heading',{name:'Meu perfil'}).waitFor();
+  assert.equal(await page.locator('#profile-unit-picker').isVisible(),true);
   assert.deepEqual(errors,[]);
 });
 
@@ -1729,7 +1737,8 @@ test('busca no mobile filtra páginas, ações e pessoas pela matriz',async()=>{
   authProfiles=[teacherProfile];
   await createPage(mobileGatingViewport);
   await open('inicio');
-  await page.addStyleTag({content:'.topbar .topbar-heading, .topbar #page-search { display: flex !important; }'});
+  await page.getByRole('navigation',{name:'Navegação inferior'}).getByRole('button',{name:'Busca'}).tap();
+  await page.getByRole('dialog',{name:'Busca'}).waitFor();
   const search=page.locator('#page-search-input');
   const results=page.locator('#page-search-results');
   await search.fill('diário');
@@ -1739,6 +1748,59 @@ test('busca no mobile filtra páginas, ações e pessoas pela matriz',async()=>{
     assert.equal(await results.locator('a').count(),0);
     assert.match(await results.textContent(),/Nenhum resultado encontrado/);
   }
+});
+
+test('home mobile da secretaria mostra a fila e abre formulários em folha inferior',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{
+    kind:'SECRETARY',unit:{id:1,name:'Unidade A'},counts:{pendingDocuments:12,applications:18,activeEnrollments:7,students:42}
+  }}));
+  await open('inicio');
+  const home=page.locator('.mobile-home');
+  assert.match(await home.getByRole('link',{name:/Documentos pendentes/}).innerText(),/12/);
+  assert.match(await home.getByRole('link',{name:/Pré-matrículas para revisão/}).innerText(),/18/);
+  assert.equal(await page.locator('#mobile-topbar-search').isVisible(),true);
+  assert.equal(await page.locator('#unit-picker').isVisible(),true);
+  await page.getByRole('navigation',{name:'Navegação inferior'}).getByRole('link',{name:'Matrículas'}).tap();
+  await page.getByRole('button',{name:'Nova matrícula'}).tap();
+  const sheet=page.locator('#enrollment-create-card[open]');
+  const bounds=await sheet.boundingBox();
+  assert.ok(bounds && bounds.width>=374 && bounds.y+bounds.height>=666);
+});
+
+test('aluno consulta notas e frequência pela barra inferior',async()=>{
+  authProfiles=[{...teacherProfile,code:'STUDENT',name:'Aluno'}];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{
+    kind:'STUDENT',subjects:[{id:50,name:'Música'}],
+    marks:[{subjectId:50,subjectName:'Música',grade:8,date:'2026-12-10',attendance:'P'}]
+  }}));
+  await open('inicio');
+  await page.getByRole('navigation',{name:'Navegação inferior'}).getByRole('link',{name:'Notas'}).tap();
+  await page.getByRole('heading',{name:'Notas e frequência'}).waitFor();
+  assert.match(await page.locator('.mobile-home').innerText(),/100%/);
+  await page.locator('#mobile-notes-subject').selectOption('50');
+  await page.waitForURL('**/inicio?view=notas&materia=50');
+});
+
+test('PWA abre os arquivos da interface offline sem armazenar respostas da API',async()=>{
+  await open('inicio');
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
+  const urls=await page.evaluate(async()=>{
+    const key=(await caches.keys()).find(name=>name.startsWith('now-shell-'));
+    return (await (await caches.open(key)).keys()).map(request=>new URL(request.url).pathname);
+  });
+  assert.ok(urls.includes('/index.html') && urls.includes('/now-icon-512.png') && urls.includes('/app.js'));
+  assert.equal(urls.some(url=>url.startsWith('/api/')),false);
+  await page.unroute('**/api/v1/**');
+  await page.route('**/api/v1/**',route=>route.abort('internetdisconnected'));
+  await page.context().setOffline(true);
+  const response=await page.goto(base+'/inicio');
+  assert.equal(response.fromServiceWorker(),true);
+  await page.locator('#offline-shell-notice').waitFor();
+  await page.locator('#login-form').waitFor();
+  assert.deepEqual(errors,[]);
 });
 
 test('perfis de acesso mostram apenas os cinco tipos de usuário',async()=>{
@@ -2185,7 +2247,7 @@ test('planejamento reúne revisão, diário e resultados em abas',async()=>{
   assert.deepEqual(reviewActions,['Imprimir revisão pedagógica']);
   assert.equal(await page.locator('[data-open-lesson-plan]').count(),0);
   await page.locator('.module-tabs').getByRole('link',{name:'Diário de classe'}).click();
-  await page.locator('#app h1').filter({hasText:'Diário de classe'}).waitFor();
+  await page.locator('#app h1').filter({hasText:'Diário de classe'}).waitFor({state:'attached'});
   assert.equal(await page.locator('.diary-tabs:not(.module-tabs)').count(),1);
   await page.locator('.module-tabs').getByRole('link',{name:'Resultados'}).click();
   await page.locator('#app h1').filter({hasText:'Resultados'}).waitFor();
