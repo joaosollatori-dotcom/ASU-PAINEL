@@ -391,6 +391,11 @@ test('pendências do diário contam cada turma, matéria e dia sem registro uma 
   assert.equal(recorded.counts?.overdueDiaries, before.counts?.overdueDiaries);
   const restricted = await portal(db, { ...context, permissions: new Set(['lessons.read']) }, unitA);
   assert.equal(restricted.counts?.overdueDiaries, undefined);
+  const unlinked = await accessUser('Professor sem vínculo para o diário', 'TEACHER', unitA);
+  const unlinkedView = await portal(db, unlinked, unitA);
+  assert.equal(unlinkedView.counts?.overdueDiaries, 0);
+  const restrictedUnlinked = await portal(db, { ...unlinked, permissions: new Set(['lessons.read']) }, unitA);
+  assert.equal(restrictedUnlinked.counts?.overdueDiaries, undefined);
 });
 
 test('portal administrativo consulta o histórico de auditoria', async () => {

@@ -101,7 +101,13 @@ async function studentPortal(db: Database, context: AuthContext, unit: number): 
 
 async function teacherPortal(db: Database, context: AuthContext, unit: number): Promise<Partial<PortalView>> {
   const person = await ownPersonId(db, context.appUserId, unit);
-  if (person == null) return { agenda: [], plans: [], classes: [], pendingPlans: [], counts: { overdueDiaries: 0 } };
+  const canReadDiaries = hasPermission(context, 'grades.read');
+  if (person == null) {
+    return {
+      agenda: [], plans: [], classes: [], pendingPlans: [],
+      ...(canReadDiaries ? { counts: { overdueDiaries: 0 } } : {}),
+    };
+  }
   const allClasses = await classes(db, unit);
   const assignedSubjects = await subjects(db, unit, null);
   const classIds = new Set(assignedSubjects.filter((subject) => subject.teacher === person).map((subject) => subject.schoolClass));
@@ -109,7 +115,7 @@ async function teacherPortal(db: Database, context: AuthContext, unit: number): 
   const agenda = await scheduledLessons(db, unit, { teacherId: person });
   const plans = await lessonPlans(db, unit, { teacherId: person });
   const pending = plans.filter((plan) => ['ENVIADO', 'EM_ANALISE', 'DEVOLVIDO'].includes(plan.status));
-  const overdueDiaries = hasPermission(context, 'grades.read')
+  const overdueDiaries = canReadDiaries
     ? await countUnrecordedDiaries(db, unit, person)
     : undefined;
   return {

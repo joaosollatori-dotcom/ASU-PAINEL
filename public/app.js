@@ -2007,17 +2007,25 @@ async function mobileHome() {
   const stock = primaryProfile === "STOCK";
   const can = key => canShowRoute(key, scope);
   const optional = path => request(path).catch(() => null);
-  const portal = overview || stock ? null : await optional(`${unitPath}/portal`);
-  const profile = portal?.kind || primaryProfile;
-  const notes = profile === "STUDENT" && params().get("view") === "notas";
-  const canReadInsights = profile === "UNIT_DIRECTOR" && hasPermission("intelligence.read");
-  const [events, stockItems, uniforms, summary, insights] = await Promise.all([
-    profile === "STUDENT" && !notes && can("eventos") ? optional(`${unitPath}/events`) : null,
+  const notesRequested = params().get("view") === "notas";
+  const canReadInsights = hasPermission("intelligence.read");
+  const loadEvents = profile => profile === "STUDENT" && !notesRequested && can("eventos")
+    ? optional(`${unitPath}/events`) : null;
+  const loadInsights = profile => profile === "UNIT_DIRECTOR" && canReadInsights
+    ? optional(`${unitPath}/intelligence/insights`) : [];
+  const [portal, defaultEvents, stockItems, uniforms, summary, defaultInsights] = await Promise.all([
+    overview || stock ? null : optional(`${unitPath}/portal`),
+    loadEvents(primaryProfile),
     stock && can("almoxarifado") ? optional(`${unitPath}/stock/items`) : null,
     stock && can("uniformes") ? optional(`${unitPath}/uniforms`) : null,
     overview ? optional("/api/v1/dashboard") : null,
-    canReadInsights ? optional(`${unitPath}/intelligence/insights`) : []
+    loadInsights(primaryProfile)
   ]);
+  const profile = portal?.kind || primaryProfile;
+  const notes = profile === "STUDENT" && notesRequested;
+  const [events, insights] = profile === primaryProfile
+    ? [defaultEvents, defaultInsights]
+    : await Promise.all([loadEvents(profile), loadInsights(profile)]);
   const unitName = portal?.unit?.name || units.find(unit => Number(unit.id) === currentUnit)?.name || "";
   const greeting = auth.name ? `Olá, ${auth.name.split(/\s+/)[0]}` : "";
   const today = new Date().toLocaleDateString("sv-SE");

@@ -56,7 +56,7 @@ Perfis não listados explicitamente recebem o comportamento padrão: visão gera
 - Topbar compacta: busca e seletor de unidade só para quem precisa (regra por perfil na Fase 0).
 - Touch targets ≥ 44px, alturas em `100dvh`, modais viram bottom-sheets em telas pequenas.
 - `perfil` é uma rota comum de conta e preferências em qualquer superfície, inclusive para os perfis da matriz. As permissões e o filtro da Fase 1 continuam valendo para os módulos.
-- A home do professor considera atrasado um diário sem registro de uma aula agendada em um dia anterior, não cancelada, para matéria com notas e turma com matrícula ativa. A home do aluno mostra eventos. Comunicados dependem de um módulo e uma API próprios, ainda indisponíveis.
+- A home do professor considera atrasado um diário sem registro de uma aula agendada em um dia anterior no fuso `America/Sao_Paulo`, não cancelada, para matéria com notas e turma com matrícula ativa. A home do aluno mostra eventos. Comunicados dependem de um módulo e uma API próprios, ainda indisponíveis.
 - **Base da PWA junto com o shell** (não deixar para depois): `manifest.webmanifest` com nome, ícones (incluindo 512px) e tema; service worker que cachearia o shell (HTML, CSS, JS, ícones) com estratégia network-first para HTML e assets versionados, para o app abrir offline em tela cheia com ícone próprio. O cache do service worker precisa respeitar a convenção de `?v=` do `AGENTS.md` (versão nova = cache novo). Dados da API continuam sempre da rede nesta fase.
 
 ## Fase 3 — Adaptação dos módulos prioritários (~2–3 semanas, um PR por módulo)
