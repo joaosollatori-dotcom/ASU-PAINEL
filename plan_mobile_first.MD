@@ -1,6 +1,6 @@
 # Plano — NOW mobile-first
 
-Objetivo: transformar o NOW (Painel ASU) em um produto mobile-first, em que cada perfil vê, em telas pequenas, apenas o que usa no dia a dia. O desktop mantém a superfície completa. Este plano será executado por um agente: siga as fases em ordem, um PR por módulo, e trate a Fase 0 como fonte de verdade do escopo.
+Objetivo: transformar o NOW (Painel ASU) em um produto mobile-first, em que cada perfil vê, em telas pequenas, apenas o que usa no dia a dia. O desktop mantém a superfície completa. Este plano será executado por um agente: siga as fases em ordem, com um PR por fase, e trate a Fase 0 como fonte de verdade do escopo.
 
 ## Estado atual (levantado em dezembro/2026)
 
@@ -68,7 +68,7 @@ Ordem por valor de uso diário:
 3. **Almoxarifado/Uniformes** — ações de ícone precisam de rótulos legíveis no toque.
 4. **Documentos** — upload de foto/arquivo com `input capture` (câmera do celular).
 
-Padrões por módulo: tabela → cartões (padrão já existente no estoque), validação de formulários no toque e testes por módulo. A fase começa após o merge do PR da fase anterior na `main`.
+Padrões por módulo: tabela → cartões (padrão já existente no estoque), validação de formulários no toque e testes por módulo.
 
 ## Fase 4 — Testes e proteção contra regressão (~3–4 dias)
 
@@ -93,6 +93,7 @@ Refinamento da base de PWA criada na Fase 2:
 
 ## Convenções de execução
 
+- Abrir um PR exclusivo para cada fase. A fase seguinte começa após o merge e o fechamento do PR anterior na `main`.
 - Seguir `AGENTS.md` na íntegra (mensagens em pt-BR, sem rótulos "(opcional)", atualização de `?v=`, etc.).
 - Features e mudanças complexas vão por PR; correções pequenas podem ir direto à `main`.
 - Cada fase termina com `npm run typecheck`, `npm test` e, quando tocar frontend, `npm run test:browser`.
