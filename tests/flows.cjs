@@ -20,7 +20,13 @@ before(async()=>{
 });
 after(async()=>{await browser?.close();server?.close();});
 beforeEach(async()=>{
-  if(page)await page.close();page=await browser.newPage();writes=[];errors=[];requireLogin=false;passwordOnly=false;authPermissions=null;authProfiles=null;accessRequestsFixture=[];accessApprovalFixture=null;preEnrollmentsFixture=[];page.on('pageerror',error=>errors.push(error.message));
+  writes=[];errors=[];requireLogin=false;passwordOnly=false;authPermissions=null;authProfiles=null;accessRequestsFixture=[];accessApprovalFixture=null;preEnrollmentsFixture=[];
+  await createPage();
+});
+async function createPage(options){
+  if(page)await page.close();
+  page=await browser.newPage(options);
+  page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),url=new URL(req.url()),endpoint=url.pathname,unit=Number(endpoint.split('/')[4]);
     let body={};try{body=req.postData()?JSON.parse(req.postData()):{};}catch{}
@@ -68,7 +74,7 @@ beforeEach(async()=>{
     else if(endpoint.endsWith('/stock/items'))result=[{id:60,name:'Camiseta',measure:'un',code:'CAM',balance:10.5,variations:['P','M','G']}];
     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)});
   });
-});
+}
 async function open(hash){
   await page.goto(base+'/#'+hash);
   await page.locator('#app:not([aria-busy]) > *').first().waitFor({state:'attached'});
@@ -1638,6 +1644,103 @@ test('menu esconde áreas sem permissão',async()=>{
   assert.doesNotMatch(nav,/Biblioteca/);
   assert.doesNotMatch(nav,/Acessos/);
 });
+const mobileGatingViewport={viewport:{width:375,height:667},hasTouch:true};
+const teacherProfile={id:4,code:'TEACHER',name:'Professor',scope:'TURMA',rank:30,description:''};
+const secretaryProfile={id:3,code:'SECRETARY',name:'Secretário',scope:'UNIDADE',rank:50,description:''};
+const navPaths=()=>page.locator('#main-nav a').evaluateAll(links=>links.map(link=>link.pathname).sort());
+
+test('mobile com toque limita o menu do professor às rotas da matriz',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage(mobileGatingViewport);
+  await open('inicio');
+  assert.deepEqual(await navPaths(),['/aulas','/diario','/inicio','/registros']);
+  await page.locator('#mobile-menu-button').click();
+  await page.locator('#main-nav').getByRole('button',{name:'Pedagógico'}).click();
+  await page.getByRole('link',{name:'Diário realizado',exact:true}).click();
+  await page.locator('#app h1').filter({hasText:'Diário realizado'}).waitFor();
+  assert.deepEqual(await page.locator('#app .module-tabs a').allTextContents(),[
+    'Planejamento de aulas','Diário de classe','Diário realizado'
+  ]);
+  assert.deepEqual(errors,[]);
+});
+
+test('mobile redireciona links diretos e abas bloqueadas com aviso',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage(mobileGatingViewport);
+  await open('usuarios');
+  const toast=page.locator('#toast.show');
+  await toast.filter({hasText:'Esta área está disponível apenas no desktop.'}).waitFor();
+  assert.equal(new URL(page.url()).hash,'#inicio');
+  await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
+  await go('aulas?tab=resultados');
+  assert.equal(new URL(page.url()).hash,'#inicio');
+  await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
+});
+
+test('mobile combina as rotas de professor e secretário e respeita permissões',async()=>{
+  authProfiles=[teacherProfile,secretaryProfile];
+  authPermissions=['lessons.read','grades.read','records.read','people.read','enrollment.read','documents.read'];
+  await createPage(mobileGatingViewport);
+  await open('inicio');
+  assert.deepEqual(await navPaths(),[
+    '/alunos','/aulas','/diario','/documentos-aluno','/historico-unidade','/inicio',
+    '/matriculas','/pessoas','/prematriculas','/registros'
+  ]);
+  authPermissions=authPermissions.filter(permission=>permission!=='documents.read');
+  await page.reload();
+  await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
+  assert.equal(await page.locator('#main-nav a[href="/documentos-aluno"]').count(),0);
+});
+
+test('mobile mantém a navegação por permissões para perfil fora da matriz',async()=>{
+  authProfiles=[{...teacherProfile,code:'PERFIL_TESTE'}];
+  authPermissions=['people.read','users.read'];
+  await createPage(mobileGatingViewport);
+  await open('usuarios');
+  await page.locator('#app h1').filter({hasText:'Usuários'}).waitFor();
+  assert.equal(await page.locator('#main-nav a[href="/usuarios?tab=usuarios"]').count(),1);
+  assert.equal(await page.locator('#main-nav a[href="/alunos"]').count(),1);
+  assert.equal(await page.locator('#main-nav a[href="/matriculas"]').count(),0);
+});
+
+test('professor mantém menu completo sem toque e ao sair da superfície mobile',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage({viewport:{width:1280,height:800},hasTouch:false});
+  await open('usuarios');
+  await page.locator('#app h1').filter({hasText:'Usuários'}).waitFor();
+  const desktopPaths=await navPaths();
+  assert.ok(desktopPaths.includes('/usuarios'));
+  assert.ok(desktopPaths.includes('/almoxarifado/estoque'));
+  assert.ok(!desktopPaths.includes('/manutencao'));
+  await page.setViewportSize(mobileGatingViewport.viewport);
+  assert.deepEqual(await navPaths(),desktopPaths);
+
+  await createPage({viewport:{width:1280,height:800},hasTouch:true});
+  await open('usuarios');
+  await page.setViewportSize(mobileGatingViewport.viewport);
+  await page.waitForURL('**/#inicio');
+  await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
+  await page.setViewportSize({width:1280,height:800});
+  await page.locator('#main-nav a[href="/usuarios?tab=usuarios"]').waitFor({state:'attached'});
+  assert.deepEqual(await navPaths(),desktopPaths);
+});
+
+test('busca no mobile filtra páginas, ações e pessoas pela matriz',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage(mobileGatingViewport);
+  await open('inicio');
+  await page.addStyleTag({content:'.topbar .topbar-heading, .topbar #page-search { display: flex !important; }'});
+  const search=page.locator('#page-search-input');
+  const results=page.locator('#page-search-results');
+  await search.fill('diário');
+  await results.locator('a[href="/diario"]').waitFor({state:'attached'});
+  for(const term of ['usuários','cadastrar participante','Nome igual']){
+    await search.fill(term);
+    assert.equal(await results.locator('a').count(),0);
+    assert.match(await results.textContent(),/Nenhum resultado encontrado/);
+  }
+});
+
 test('perfis de acesso mostram apenas os cinco tipos de usuário',async()=>{
   await open('perfis');
   const rows=page.locator('#app tbody tr');
