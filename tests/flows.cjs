@@ -2350,7 +2350,12 @@ test('calendário cria eventos por Enter, edita e separa horários em aba',async
   assert.equal(await scheduleDialog.locator('[name="classId"]').inputValue(),'20');
   assert.equal(await scheduleDialog.locator('[name="subjectId"]').inputValue(),'50');
   await scheduleDialog.locator('[name="room"]').fill('Sala 3');
-  await scheduleDialog.locator('#schedule-form button[type="submit"]').click();
+  await Promise.all([
+    page.waitForResponse(response=>response.request().method()==='PUT' &&
+      new URL(response.url()).pathname.endsWith('/academic/schedules/80')),
+    scheduleDialog.locator('#schedule-form button[type="submit"]').click()
+  ]);
+  await scheduleDialog.waitFor({state:'hidden'});
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Horário salvo.');
   assert.ok(writes.some(item=>item.path.endsWith('/academic/schedules/80')&&item.body.includes('Sala 3')));
   await page.locator('[data-delete-schedule="80"]').click();
