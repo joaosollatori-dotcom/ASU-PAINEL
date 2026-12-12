@@ -360,6 +360,44 @@ test('portais por categoria entregam apenas o contexto autorizado', async () => 
   assert.ok(teacherView.classes.some((item: any) => item.id === classA));
 });
 
+test('portal da coordenação pedagógica preserva a visão de direção em perfis combinados', async () => {
+  const director = await accessUser('Base do Portal Pedagógico', 'UNIT_DIRECTOR', unitA);
+  for (const codes of [['PEDAGOGICAL'], ['PEDAGOGICAL', 'TEACHER']]) {
+    const view = await portal(db, { ...director, profileCodes: new Set(codes) }, unitA);
+    assert.equal(view.kind, 'UNIT_DIRECTOR');
+    assert.equal(typeof view.counts?.pendingPlans, 'number');
+  }
+});
+
+test('pendências do diário contam cada turma, matéria e dia sem registro uma vez', async () => {
+  const context = await accessUser('Professor Diário Pendente', 'TEACHER', unitA, teacher);
+  const before = await portal(db, context, unitA);
+  assert.equal(typeof before.counts?.overdueDiaries, 'number');
+  await pglite.query(`
+    INSERT INTO scheduled_lessons (unit, class, subject, teacher, lesson_date, starts_at, status) VALUES
+      ($1,$2,$3,$4,'2000-01-01','08:00','PLANEJADA'),
+      ($1,$2,$3,$4,'2000-01-01','09:00','REALIZADA'),
+      ($1,$2,$3,$4,'2000-01-02','08:00','CANCELADA'),
+      ($1,$2,$3,$4,'2099-01-01','08:00','PLANEJADA'),
+      ($1,$2,$3,NULL,'2000-01-03','08:00','PLANEJADA')
+  `, [unitA, classA, subjectA, teacher]);
+  const pending = await portal(db, context, unitA);
+  assert.equal(pending.counts?.overdueDiaries, Number(before.counts?.overdueDiaries) + 1);
+  await pglite.query(`
+    INSERT INTO diary_days (unit, class, subject, lesson_date, had_class)
+    VALUES ($1,$2,$3,'2000-01-01',false)
+  `, [unitA, classA, subjectA]);
+  const recorded = await portal(db, context, unitA);
+  assert.equal(recorded.counts?.overdueDiaries, before.counts?.overdueDiaries);
+  const restricted = await portal(db, { ...context, permissions: new Set(['lessons.read']) }, unitA);
+  assert.equal(restricted.counts?.overdueDiaries, undefined);
+  const unlinked = await accessUser('Professor sem vínculo para o diário', 'TEACHER', unitA);
+  const unlinkedView = await portal(db, unlinked, unitA);
+  assert.equal(unlinkedView.counts?.overdueDiaries, 0);
+  const restrictedUnlinked = await portal(db, { ...unlinked, permissions: new Set(['lessons.read']) }, unitA);
+  assert.equal(restrictedUnlinked.counts?.overdueDiaries, undefined);
+});
+
 test('portal administrativo consulta o histórico de auditoria', async () => {
   const adminCtx = await accessUser('Admin Portal', 'NETWORK_ADMIN', unitA);
   const view = await portal(db, adminCtx, unitA);

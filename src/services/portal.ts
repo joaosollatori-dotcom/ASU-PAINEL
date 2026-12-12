@@ -1,5 +1,5 @@
 import { query, scalar, sql, type Database } from '../db/client';
-import type { AuthContext } from '../auth/context';
+import { hasPermission, type AuthContext } from '../auth/context';
 import { ownPersonId } from '../auth/authorization';
 import { BusinessError } from '../lib/errors';
 import { clean, dateOnly } from '../lib/values';
@@ -39,7 +39,7 @@ export async function portal(db: Database, context: AuthContext, unit: number): 
 
 function kindFor(context: AuthContext): PortalKind {
   if (context.profileCodes.has('NETWORK_ADMIN')) return 'NETWORK_ADMIN';
-  if (context.profileCodes.has('UNIT_DIRECTOR')) return 'UNIT_DIRECTOR';
+  if (context.profileCodes.has('UNIT_DIRECTOR') || context.profileCodes.has('PEDAGOGICAL')) return 'UNIT_DIRECTOR';
   if (context.profileCodes.has('SECRETARY')) return 'SECRETARY';
   if (context.profileCodes.has('TEACHER')) return 'TEACHER';
   return 'STUDENT';
@@ -101,7 +101,13 @@ async function studentPortal(db: Database, context: AuthContext, unit: number): 
 
 async function teacherPortal(db: Database, context: AuthContext, unit: number): Promise<Partial<PortalView>> {
   const person = await ownPersonId(db, context.appUserId, unit);
-  if (person == null) return { agenda: [], plans: [], classes: [], pendingPlans: [] };
+  const canReadDiaries = hasPermission(context, 'grades.read');
+  if (person == null) {
+    return {
+      agenda: [], plans: [], classes: [], pendingPlans: [],
+      ...(canReadDiaries ? { counts: { overdueDiaries: 0 } } : {}),
+    };
+  }
   const allClasses = await classes(db, unit);
   const assignedSubjects = await subjects(db, unit, null);
   const classIds = new Set(assignedSubjects.filter((subject) => subject.teacher === person).map((subject) => subject.schoolClass));
@@ -109,7 +115,11 @@ async function teacherPortal(db: Database, context: AuthContext, unit: number): 
   const agenda = await scheduledLessons(db, unit, { teacherId: person });
   const plans = await lessonPlans(db, unit, { teacherId: person });
   const pending = plans.filter((plan) => ['ENVIADO', 'EM_ANALISE', 'DEVOLVIDO'].includes(plan.status));
+  const overdueDiaries = canReadDiaries
+    ? await countUnrecordedDiaries(db, unit, person)
+    : undefined;
   return {
+    ...(overdueDiaries === undefined ? {} : { counts: { overdueDiaries } }),
     agenda: agenda.map((lesson) => ({
       id: lesson.id,
       date: lesson.lessonDate,
@@ -141,6 +151,27 @@ async function teacherPortal(db: Database, context: AuthContext, unit: number): 
     })),
     pendingPlans: pending.map((plan) => ({ id: plan.id, title: plan.title, status: plan.status })),
   };
+}
+
+async function countUnrecordedDiaries(db: Database, unit: number, teacher: number): Promise<number> {
+  return Number(await scalar<number>(db, sql`
+    SELECT count(DISTINCT (sl.class, sl.subject, sl.lesson_date))
+    FROM scheduled_lessons sl
+    JOIN subjects s ON s.id = sl.subject AND s.class = sl.class AND s.unit = sl.unit
+    WHERE sl.unit = ${unit} AND sl.teacher = ${teacher} AND sl.status <> 'CANCELADA'
+      AND sl.lesson_date < (CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date
+      AND EXISTS (
+        SELECT 1 FROM unnest(string_to_array(s.evaluation_mode, ',')) AS mode
+        WHERE trim(mode) = 'Notas'
+      )
+      AND EXISTS (
+        SELECT 1 FROM enrollments e WHERE e.unit = sl.unit AND e.class = sl.class AND e.status = 'Ativa'
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM diary_days d
+        WHERE d.unit = sl.unit AND d.class = sl.class AND d.subject = sl.subject AND d.lesson_date = sl.lesson_date
+      )
+  `) ?? 0);
 }
 
 async function secretaryPortal(db: Database, unit: number): Promise<Partial<PortalView>> {
