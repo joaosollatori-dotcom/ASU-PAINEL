@@ -1688,9 +1688,15 @@ const mobileNavigationCases=[
 const desktopOnlyPaths=[
   '/usuarios?tab=usuarios',
   '/usuarios?tab=auditoria',
+  '/unidades',
   '/anos?tab=materias',
+  '/turmas',
+  '/disciplinas',
   '/calendario?tab=schedules',
   '/config-matriculas',
+  '/rematricula',
+  '/status',
+  '/conexao',
   '/manutencao'
 ];
 
@@ -1784,6 +1790,30 @@ test('mobile combina as rotas de professor e secretário e respeita permissões'
   await page.reload();
   await page.locator('#app h1').filter({hasText:'Visão geral'}).waitFor();
   assert.equal(await page.locator('#main-nav a[href="/documentos-aluno"]').count(),0);
+});
+
+test('Fase 4 exige permissão de documentos mesmo na superfície mobile da secretaria',async()=>{
+  authProfiles=[secretaryProfile];
+  authPermissions=['people.read','enrollment.read'];
+  await createPage(mobileGatingViewport);
+  await open('inicio');
+  const nav=page.getByRole('navigation',{name:'Navegação inferior'});
+  assert.deepEqual(await nav.locator('a,button').allTextContents(),['Início','Participantes','Matrículas','Perfil']);
+  assert.equal((await navPaths()).includes('/documentos-aluno'),false);
+
+  await page.locator('#mobile-topbar-search').tap();
+  const sheet=page.getByRole('dialog',{name:'Busca'});
+  const search=sheet.getByRole('searchbox');
+  await search.fill('Matrículas');
+  await sheet.locator('a[href="/matriculas"]').waitFor();
+  await search.fill('Documentos');
+  await sheet.getByRole('listitem').filter({hasText:'Nenhum resultado encontrado.'}).waitFor();
+  assert.equal(await sheet.locator('a[href^="/documentos-aluno"]').count(),0);
+
+  await page.goto(new URL('/documentos-aluno',base).href);
+  await page.getByRole('heading',{name:'Acesso não autorizado'}).waitFor();
+  assert.equal(new URL(page.url()).pathname,'/documentos-aluno');
+  assert.deepEqual(errors,[]);
 });
 
 test('mobile mantém a navegação por permissões para perfil fora da matriz',async()=>{
