@@ -1,6 +1,7 @@
 const cachePrefix = "now-shell-";
 const version = new URL(self.location.href).searchParams.get("v");
 const cacheName = cachePrefix + version;
+const apiCachePrefix = "now-api-";
 const shellPath = "/index.html";
 const assetTypes = new Map([
   ["/app.js", /javascript/],
@@ -44,6 +45,7 @@ self.addEventListener("install", event => event.waitUntil((async () => {
   }));
   const cache = await caches.open(cacheName);
   await Promise.all([[shellPath, response], ...assets].map(([path, asset]) => cache.put(path, asset)));
+  await self.skipWaiting();
 })().catch(error => {
   console.warn("Não foi possível preparar o Now para uso offline.", error);
   throw error;
@@ -55,10 +57,52 @@ self.addEventListener("activate", event => event.waitUntil((async () => {
   await self.clients.claim();
 })()));
 
+async function cacheApiResponse(cache, key, response) {
+  if (response.status === 401 || response.status === 403) {
+    await cache.delete(key);
+    return;
+  }
+  if (!hasType(response, /^(application\/json|application\/[\w.+-]+\+json)(?:;|$)/i) ||
+      response.status === 206 || response.redirected) return;
+  const body = await response.text();
+  JSON.parse(body);
+  const headers = new Headers(response.headers);
+  headers.delete("Content-Encoding");
+  headers.delete("Content-Length");
+  // A data da gravação acompanha a resposta no Cache Storage, inclusive após reiniciar o worker.
+  headers.set("X-Now-Cache", String(Date.now()));
+  await cache.put(key, new Response(body, {status: response.status, headers}));
+}
+
+function serveApi(event, url) {
+  const {request} = event;
+  const session = request.headers.get("X-Now-Offline-Session");
+  if (!session || !/^[a-f0-9-]{36}$/.test(session)) return;
+  const cache = caches.open(apiCachePrefix + session);
+  const key = new URL(url);
+  key.searchParams.append("__now_unit", request.headers.get("X-ASU-Unit") || "");
+  const stored = cache.then(value => value.match(key.href)).catch(() => null);
+  const network = fetch(request, {cache: "no-store"});
+  // Clone antes de entregar a resposta ao cliente, pois ele pode consumir o corpo imediatamente.
+  const update = network.then(response => {
+    const copy = response.clone();
+    return cache.then(value => cacheApiResponse(value, key.href, copy));
+  }).catch(() => {});
+  event.waitUntil(update);
+  const prefersNetwork = request.headers.get("X-Now-Read-Mode") === "network";
+  event.respondWith(prefersNetwork
+    ? network.catch(async error => (await stored) || Promise.reject(error))
+    : stored.then(response => response || network));
+}
+
 self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || request.headers.has("range")) return;
+  if (url.pathname.startsWith("/api/v1/")) {
+    serveApi(event, url);
+    return;
+  }
   const navigation = request.mode === "navigate" && (shellRoutes.has(url.pathname) || url.pathname.startsWith("/almoxarifado/"));
   const assetType = assetTypes.get(url.pathname);
   if (!navigation && !assetType) return;

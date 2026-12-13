@@ -4126,6 +4126,29 @@ dialog.enrollment-action-card {
 
 .mobile-shell-brand, #mobile-bottom-nav { display: none; }
 #offline-shell-notice { margin: 0; padding: .75rem 1rem; text-align: center; }
+#retry-offline { min-height: 44px; }
+
+.mobile-shell-active #now-install-banner {
+  position: sticky;
+  bottom: var(--mobile-bar-height);
+  z-index: 48;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: auto;
+  padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  border-top: 1px solid var(--separator);
+  background: var(--surface);
+  color: var(--text);
+}
+#now-install-ios { margin: 4px 0 0; font-size: .875rem; }
+.now-install-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.now-install-actions button, #profile-install-app { min-height: 44px; }
+@media print {
+  #now-install-banner, #offline-shell-notice { display: none !important; }
+}
 
 body.mobile-shell-active { --mobile-bar-height: calc(56px + env(safe-area-inset-bottom, 0px)); }
 .mobile-shell-active :is(.sidebar, .sidebar-backdrop, .mobile-menu-button, #theme-toggle) { display: none; }
