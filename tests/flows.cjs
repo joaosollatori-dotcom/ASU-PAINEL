@@ -1681,32 +1681,38 @@ const mobileNavigationCases=[
   {
     profiles:['TEACHER'],
     paths:['/aulas','/diario','/inicio','/registros'],
-    bottom:['Início','Aulas','Diário','Busca','Perfil']
+    bottom:['Início','Aulas','Diário','Busca','Perfil'],
+    searchHint:'Busque por página ou ação (ex.: cadastrar)...'
   },
   {
     profiles:['STUDENT','GUARDIAN'],
     paths:['/eventos','/galeria','/inicio'],
-    bottom:['Início','Notas','Eventos','Galeria','Perfil']
+    bottom:['Início','Notas','Eventos','Galeria','Perfil'],
+    searchHint:'Busque por página...'
   },
   {
     profiles:['SECRETARY'],
     paths:['/alunos','/documentos-aluno','/historico-unidade','/inicio','/matriculas','/pessoas','/prematriculas'],
-    bottom:['Início','Participantes','Matrículas','Documentos','Perfil']
+    bottom:['Início','Participantes','Matrículas','Documentos','Perfil'],
+    searchHint:'Busque por nome, página ou ação (ex.: cadastrar)...'
   },
   {
     profiles:['UNIT_DIRECTOR','PEDAGOGICAL'],
     paths:['/eventos','/inicio','/resultados','/revisao'],
-    bottom:['Início','Revisão','Resultados','Eventos','Perfil']
+    bottom:['Início','Revisão','Resultados','Eventos','Perfil'],
+    searchHint:'Busque por página ou ação (ex.: cadastrar)...'
   },
   {
     profiles:['STOCK','LIBRARIAN'],
     paths:['/almoxarifado/estoque','/almoxarifado/materiais','/almoxarifado/movimentos','/almoxarifado/solicitacoes','/inicio','/uniformes'],
-    bottom:['Início','Almoxarifado','Uniformes','Perfil']
+    bottom:['Início','Almoxarifado','Uniformes','Perfil'],
+    searchHint:'Busque por página ou ação (ex.: cadastrar)...'
   },
   {
     profiles:['NETWORK_ADMIN'],
     paths:['/inicio'],
-    bottom:['Início','Busca','Perfil']
+    bottom:['Início','Busca','Perfil'],
+    searchHint:'Busque por página...'
   }
 ];
 const desktopOnlyPaths=[
@@ -1724,7 +1730,7 @@ const desktopOnlyPaths=[
   '/manutencao'
 ];
 
-for(const {profiles,paths,bottom} of mobileNavigationCases){
+for(const {profiles,paths,bottom,searchHint} of mobileNavigationCases){
   for(const code of profiles){
     test(`Fase 4 protege navegação e rotas desktop no mobile de ${code}`,async()=>{
       authProfiles=[{...teacherProfile,code}];
@@ -1741,6 +1747,7 @@ for(const {profiles,paths,bottom} of mobileNavigationCases){
       if(await search.isVisible()){
         await search.tap();
         const sheet=page.getByRole('dialog',{name:'Busca'});
+        assert.equal(await sheet.getByRole('searchbox').getAttribute('placeholder'),searchHint,code);
         await sheet.getByRole('searchbox').fill('Configuração');
         await sheet.getByRole('listitem').filter({hasText:'Nenhum resultado encontrado.'}).waitFor();
         await sheet.getByRole('button',{name:'Fechar busca'}).tap();
