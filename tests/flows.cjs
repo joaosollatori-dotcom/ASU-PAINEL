@@ -1888,6 +1888,32 @@ test('Fase 3 filtra cartões de participantes e registra matrícula em três eta
   assert.deepEqual(JSON.parse(record.body),{student:2,schoolClass:20,origin:'Matrícula presencial'});
 });
 
+test('Fase 3 confirma o descarte de nova matrícula alterada no mobile',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(mobileGatingViewport);
+  await open('matriculas');
+  const newEnrollment=page.getByRole('button',{name:'Nova matrícula'});
+  const dialog=page.locator('#enrollment-create-card[open]');
+  const cancel=dialog.getByRole('button',{name:'Cancelar',exact:true});
+  const confirmation=page.getByRole('dialog',{name:'Descartar alterações?'});
+  await newEnrollment.tap();
+  await dialog.locator('[name="student"]').selectOption('2');
+  await dialog.getByRole('button',{name:'Avançar'}).tap();
+  await cancel.tap();
+  await confirmation.getByRole('button',{name:'Continuar editando'}).tap();
+  assert.match(await dialog.locator('.mobile-step-heading').textContent(),/Etapa 2 de 3/);
+  assert.equal(await dialog.locator('[name="student"]').inputValue(),'2');
+  await page.keyboard.press('Escape');
+  await confirmation.getByRole('button',{name:'Descartar alterações'}).tap();
+  await dialog.waitFor({state:'detached'});
+  await page.waitForURL('**/matriculas');
+  assert.equal(writes.some(write=>write.path.endsWith('/enrollments')),false);
+  await newEnrollment.tap();
+  await cancel.tap();
+  await dialog.waitFor({state:'detached'});
+  assert.equal(await confirmation.count(),0);
+});
+
 test('Fase 3 mantém os dados e o salvamento automático na ficha mobile',async()=>{
   authProfiles=[secretaryProfile];
   await createPage(mobileGatingViewport);
@@ -1975,6 +2001,24 @@ test('Fase 3 divide o planejamento mobile e preserva os dados ao voltar',async()
   assert.match(await form.locator('.mobile-step-review').innerText(),/Planejamento por etapas/);
   await form.getByRole('button',{name:'Voltar'}).tap();
   assert.equal(await form.locator('.lesson-attachments').isVisible(),true);
+});
+
+test('Fase 3 mantém Cancelar quando o planejamento mobile abre sem etapas',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage(mobileGatingViewport);
+  await page.route('**/app.js?*',async route=>{
+    const response=await route.fetch();
+    const content=await response.text();
+    assert.ok(content.includes(' data-lesson-pedagogy>'));
+    await route.fulfill({response,body:content.replace(' data-lesson-pedagogy>','>')});
+  });
+  await open('aulas?new=1');
+  const form=page.locator('#lesson-plan-form');
+  assert.equal(await form.locator('.mobile-step-heading').count(),0);
+  assert.equal(await form.locator('[name="objective"]').isVisible(),true);
+  await form.getByRole('button',{name:'Cancelar',exact:true}).tap();
+  await page.locator('#lesson-plan-dialog[open]').waitFor({state:'detached'});
+  await page.waitForURL('**/aulas');
 });
 
 test('Fase 3 mostra rótulos de estoque e uniformes no toque',async()=>{

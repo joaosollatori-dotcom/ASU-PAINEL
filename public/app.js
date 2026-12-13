@@ -1482,18 +1482,60 @@ function openEnrollmentCreateCard(studentId, classId) {
   enhanceClassPickers(dialog);
   const form = dialog.querySelector("form");
   const fields = dialog.querySelector(".enrollment-create-fields");
+  const submit = form.querySelector('button[type="submit"]');
   const {student, schoolClass, origin} = form.elements;
+  const enrollmentFields = [...fields.querySelectorAll("select, input")];
+  const initialValues = enrollmentFields.map(field => field.value);
   mobileFormSteps(form, [
     ["Participante", [fields.firstElementChild]],
     ["Turma e origem", [...fields.children].slice(1)]
   ], form.querySelector(".enrollment-create-actions"), () => [
     ["Participante", selectedOptionText(student)], ["Turma", selectedOptionText(schoolClass)], ["Origem", origin.value]
   ]);
-  dialog.onclick=event=>{if(event.target===dialog)dialog.close();};
-  dialog.querySelector("[data-close-enrollment-create]")?.addEventListener("click",()=>dialog.close());
+  const closeEnrollment = async () => {
+    if (mobileRouteScope() && submit.disabled) return;
+    if (mobileRouteScope() && enrollmentFields.some((field, index) => field.value !== initialValues[index])) {
+      const discard = await confirmActionDialog({
+        title: "Descartar alterações?",
+        message: "Os dados desta matrícula ainda não foram registrados.",
+        confirmLabel: "Descartar alterações",
+        cancelLabel: "Continuar editando"
+      });
+      if (!discard) return;
+    }
+    dialog.close();
+  };
+  dialog.onclick = event => {
+    if (event.target !== dialog && !event.target.closest("[data-close-enrollment-create], .modal-cancel")) return;
+    event.stopPropagation();
+    void closeEnrollment();
+  };
+  dialog.oncancel = event => {
+    if (!mobileRouteScope()) return;
+    event.preventDefault();
+    void closeEnrollment();
+  };
   dialog.onclose=()=>dialog.remove();
   showRoutedDialog(dialog,"new","1");
-  form.onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));await request(`/api/v1/units/${currentUnit}/enrollments`,{method:"POST",body:JSON.stringify({student:Number(raw.student),schoolClass:Number(raw.schoolClass),origin:raw.origin})});dialog.close();toast("Matrícula registrada.");await render();}catch(error){reportError(error);}};
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      const raw = Object.fromEntries(new FormData(form));
+      await request(`/api/v1/units/${currentUnit}/enrollments`, {
+        method: "POST",
+        body: JSON.stringify({student: Number(raw.student), schoolClass: Number(raw.schoolClass), origin: raw.origin})
+      });
+      dialog.close();
+      toast("Matrícula registrada.");
+      await render();
+    } catch (error) {
+      reportError(error);
+    } finally {
+      submit.disabled = false;
+    }
+  };
   dialog.querySelector("select")?.focus({preventScroll:true});
 }
 

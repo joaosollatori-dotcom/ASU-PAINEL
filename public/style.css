@@ -4278,7 +4278,7 @@ dialog.enrollment-action-card {
 
 @media screen and (max-width: 960px) {
   .mobile-shell-active .mobile-step-inactive { display: none !important; }
-  .mobile-shell-active .mobile-stepped-form .mobile-step-cancel { display: inline-flex; }
+  .mobile-shell-active .mobile-step-cancel { display: inline-flex; min-height: 44px; }
   .mobile-shell-active .mobile-step-heading {
     display: block;
     grid-column: 1 / -1;
