@@ -55,6 +55,21 @@ O incremento só é considerado concluído quando banco, API, interface, teste, 
 
 A matrícula é a raiz responsável por enturmação, mudança de situação, rematrícula e transferências. Alterações críticas geram eventos de domínio persistidos para auditoria.
 
+## Requisitos mobile por perfil
+
+O celular é a superfície primária do NOW. Cada perfil vê, em telas pequenas, apenas o que usa no dia a dia; o desktop mantém a superfície completa. A fonte de verdade é o objeto `mobileRoutes` em `public/app.js`, protegido por testes de regressão em `tests/flows.cjs`.
+
+| Perfil | Módulos no celular |
+| --- | --- |
+| TEACHER | Visão geral, planejamento de aulas, diário de classe, diário realizado |
+| STUDENT e GUARDIAN | Visão geral (portal), eventos, galeria |
+| SECRETARY | Visão geral, participantes, pessoas, pré-matrículas, matrículas, documentos, histórico |
+| UNIT_DIRECTOR e PEDAGOGICAL | Visão geral com pontos de atenção, revisão de planejamentos, resultados, eventos |
+| STOCK e LIBRARIAN | Visão geral, almoxarifado, uniformes |
+| NETWORK_ADMIN | Apenas visão geral; administração e gestão acadêmica ficam desktop-only |
+
+Regras complementares: a rota `perfil` está disponível a qualquer perfil em qualquer superfície; rota fora da matriz redireciona para a visão geral com aviso; perfil ausente da matriz cai no comportamento padrão por permissões; os perfis FINANCE, HR e READ_ONLY não existem no produto (projeto social com trabalho voluntário, sem vínculo CLT).
+
 ## Priorização
 
 Os próximos incrementos serão ordenados por valor, risco e dependência, não pela numeração do catálogo. A ordem padrão favorece: continuidade da operação escolar, obrigações legais, integridade dos dados, redução de trabalho manual e, por último, conveniência e refinamento visual.

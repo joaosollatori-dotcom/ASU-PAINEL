@@ -80,6 +80,7 @@ Padrões por módulo: tabela → cartões (padrão já existente no estoque), va
 
 - Migrar gradualmente o CSS para mobile-first (layout base em mobile, `min-width` para desktop) nos blocos de maior churn — os `@media` de 720/760/960px de `style.css` viram referência.
 - Documentar a matriz de perfis no `AGENTS.md` e em `docs/DDD_E_REQUISITOS.md`.
+- Executado: a camada do shell mobile (topbar compacta, navegação inferior, folhas, cartões de tabela, formulários em etapas) saiu dos `@media (max-width: 960px)` de `style.css` e virou layout base, governado somente pela classe `body.mobile-shell-active` — o mesmo interruptor que o JS já aplicava apenas em superfícies móveis (`(max-width: 960px)` + toque), reavaliado em `syncSurface`. O desktop não é mais atingido porque a classe não existe lá. Os demais blocos de 720/760/960px (diálogos e módulos desktop-first) permanecem como estão e servem de referência para migrações futuras. Matriz de perfis documentada em `AGENTS.md` (seção Mobile) e `docs/DDD_E_REQUISITOS.md` (Requisitos mobile por perfil).
 
 ## Fase 6 — PWA completa e distribuição
 
