@@ -143,3 +143,16 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 - Usuários abre o convite pelo “+” no cabeçalho; Convites permite editar dados de convites ainda ativos. Todas as abas de Acessos têm impressão no cabeçalho. Notificações são agregadas das pendências, fazem ticker horizontal e transição vertical entre alertas; o controle do olho grava visualizações em `notification_views` por pessoa/unidade sem encerrar a pendência, e o badge conta somente alertas ainda não visualizados.
 
 - Modais usam a superfície do próprio `<dialog>` sem borda, fundo ou sombra duplicados nos formulários internos. Títulos, grade dos campos, foco, lista de ações e responsividade seguem o padrão global de `dialog`; campos `input[list]` dentro de qualquer modal usam o seletor personalizado global e preservam digitação livre. Listas de variações são chips editáveis/removíveis adicionados com Enter, nunca uma sequência de linhas em textarea.
+
+## Mobile
+
+- O shell mobile é controlado pela classe `body.mobile-shell-active`, aplicada por `renderMobileShell()` quando `mobileRouteScope()` devolve escopo (`mobileMedia` `(max-width: 960px)` + ponteiro grosso/`maxTouchPoints`) e o perfil está na matriz. A camada CSS do shell é base em `style.css` (sem `@media` de largura): a presença da classe é o único interruptor, e `mobileMedia`/`coarsePointer` reavaliados em `syncSurface` removem a classe ao voltar ao desktop. Não reembrulhar essas regras em `max-width: 960px`.
+- Matriz de rotas mobile por perfil (`mobileRoutes` em `app.js`), sempre somada à rota `perfil`:
+  - `TEACHER`: `inicio`, `aulas`, `diario`, `registros`.
+  - `STUDENT` e `GUARDIAN`: `inicio`, `eventos`, `galeria`.
+  - `SECRETARY`: `inicio`, `alunos`, `pessoas`, `prematriculas`, `matriculas`, `documentos-aluno`, `historico-unidade`.
+  - `UNIT_DIRECTOR` e `PEDAGOGICAL`: `inicio`, `revisao`, `resultados`, `eventos`.
+  - `STOCK` e `LIBRARIAN`: `inicio`, `almoxarifado`, `uniformes`.
+  - `NETWORK_ADMIN`: apenas `inicio`.
+- Rota fora da matriz no celular redireciona para `#inicio` com o toast “Esta área está disponível apenas no desktop.”; perfil ausente da matriz mantém o comportamento por permissões. Perfis `FINANCE`, `HR` e `READ_ONLY` não existem no produto.
+- A suíte de regressão (`tests/flows.cjs`) protege a matriz: navegação e barra inferior por perfil, 108 acessos diretos a 12 rotas desktop-only e bloqueio por permissão (Secretaria sem `documents.read` fica sem Documentos na navegação, na busca e por link direto).
