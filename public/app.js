@@ -877,10 +877,10 @@ const formEvaluationModes = (form,data) => {
 };
 const table = (headers, rows, options = {}) => {
   const canSort = header => options.sortable ? options.sortable.includes(header) : !["Situação","Ação","Ações"].includes(header);
-  return `<div class="table-wrap"><table><thead><tr>${headers.map((header,index)=>`<th${options.headerClasses?.[index]?` class="${esc(options.headerClasses[index])}"`:''}>${canSort(header)?`<button type="button" class="table-sort" data-table-sort="${index}" aria-label="Ordenar por ${esc(header)}">${esc(header)}</button>`:esc(header)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${headers.length}" class="empty-state">${options.emptyContent || "Nenhum registro encontrado."}</td></tr>`}</tbody></table></div>`;
+  return `<div class="table-wrap${options.wrapperClass ? ` ${esc(options.wrapperClass)}` : ""}"><table><thead><tr>${headers.map((header,index)=>`<th${options.headerClasses?.[index]?` class="${esc(options.headerClasses[index])}"`:''}>${canSort(header)?`<button type="button" class="table-sort" data-table-sort="${index}" aria-label="Ordenar por ${esc(header)}">${esc(header)}</button>`:esc(header)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${headers.length}" class="empty-state">${options.emptyContent || "Nenhum registro encontrado."}</td></tr>`}</tbody></table></div>`;
 };
 const input = (name,label,type="text",required=true,extra="") => `<label>${esc(label)}${required?" *":""}<input name="${name}" type="${type}" ${required?"required":""} ${extra}></label>`;
-const fileField = (name,label,{required=true,accept="",help="",multiple=false}={}) => `<label class="file-field"><span data-file-label>${esc(label)}${required?" *":""}</span><span class="file-control"><input name="${name}" type="file" ${required?"required":""} ${multiple?"multiple":""} ${accept?`accept="${esc(accept)}"`:""}><span class="file-action">Escolher arquivo</span><span class="file-name" data-file-name>Nenhum arquivo selecionado</span></span>${help?`<small>${esc(help)}</small>`:""}</label>`;
+const fileField = (name,label,{required=true,accept="",help="",multiple=false,capture=""}={}) => `<label class="file-field"><span data-file-label>${esc(label)}${required?" *":""}</span><span class="file-control"><input name="${name}" type="file" ${required?"required":""} ${multiple?"multiple":""} ${accept?`accept="${esc(accept)}"`:""} ${capture?`capture="${esc(capture)}"`:""}><span class="file-action">${capture?"Abrir câmera":"Escolher arquivo"}</span><span class="file-name" data-file-name>Nenhum arquivo selecionado</span></span>${help?`<small>${esc(help)}</small>`:""}</label>`;
 const textarea = (name,label,value="",required=false,className="",placeholder="") => `<label${className?` class="${esc(className)}"`:""}>${esc(label)}${required?" *":""}<textarea name="${name}"${required?" required":""}${placeholder?` placeholder="${esc(placeholder)}"`:""}>${esc(value)}</textarea></label>`;
 const tagField = (name, label, values = [], { multiline = false, required = false, max = 0 } = {}) => {
   const items = Array.isArray(values) ? values : String(values || "").split("\n").map(item => item.trim()).filter(Boolean);
@@ -1162,13 +1162,15 @@ document.addEventListener("click",event=>{
   sortTable(table,columnIndex,direction);
 });
 
-document.addEventListener("change",event=>{
-  const input=event.target.closest(".file-control input[type=file]");
-  if(!input)return;
+function syncFileControl(input) {
   const control=input.closest(".file-control");
   control.classList.toggle("has-file",Boolean(input.files?.length));
   const name=control.querySelector("[data-file-name]");
   if(name)name.textContent=input.files?.length?(input.files.length>1?`${input.files.length} arquivos selecionados`:input.files[0].name):"Nenhum arquivo selecionado";
+}
+document.addEventListener("change",event=>{
+  const input=event.target.closest(".file-control input[type=file]");
+  if(input)syncFileControl(input);
 });
 
 document.addEventListener("click",event=>{
@@ -1389,6 +1391,82 @@ function openEnrollmentCard(button, focusOperations=false, operation="") {
   showRoutedDialog(card,"modal",enrollmentModalValue(button,operation));
 }
 
+function mobileFormSteps(form, stages, actions, review, group) {
+  if (!form || !actions || !mobileRouteScope()) return;
+  const submit = actions.querySelector('[type="submit"]');
+  const navigation = document.createElement("div");
+  navigation.className = "mobile-step-actions";
+  navigation.innerHTML = '<button type="button" class="button-secondary">Voltar</button><button type="button">Avançar</button>';
+  const [back, next] = navigation.querySelectorAll("button");
+  const heading = document.createElement("p");
+  heading.className = "mobile-step-heading";
+  heading.tabIndex = -1;
+  heading.setAttribute("aria-live", "polite");
+  form.prepend(heading);
+  actions.prepend(navigation);
+  form.classList.add("mobile-stepped-form");
+  const panels = stages.map(([title, fields]) => ({title, fields}));
+  if (review) {
+    const summary = document.createElement("dl");
+    summary.className = "mobile-step-review";
+    actions.before(summary);
+    panels.push({title:"Revisão",fields:[summary]});
+  }
+  let current = 0;
+  const show = (position, focus = true) => {
+    current = position;
+    const last = position === panels.length - 1;
+    panels.forEach(({fields}, index) => fields.forEach(field => {
+      field.classList.toggle("mobile-step-inactive", index !== position);
+      if (field.matches("details")) field.open = index === position;
+    }));
+    if (group) {
+      group.classList.toggle("mobile-step-inactive", !panels[position].fields.some(field => group.contains(field)));
+    }
+    back.hidden = position === 0;
+    next.hidden = last;
+    if (submit) submit.classList.toggle("mobile-step-inactive", !last);
+    heading.textContent = `Etapa ${position + 1} de ${panels.length} · ${panels[position].title}`;
+    if (last && review) {
+      panels[position].fields[0].innerHTML = review().map(([label, value]) =>
+        `<div><dt>${esc(label)}</dt><dd>${esc(value || "—")}</dd></div>`).join("");
+    }
+    if (focus) heading.focus();
+  };
+  const advance = () => {
+    for (const field of panels[current].fields) {
+      const invalid = [...form.elements].find(control => field.contains(control) && control.willValidate && !control.validity.valid);
+      if (invalid) { invalid.reportValidity(); return; }
+      const requiredTag = '.tag-field[data-required="1"]';
+      const tags = field.matches(requiredTag) ? [field] : [...field.querySelectorAll(requiredTag)];
+      const empty = tags.find(tag => !tag.querySelector('input[type="hidden"]').value.trim());
+      if (empty) {
+        const entry = empty.querySelector(".tag-entry-input");
+        toast(`Informe ${empty.querySelector(".field-caption").textContent.replace(/\s*\*$/, "")}.`);
+        entry.focus();
+        return;
+      }
+    }
+    if (current < panels.length - 1) show(current + 1);
+  };
+  next.onclick = advance;
+  back.onclick = () => show(current - 1);
+  form.addEventListener("invalid", event => {
+    if (!isMobileSurface()) return;
+    const position = panels.findIndex(({fields}) => fields.some(field => field.contains(event.target)));
+    if (position >= 0 && position !== current) show(position, false);
+  }, true);
+  form.addEventListener("keydown", event => {
+    if (!isMobileSurface() || event.defaultPrevented || event.key !== "Enter" || current === panels.length - 1 ||
+        !event.target.matches('input:not([type="file"], [type="checkbox"], [type="radio"], .tag-entry-input)')) return;
+    event.preventDefault();
+    advance();
+  });
+  show(0, false);
+}
+
+const selectedOptionText = select => select.selectedOptions[0]?.textContent?.trim();
+
 function openEnrollmentCreateCard(studentId, classId) {
   closeEnrollmentCard();
   const ctx=window.enrollmentContext||{};
@@ -1402,12 +1480,79 @@ function openEnrollmentCreateCard(studentId, classId) {
   dialog.innerHTML=`<header class="enrollment-dialog-heading"><div><strong id="enrollment-create-title">Nova matrícula</strong><small id="enrollment-create-description">Vincule um participante a uma turma</small></div><button type="button" class="icon-action" data-close-enrollment-create aria-label="Fechar">${icons.close}</button></header><form class="enrollment-action-form enrollment-create-form" id="enrollment-create-form"><div class="enrollment-create-fields"><label>Aluno<select name="student" required>${personOptions(eligibleStudents,Number(studentId))}</select></label><label>Turma<select name="schoolClass" required>${options(available.map(item=>({...item,name:`${item.yearName} / ${item.name} — ${item.available} vagas`})),Number(classId))}</select></label><label>Origem<input name="origin" value="Matrícula presencial" required></label></div><div class="actions enrollment-modal-actions enrollment-create-actions"><span class="enrollment-create-hints" aria-hidden="true"><kbd>Enter</kbd> registrar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Registrar matrícula</button></div></form>`;
   document.body.append(dialog);
   enhanceClassPickers(dialog);
-  dialog.onclick=event=>{if(event.target===dialog)dialog.close();};
-  dialog.querySelector("[data-close-enrollment-create]")?.addEventListener("click",()=>dialog.close());
+  const form = dialog.querySelector("form");
+  const fields = dialog.querySelector(".enrollment-create-fields");
+  const submit = form.querySelector('button[type="submit"]');
+  const {student, schoolClass, origin} = form.elements;
+  const enrollmentFields = [...fields.querySelectorAll("select, input")];
+  const initialValues = enrollmentFields.map(field => field.value);
+  mobileFormSteps(form, [
+    ["Participante", [fields.firstElementChild]],
+    ["Turma e origem", [...fields.children].slice(1)]
+  ], form.querySelector(".enrollment-create-actions"), () => [
+    ["Participante", selectedOptionText(student)], ["Turma", selectedOptionText(schoolClass)], ["Origem", origin.value]
+  ]);
+  const closeEnrollment = async () => {
+    if (mobileRouteScope() && submit.disabled) return;
+    if (mobileRouteScope() && enrollmentFields.some((field, index) => field.value !== initialValues[index])) {
+      const discard = await confirmActionDialog({
+        title: "Descartar alterações?",
+        message: "Os dados desta matrícula ainda não foram registrados.",
+        confirmLabel: "Descartar alterações",
+        cancelLabel: "Continuar editando"
+      });
+      if (!discard) return;
+    }
+    dialog.close();
+  };
+  dialog.onclick = event => {
+    if (event.target !== dialog && !event.target.closest("[data-close-enrollment-create], .modal-cancel")) return;
+    event.stopPropagation();
+    void closeEnrollment();
+  };
+  dialog.oncancel = event => {
+    if (!mobileRouteScope()) return;
+    event.preventDefault();
+    void closeEnrollment();
+  };
   dialog.onclose=()=>dialog.remove();
   showRoutedDialog(dialog,"new","1");
-  dialog.querySelector("form").onsubmit=async event=>{event.preventDefault();try{const raw=Object.fromEntries(new FormData(event.target));await request(`/api/v1/units/${currentUnit}/enrollments`,{method:"POST",body:JSON.stringify({student:Number(raw.student),schoolClass:Number(raw.schoolClass),origin:raw.origin})});dialog.close();toast("Matrícula registrada.");await render();}catch(error){reportError(error);}};
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      const raw = Object.fromEntries(new FormData(form));
+      await request(`/api/v1/units/${currentUnit}/enrollments`, {
+        method: "POST",
+        body: JSON.stringify({student: Number(raw.student), schoolClass: Number(raw.schoolClass), origin: raw.origin})
+      });
+      dialog.close();
+      toast("Matrícula registrada.");
+      await render();
+    } catch (error) {
+      reportError(error);
+    } finally {
+      submit.disabled = false;
+    }
+  };
   dialog.querySelector("select")?.focus({preventScroll:true});
+}
+
+function filterParticipantCards(globalTerm) {
+  const localSearch = $("#app .mobile-participant-search");
+  const tableBody = $("#app .participant-list tbody");
+  if (!localSearch || !tableBody || !mobileRouteScope()) return null;
+  const localTerm = normalizeName(localSearch.querySelector("input").value.trim());
+  let visible = 0;
+  for (const row of tableBody.rows) {
+    if (row.querySelector(".empty-state")) continue;
+    const name = normalizeName(row.cells[0].textContent);
+    row.hidden = !name.includes(localTerm) || !normalizeName(row.textContent).includes(globalTerm);
+    if (!row.hidden) visible++;
+  }
+  localSearch.querySelector("p").hidden = !(localTerm || globalTerm) || visible > 0;
+  return visible;
 }
 
 function setupPageSearch(route) {
@@ -1419,6 +1564,7 @@ function setupPageSearch(route) {
   input.value="";
   results.hidden=true;
   if(!active)return;
+  if(route==="alunos")filterParticipantCards("");
   input.placeholder=route==="alunos"?"Buscar participante, página ou ação...":"Buscar na plataforma...";
   input.setAttribute("aria-label","Buscar na plataforma");
   const scope=mobileRouteScope();
@@ -1451,10 +1597,13 @@ function setupPageSearch(route) {
   const applySearch=async()=>{
     const id=++sequence;
     const term=normalizeName(input.value.trim());
-    let visible=0;
-    for(const row of document.querySelectorAll("#app .table-wrap tbody tr")){
-      row.hidden=Boolean(term)&&!normalizeName(row.textContent).includes(term);
-      if(!row.hidden)visible++;
+    let visible=route==="alunos" ? filterParticipantCards(term) : null;
+    if(visible===null){
+      visible=0;
+      for(const row of document.querySelectorAll("#app .table-wrap tbody tr")){
+        row.hidden=Boolean(term)&&!normalizeName(row.textContent).includes(term);
+        if(!row.hidden)visible++;
+      }
     }
     if(!term){close();status.textContent="";return;}
     const matches=[...actions,...entries].filter(item=>normalizeName(item.label).includes(term)).slice(0,8);
@@ -1547,7 +1696,10 @@ function initMobileSearch() {
   const sheet = $("#mobile-search-sheet");
   const widget = $("#page-search");
   const originalParent = widget.parentElement;
-  const returnWidget = () => originalParent.append(widget);
+  const returnWidget = () => {
+    originalParent.append(widget);
+    if (filterParticipantCards("") !== null) $("#page-search-input").value = "";
+  };
   sheet.addEventListener("close", returnWidget);
   sheet.addEventListener("focusout", event => {
     if (sheet.open && !sheet.contains(event.relatedTarget) && event.relatedTarget) sheet.close();
@@ -2310,7 +2462,7 @@ async function studentsPage() {
     const actions=`<div class="actions page-heading-actions participants-heading-actions"><button type="button" class="icon-action" data-print-participants aria-label="Imprimir lista de participantes" title="Imprimir">${icons.print}</button>${canCreate?`<button type="button" class="participant-new-button" data-open-student-create aria-label="Novo participante" title="Novo participante">${icons.plus}<span>Novo</span></button>`:""}</div>`;
     const createDialog=canCreate?`<dialog id="student-create-dialog" class="enrollment-modal participant-create-dialog" aria-labelledby="student-create-title" aria-describedby="student-create-description"><header class="participant-create-heading"><div><h2 id="student-create-title">Novo participante</h2><small id="student-create-description">Dados iniciais da ficha</small></div><button type="button" class="icon-action" data-close-student-create aria-label="Fechar cadastro">${icons.close}</button></header><form id="student-create-form" class="student-create-form"><div class="enrollment-create-fields"><label>Nome completo *<input name="name" type="text" placeholder="Ex.: Ana Kelly Silva" required></label>${input("birth","Data de nascimento","date",false,'placeholder="dd/mm/aaaa"')}${input("phone","Telefone","tel",false,'placeholder="(00) 90000-0000"')}</div><div class="actions enrollment-create-actions student-create-actions"><span class="participant-create-hints" aria-hidden="true"><kbd>Enter</kbd> cadastrar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Cadastrar participante</button></div></form></dialog>`:"";
     const heading=`<div class="page-heading participants-page-heading"><div><h1>Participantes <span class="page-heading-count">${students.length}</span></h1></div>${actions}</div>`;
-    return heading+`${filterForm}${table(["Participante","Idade","Contato","Responsável","Ações"],rows)}${createDialog}`;
+    return heading+`${filterForm}${table(["Participante","Idade","Contato","Responsável","Ações"],rows,{wrapperClass:"participant-list"})}${createDialog}`;
   }
   if(detail&&!params().has("edit")) {
     const optional=(permission,path,fallback=[])=>hasPermission(permission)?request(path).catch(()=>fallback):Promise.resolve(fallback);
@@ -2600,7 +2752,8 @@ async function studentDocumentsPage() {
       </div>
       <section class="document-attachment-file" aria-label="Arquivo do documento">
         <div class="document-upload-heading"><span class="document-upload-mark" aria-hidden="true">${icons.upload}</span><div><strong>Adicionar arquivo</strong><small>PDF, imagem ou documento · até 10 MB.</small></div></div>
-        ${fileField("file","Arquivo",{accept:".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx",help:""})}
+        ${fileField("file","Arquivo",{accept:".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"})}
+        ${mobileRouteScope()?fileField("cameraFile","Foto do documento",{required:false,accept:"image/*",capture:"environment"}):""}
       </section>
     </div>
     <div class="actions document-attachment-actions"><button type="submit">Salvar arquivo</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div>
@@ -2872,10 +3025,10 @@ async function diaryPage({embedded=false}={}) {
     const attendance=student.attendance==="P"?"Presente":student.attendance==="F"?"Falta":"—";
     return `<tr data-enrollment="${student.enrollment}"><td>${esc(student.studentName)}</td><td>${grade}</td><td>${attendance}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-entry="${student.enrollment}" data-name="${esc(student.studentName)}" data-grade="${student.grade??""}" data-attendance="${student.attendance||""}" aria-label="Editar nota e presença de ${esc(student.studentName)}" title="Editar nota e presença">${icons.edit}</button><button type="button" class="icon-action danger" data-remove-diary-entry="${student.enrollment}" aria-label="Remover nota e presença de ${esc(student.studentName)}" title="Remover nota e presença">${icons.trash}</button></td></tr>`;
   }).join("");
-  const editableRows=day.students.map(student=>`<tr data-enrollment="${student.enrollment}"><td>${esc(student.studentName)}</td><td class="diary-note"><input form="marks-form" name="grade_${student.enrollment}" data-diary-grade type="number" min="0" max="10" step="0.1" value="${student.grade??""}" ${day.hadClass?"":"disabled hidden"}><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-attendance"><label class="attendance-option"><input form="marks-form" type="checkbox" name="present_${student.enrollment}" data-diary-p ${student.attendance==="P"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>P</span></label><label class="attendance-option"><input form="marks-form" type="checkbox" name="absent_${student.enrollment}" data-diary-f ${student.attendance==="F"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>F</span></label><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-print-col">${esc(planTitle||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-entry="${student.enrollment}" data-name="${esc(student.studentName)}" data-grade="${student.grade??""}" data-attendance="${student.attendance||""}" aria-label="Editar nota e presença de ${esc(student.studentName)}" title="Editar nota e presença">${icons.edit}</button><button type="button" class="icon-action danger" data-remove-diary-entry="${student.enrollment}" aria-label="Remover nota e presença de ${esc(student.studentName)}" title="Remover nota e presença">${icons.trash}</button></td></tr>`).join("");
+  const editableRows=day.students.map(student=>`<tr data-enrollment="${student.enrollment}"><td>${esc(student.studentName)}</td><td class="diary-note"><input form="marks-form" name="grade_${student.enrollment}" aria-label="Nota de ${esc(student.studentName)}" data-diary-grade type="number" inputmode="decimal" min="0" max="10" step="0.1" value="${student.grade??""}" ${day.hadClass?"":"disabled hidden"}><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-attendance"><label class="attendance-option"><input form="marks-form" type="checkbox" name="present_${student.enrollment}" aria-label="Presença de ${esc(student.studentName)}" data-diary-p ${student.attendance==="P"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>P</span></label><label class="attendance-option"><input form="marks-form" type="checkbox" name="absent_${student.enrollment}" aria-label="Falta de ${esc(student.studentName)}" data-diary-f ${student.attendance==="F"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>F</span></label><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-print-col">${esc(planTitle||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-entry="${student.enrollment}" data-name="${esc(student.studentName)}" data-grade="${student.grade??""}" data-attendance="${student.attendance||""}" aria-label="Editar nota e presença de ${esc(student.studentName)}" title="Editar nota e presença">${icons.edit}</button><button type="button" class="icon-action danger" data-remove-diary-entry="${student.enrollment}" aria-label="Remover nota e presença de ${esc(student.studentName)}" title="Remover nota e presença">${icons.trash}</button></td></tr>`).join("");
   const marksBlock=closed
     ? `<section class="diary-closed"><h2>Lançamento concluído</h2>${table(["Aluno","Nota","Presença","Ações"],summaryRows)}</section>`
-    : `<form id="marks-form" data-class="${classId}" data-subject="${subjectId}" data-date="${date}"><div class="diary-table">${table(["Aluno","Nota","Presença","Aula (planejamento)","Ações"],editableRows,{headerClasses:["","","","diary-print-col",""]})}</div><p class="field-hint">Alunos com falta não exigem nota. O lançamento é salvo automaticamente.</p></form>`;
+    : `<form id="marks-form" data-class="${classId}" data-subject="${subjectId}" data-date="${date}">${mobileRouteScope()&&day.students.length?'<div class="mobile-diary-actions"><button type="button" class="button-secondary" data-diary-all-present>Marcar todos como presentes</button><span data-diary-counts role="status"></span></div>':""}<div class="diary-table">${table(["Aluno","Nota","Presença","Aula (planejamento)","Ações"],editableRows,{headerClasses:["","","","diary-print-col",""]})}</div><p class="field-hint">Alunos com falta não exigem nota. O lançamento é salvo automaticamente.</p></form>`;
   const recordRows=records.map(item=>`<tr><td>${item.date?esc(formatDate(item.date)):"—"}</td><td>${esc(item.planTitle||"—")}</td><td>${esc(item.content||"—")}</td><td>${esc(item.homeworkText||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-record="${item.id}" aria-label="Editar registro da aula" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-diary-record="${item.id}" aria-label="Excluir registro da aula" title="Excluir">${icons.trash}</button></td></tr>`).join("");
   const recordTable=`<h2>Registros da aula</h2>${table(["Data","Planejamento","Conteúdo","Tarefa","Ações"],recordRows)}`;
   const recordForm=`<form id="diary-record-form" data-record="${record?.id||""}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-teacher="${record?.teacherId||""}"><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.filter(item=>Number(item.subjectId)===subjectId).map(item=>`<option value="${item.id}" ${Number(record?.planId)===item.id?"selected":""}>${esc(item.title)}</option>`).join("")}</select></label>${textarea("content","Conteúdo realizado",record?.content||"",false,"","Descreva o conteúdo trabalhado...")}${textarea("activities","Atividades",record?.activities||"",false,"","Dinâmicas ou exercícios...")}${textarea("homework","Tarefa de casa",record?.homeworkText||"",false,"","Atividade para casa...")}${textarea("notes","Observações",record?.notes||"",false,"","Notas adicionais da turma...")}</div><div class="actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Salvar registro</button></div></form>`;
@@ -3109,9 +3262,9 @@ async function lessonPlansPanel() {
     ${attachments.length?table(["Arquivo","Tamanho","Ações"],attachmentRows):'<p class="notice">Nenhum arquivo anexado.</p>'}
   </section>`;
   const form = canManage ? `<form class="lesson-plan-editor-form" id="lesson-plan-form" data-plan="${selected?.id||""}" data-attachments="${attachments.length}">
-    <section class="lesson-plan-editor-card"><header><strong>Identificação e vínculo</strong><small>Defina o nível, a turma, a matéria e o período de referência.</small></header>${input("title","Título do planejamento","text",false,value(selected?.title))}<div class="form-grid"><label>Nível *<select name="level" required>${Object.entries(levelLabels).map(([key,label])=>`<option value="${key}" ${selected?.level===key?"selected":""}>${label}</option>`).join("")}</select></label><label>Planejamento superior<select name="parentId">${parentOptions}</select></label><label>Turma *<select name="classId" required>${classOptions}</select></label><label>Matéria *<select name="subjectId" required>${subjectOptions}</select></label><label>Educador *<select name="teacherId" required>${teacherOptions}</select></label><label>Data da aula *<input name="scheduledOn" type="date" required value="${esc(selected?.scheduledOn||"")}"></label><label>Início da referência<input name="referenceStart" type="date" value="${esc(selected?.referenceStart||selected?.startsOn||"")}"></label><label>Fim da referência<input name="referenceEnd" type="date" value="${esc(selected?.referenceEnd||selected?.endsOn||"")}"></label></div></section>
-    <section class="lesson-plan-editor-card"><header><strong>Estrutura pedagógica</strong><small>Descreva o objetivo central e adicione itens pressionando Enter.</small></header>${textarea("objective","Objetivo da aula",selected?.objective||"",true)}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[],{required:true,max:15})}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true,required:true,max:5})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true,required:true,max:10})}${resourceField(materialList,(selected?.materialIds||[]).map(Number))}${textarea("notes","Observações sobre o recurso",selected?.notes||"",true,"field-full")}</section>
-    ${["warmup","creation","sharing","resources","referencesText","provocation","evaluation"].map(name=>`<input type="hidden" name="${name}" value="${esc(selected?.[name]||"")}">`).join("")}${attachmentBlock}<div class="actions lesson-plan-editor-actions"><button type="submit">${selected?"Salvar alterações":"Criar planejamento"}</button></div>
+    <section class="lesson-plan-editor-card" data-lesson-identity><header><strong>Identificação e vínculo</strong><small>Defina o nível, a turma, a matéria e o período de referência.</small></header>${input("title","Título do planejamento","text",false,value(selected?.title))}<div class="form-grid"><label>Nível *<select name="level" required>${Object.entries(levelLabels).map(([key,label])=>`<option value="${key}" ${selected?.level===key?"selected":""}>${label}</option>`).join("")}</select></label><label>Planejamento superior<select name="parentId">${parentOptions}</select></label><label>Turma *<select name="classId" required>${classOptions}</select></label><label>Matéria *<select name="subjectId" required>${subjectOptions}</select></label><label>Educador *<select name="teacherId" required>${teacherOptions}</select></label><label>Data da aula *<input name="scheduledOn" type="date" required value="${esc(selected?.scheduledOn||"")}"></label><label>Início da referência<input name="referenceStart" type="date" value="${esc(selected?.referenceStart||selected?.startsOn||"")}"></label><label>Fim da referência<input name="referenceEnd" type="date" value="${esc(selected?.referenceEnd||selected?.endsOn||"")}"></label></div></section>
+    <section class="lesson-plan-editor-card" data-lesson-pedagogy><header><strong>Estrutura pedagógica</strong><small>Descreva o objetivo central e adicione itens pressionando Enter.</small></header>${textarea("objective","Objetivo da aula",selected?.objective||"",true)}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[],{required:true,max:15})}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true,required:true,max:5})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true,required:true,max:10})}${resourceField(materialList,(selected?.materialIds||[]).map(Number))}${textarea("notes","Observações sobre o recurso",selected?.notes||"",true,"field-full")}</section>
+    ${["warmup","creation","sharing","resources","referencesText","provocation","evaluation"].map(name=>`<input type="hidden" name="${name}" value="${esc(selected?.[name]||"")}">`).join("")}${attachmentBlock}<div class="actions lesson-plan-editor-actions">${selected?"":'<button type="button" class="button-secondary modal-cancel mobile-step-cancel">Cancelar</button>'}<button type="submit">${selected?"Salvar alterações":"Criar planejamento"}</button></div>
   </form>` : "";
   const dialog = "";
   const versionBlock = selected && Array.isArray(versionList) && versionList.length ? `<section class="dashboard-block"><h2>Versões</h2>${table(["Versão","Situação","Criada em"],versionList.map(item=>`<tr><td>v${item.version}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
@@ -3503,6 +3656,8 @@ async function bind(route) {
       lessonDialog.querySelectorAll("[data-tag-field]").forEach(field=>field.inert=true);
     }
     lessonDialog.querySelector("[data-close-lesson-plan]").onclick=closeLesson;
+    const cancelLesson=lessonDialog.querySelector(".mobile-step-cancel");
+    if(cancelLesson)cancelLesson.onclick=event=>{event.stopPropagation();void closeLesson();};
     lessonDialog.oncancel=event=>{event.preventDefault();void closeLesson();};
     showRoutedDialog(lessonDialog,key,params().get(key));
   }
@@ -3931,7 +4086,21 @@ async function bind(route) {
     };
     updateApplicationClasses(applicationForm);
   }
-  const documentForm=$("#document-form"); if(documentForm)documentForm.onsubmit=async event=>{event.preventDefault();try{const raw=new FormData(documentForm);const student=Number(raw.get("student")||documentForm.dataset.student);if(!student)throw new Error("Selecione um participante antes de anexar.");const file=raw.get("file");if(file?.size>10*1024*1024)throw new Error("O limite é 10 MB por arquivo. Envie um arquivo menor.");const multipart=new FormData();multipart.append("data",new Blob([JSON.stringify({documentType:raw.get("documentType"),displayName:raw.get("displayName"),status:raw.get("status"),returnedOn:null,notes:raw.get("notes")||"",enrollment:null})],{type:"application/json"}));multipart.append("file",raw.get("file"));await request(`/api/v1/units/${currentUnit}/students/${student}/documents`,{method:"POST",body:multipart});saved(documentForm);$("#document-dialog")?.close();toast("Documento salvo.");await render();}catch(error){reportError(error);}};
+  const documentForm=$("#document-form");
+  if (documentForm?.elements.cameraFile) {
+    const {file, cameraFile} = documentForm.elements;
+    const selectFile = (current, alternate) => {
+      if (current.files.length) {
+        alternate.value = "";
+        syncFileControl(alternate);
+      }
+      file.required = !cameraFile.files.length;
+      file.closest(".file-field").querySelector("[data-file-label]").textContent = file.required ? "Arquivo *" : "Arquivo";
+    };
+    file.addEventListener("change", () => selectFile(file, cameraFile));
+    cameraFile.addEventListener("change", () => selectFile(cameraFile, file));
+  }
+  if(documentForm)documentForm.onsubmit=async event=>{event.preventDefault();try{const raw=new FormData(documentForm);const student=Number(raw.get("student")||documentForm.dataset.student);if(!student)throw new Error("Selecione um participante antes de anexar.");const cameraFile=raw.get("cameraFile");const file=cameraFile?.size?cameraFile:raw.get("file");if(!file?.size)throw new Error("Escolha um arquivo ou tire uma foto para continuar.");if(file.size>10*1024*1024)throw new Error("O limite é 10 MB por arquivo. Envie um arquivo menor.");const multipart=new FormData();multipart.append("data",new Blob([JSON.stringify({documentType:raw.get("documentType"),displayName:raw.get("displayName"),status:raw.get("status"),returnedOn:null,notes:raw.get("notes")||"",enrollment:null})],{type:"application/json"}));multipart.append("file",file);await request(`/api/v1/units/${currentUnit}/students/${student}/documents`,{method:"POST",body:multipart});saved(documentForm);$("#document-dialog")?.close();toast("Documento salvo.");await render();}catch(error){reportError(error);}};
   document.querySelectorAll("[data-open-document]").forEach(button=>button.onclick=()=>{const dialog=$("#document-dialog");if(!dialog)return;showRoutedDialog(dialog,"modal","novo-documento");dialog.querySelector('[name="student"]')?.focus();});
   document.querySelectorAll("[data-close-document]").forEach(button=>button.onclick=()=>button.closest("dialog")?.close());
   document.querySelectorAll("[data-document-delete]").forEach(button=>button.onclick=async()=>{if(!confirm(`Excluir o documento ${button.dataset.name} deste participante?`))return;try{await request(`/api/v1/units/${currentUnit}/students/${button.dataset.student}/documents/${button.dataset.documentDelete}`,{method:"DELETE"});toast("Documento excluído.");await render();}catch(error){reportError(error);}});
@@ -4111,9 +4280,26 @@ async function bind(route) {
       history.replaceState(null,"",routePath(state.route,query,state.nested));
       activeUrl=currentUrl();
     };
+    const allPresent = marksForm.querySelector("[data-diary-all-present]");
+    const counts = marksForm.querySelector("[data-diary-counts]");
+    const updateDiaryCounts = () => {
+      if (!counts) return;
+      const active = diaryHadClass.value === "true";
+      allPresent.disabled = !active;
+      counts.textContent = active ? `${marksForm.querySelectorAll("[data-diary-p]:checked").length} presentes · ${marksForm.querySelectorAll("[data-diary-f]:checked").length} faltas` : "";
+    };
     marksForm.oninput=()=>{diaryComplete=diaryCanComplete();if(diaryWorkspace)diaryWorkspace.dataset.complete=String(diaryComplete);scheduleDiarySave();};
-    marksForm.onchange=()=>{diaryComplete=diaryCanComplete();if(diaryWorkspace)diaryWorkspace.dataset.complete=String(diaryComplete);scheduleDiarySave();};
+    marksForm.onchange=()=>{updateDiaryCounts();diaryComplete=diaryCanComplete();if(diaryWorkspace)diaryWorkspace.dataset.complete=String(diaryComplete);scheduleDiarySave();};
+    diaryHadClass.addEventListener("change",updateDiaryCounts);
+    if (allPresent) allPresent.onclick = () => {
+      for (const row of rows) {
+        row.querySelector("[data-diary-p]").checked = true;
+        row.querySelector("[data-diary-f]").checked = false;
+      }
+      marksForm.onchange();
+    };
     sync();
+    updateDiaryCounts();
   }
   const diaryRecordPayload=()=>{
     const raw=Object.fromEntries(new FormData(diaryRecordForm));
@@ -5419,8 +5605,38 @@ function enhanceResourceFields(root) {
   }
 }
 
+const mobileModuleRoutes = new Set(["alunos","pessoas","prematriculas","matriculas","historico-unidade",
+  "diario","aulas","registros","revisao","resultados","almoxarifado","materiais","uniformes","documentos-aluno"]);
+
+function enhanceMobileModule(app, route) {
+  app.classList.toggle("mobile-module", mobileModuleRoutes.has(route));
+  if (!mobileRouteScope()) return;
+  if (["almoxarifado","materiais","uniformes","documentos-aluno","matriculas","alunos"].includes(route)) {
+    for (const action of app.querySelectorAll('.row-actions .icon-action[title]')) {
+      const label = document.createElement("span");
+      label.className = "mobile-action-caption";
+      label.setAttribute("aria-hidden","true");
+      label.textContent = action.title;
+      action.classList.add("mobile-labeled-action");
+      action.append(label);
+    }
+  }
+  const filters = app.querySelector("#student-filter");
+  if (filters && app.querySelector(".participant-list")) {
+    const search = document.createElement("div");
+    search.className = "mobile-participant-search";
+    search.innerHTML = '<label>Buscar participante<input type="search" placeholder="Nome" autocomplete="off"></label><p role="status" hidden>Nenhum participante encontrado.</p>';
+    filters.before(search);
+    search.querySelector("input").oninput = () => {
+      const globalInput = $("#mobile-search-sheet[open] #page-search-input");
+      filterParticipantCards(normalizeName(globalInput?.value.trim() || ""));
+    };
+  }
+}
+
 function enhancePage(route) {
   const app=$("#app");
+  enhanceMobileModule(app, route);
   for(const table of app.querySelectorAll(".table-wrap table")) {
     const headers=[...table.querySelectorAll("thead th")].map(header=>header.textContent.trim());
     for(const row of table.querySelectorAll("tbody tr")) {
@@ -5468,6 +5684,42 @@ function enhancePage(route) {
   enhanceSubjectPicker(app);
   enhanceTagFields(app);
   enhanceResourceFields(app);
+  const studentEditor = app.querySelector("#student-form");
+  if (studentEditor) {
+    const panels = [...studentEditor.querySelectorAll(":scope > details")];
+    const actions = studentEditor.querySelector(":scope > .actions") || document.createElement("div");
+    if (!actions.isConnected && mobileRouteScope()) {
+      actions.className = "actions";
+      studentEditor.append(actions);
+    }
+    if (panels.length > 1) mobileFormSteps(studentEditor,
+      panels.map(panel => [panel.querySelector("summary").textContent, [panel]]), actions);
+  }
+  const lessonEditor = app.querySelector('#lesson-plan-form:not([data-plan=""])');
+  const newLesson = app.querySelector('#lesson-plan-form[data-plan=""]');
+  if (newLesson && mobileRouteScope()) {
+    const identity = newLesson.querySelector("[data-lesson-identity]");
+    const pedagogy = newLesson.querySelector("[data-lesson-pedagogy]");
+    const attachments = newLesson.querySelector(".lesson-attachments");
+    const goals = [
+      pedagogy?.querySelector("header"),
+      newLesson.elements.objective?.closest("label"),
+      pedagogy?.querySelector('[data-tag-field="bnccSkills"]')
+    ];
+    if (identity && pedagogy && attachments && goals.every(field => field?.parentElement === pedagogy)) {
+      const method = [...pedagogy.children].filter(field => !goals.includes(field));
+      mobileFormSteps(newLesson, [
+        ["Identificação e vínculo", [identity]], ["Objetivos e habilidades", goals],
+        ["Metodologia, atividades e anexos", [...method, attachments]]
+      ], newLesson.querySelector(".lesson-plan-editor-actions"), () => [
+        ["Título", newLesson.elements.title.value],
+        ["Turma", selectedOptionText(newLesson.elements.classId)],
+        ["Matéria", selectedOptionText(newLesson.elements.subjectId)],
+        ["Data da aula", formatDate(newLesson.elements.scheduledOn.value)]
+      ], pedagogy);
+    }
+  }
+  if (lessonEditor && mobileRouteScope()) lessonEditor.classList.add("mobile-lesson-detail");
   const trackDirtyForm=event=>{const form=event.target.form;if(form&&form.dataset.noReturn!=="true"&&!form.classList.contains("filter-panel")&&!form.hasAttribute("data-secondary-action"))dirtyForms.add(form);};
   app.oninput=trackDirtyForm;
   app.onchange=trackDirtyForm;

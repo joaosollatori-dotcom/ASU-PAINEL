@@ -1847,6 +1847,218 @@ test('aluno consulta notas e frequência pela barra inferior',async()=>{
   await page.waitForURL('**/inicio?view=notas&materia=50');
 });
 
+test('Fase 3 filtra cartões de participantes e registra matrícula em três etapas no toque',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage({...mobileGatingViewport,viewport:{width:800,height:820}});
+  await open('alunos');
+  const search=page.getByRole('searchbox',{name:'Buscar participante'});
+  await search.fill('ninguém');
+  await page.getByRole('status').filter({hasText:'Nenhum participante encontrado.'}).waitFor();
+  await search.fill('Nome igual');
+  const card=page.locator('#app tbody tr:visible').first();
+  assert.equal(await card.evaluate(row=>getComputedStyle(row).display),'grid');
+  await page.locator('#mobile-topbar-search').tap();
+  await page.locator('#page-search-input').fill('ninguém');
+  assert.equal(await card.count(),0);
+  await page.getByRole('button',{name:'Fechar busca'}).tap();
+  await card.waitFor();
+  assert.equal(await search.inputValue(),'Nome igual');
+  await page.setViewportSize(mobileGatingViewport.viewport);
+  await open('matriculas');
+  await page.getByRole('button',{name:'Nova matrícula'}).tap();
+  const dialog=page.locator('#enrollment-create-card[open]');
+  const step=dialog.locator('.mobile-step-heading');
+  const advance=dialog.getByRole('button',{name:'Avançar'});
+  assert.match(await step.textContent(),/Etapa 1 de 3/);
+  await advance.tap();
+  assert.match(await step.textContent(),/Etapa 1 de 3/);
+  await dialog.locator('[name="student"]').selectOption('2');
+  await advance.tap();
+  assert.equal(await dialog.getByRole('button',{name:'Cancelar',exact:true}).isVisible(),true);
+  await dialog.locator('[name="schoolClass"]').selectOption('20');
+  await advance.tap();
+  assert.match(await step.textContent(),/Etapa 3 de 3/);
+  assert.match(await dialog.locator('.mobile-step-review').innerText(),/Nome igual.*Grupo/s);
+  await dialog.getByRole('button',{name:'Voltar'}).tap();
+  assert.equal(await dialog.locator('[name="schoolClass"]').inputValue(),'20');
+  await advance.tap();
+  await dialog.getByRole('button',{name:'Registrar matrícula'}).tap();
+  await page.getByText('Matrícula registrada.',{exact:true}).waitFor();
+  const record=writes.find(item=>item.path.endsWith('/enrollments'));
+  assert.deepEqual(JSON.parse(record.body),{student:2,schoolClass:20,origin:'Matrícula presencial'});
+});
+
+test('Fase 3 confirma o descarte de nova matrícula alterada no mobile',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(mobileGatingViewport);
+  await open('matriculas');
+  const newEnrollment=page.getByRole('button',{name:'Nova matrícula'});
+  const dialog=page.locator('#enrollment-create-card[open]');
+  const cancel=dialog.getByRole('button',{name:'Cancelar',exact:true});
+  const confirmation=page.getByRole('dialog',{name:'Descartar alterações?'});
+  await newEnrollment.tap();
+  await dialog.locator('[name="student"]').selectOption('2');
+  await dialog.getByRole('button',{name:'Avançar'}).tap();
+  await cancel.tap();
+  await confirmation.getByRole('button',{name:'Continuar editando'}).tap();
+  assert.match(await dialog.locator('.mobile-step-heading').textContent(),/Etapa 2 de 3/);
+  assert.equal(await dialog.locator('[name="student"]').inputValue(),'2');
+  await page.keyboard.press('Escape');
+  await confirmation.getByRole('button',{name:'Descartar alterações'}).tap();
+  await dialog.waitFor({state:'detached'});
+  await page.waitForURL('**/matriculas');
+  assert.equal(writes.some(write=>write.path.endsWith('/enrollments')),false);
+  await newEnrollment.tap();
+  await cancel.tap();
+  await dialog.waitFor({state:'detached'});
+  assert.equal(await confirmation.count(),0);
+});
+
+test('Fase 3 mantém os dados e o salvamento automático na ficha mobile',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/students/2',async route=>{
+    if(route.request().method()!=='PUT')return route.fallback();
+    await route.fulfill({json:applicationStudentDetail});
+  });
+  await open('alunos?student=2&edit=1');
+  const form=page.locator('#student-form');
+  const step=form.locator('.mobile-step-heading');
+  const name=form.locator('[name="name"]');
+  const street=form.locator('[name="street"]');
+  assert.match(await step.textContent(),/Etapa 1 de \d+ · Identificação do aluno/);
+  assert.equal(await street.isVisible(),false);
+  const autosave=page.waitForResponse(response=>response.ok()&&response.request().method()==='PUT'&&response.url().endsWith('/students/2'));
+  await name.fill('Participante editado no celular');
+  await form.getByRole('button',{name:'Avançar'}).tap();
+  assert.match(await step.textContent(),/Etapa 2 de \d+ · Endereço/);
+  assert.equal(await name.isVisible(),false);
+  assert.equal(await street.isVisible(),true);
+  assert.equal((await autosave).request().postDataJSON().name,'Participante editado no celular');
+  await form.getByRole('button',{name:'Voltar'}).tap();
+  assert.equal(await name.inputValue(),'Participante editado no celular');
+});
+
+test('Fase 3 registra presença e valida nota no diário mobile',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{kind:'TEACHER',classes:[{id:20}],subjects:[{id:50}]}}));
+  await page.route(/\/api\/v1\/units\/1\/classes\/20\/diary(?:\?.*)?$/,async route=>{
+    if(route.request().method()==='PUT')writes.push({path:'/diary',body:route.request().postData()});
+    await route.fulfill({json:{date:'2026-03-01',subject:50,hadClass:true,students:[{enrollment:30,studentName:'Nome igual',grade:null,attendance:null}]}});
+  });
+  await open('diario?class=20&subject=50&date=2026-03-01');
+  await page.getByRole('button',{name:'Marcar todos como presentes'}).tap();
+  await page.locator('[data-diary-counts]').filter({hasText:'1 presentes'}).waitFor();
+  const grade=page.getByRole('spinbutton',{name:'Nota de Nome igual'});
+  assert.equal(await grade.getAttribute('inputmode'),'decimal');
+  await grade.fill('11');
+  assert.equal(await grade.evaluate(input=>input.validity.rangeOverflow),true);
+  await grade.fill('8');
+  await page.locator('#diary-autosave:not([hidden])').waitFor({state:'attached'});
+  assert.deepEqual(JSON.parse(writes.find(item=>item.path==='/diary').body).entries,[{enrollment:30,grade:8,attendance:'P'}]);
+});
+
+test('Fase 3 divide o planejamento mobile e preserva os dados ao voltar',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/people',route=>route.fulfill({json:[{id:70,name:'Educador Teste',category:'Professor'}]}));
+  await open('aulas?new=1');
+  const form=page.locator('#lesson-plan-form');
+  const step=form.locator('.mobile-step-heading');
+  const pedagogy=form.locator('[data-lesson-pedagogy]');
+  const cancel=form.getByRole('button',{name:'Cancelar',exact:true});
+  assert.match(await step.textContent(),/Etapa 1 de 4/);
+  assert.equal(await pedagogy.isVisible(),false);
+  await form.locator('[name="title"]').fill('Planejamento por etapas');
+  await form.locator('[name="classId"]').selectOption('20');
+  await form.locator('[name="subjectId"]').selectOption('50');
+  await form.locator('[name="teacherId"]').selectOption('70');
+  await form.locator('[name="scheduledOn"]').fill('2026-12-12');
+  await form.getByRole('button',{name:'Avançar'}).tap();
+  assert.match(await step.textContent(),/Etapa 2 de 4/);
+  assert.equal(await cancel.isVisible(),true);
+  assert.equal(await pedagogy.isVisible(),true);
+  await form.locator('[name="objective"]').fill('Praticar leitura musical');
+  const skills=form.locator('[data-tag-field="bnccSkills"] .tag-entry-input');
+  await skills.fill('EF05MA01');
+  await skills.press('Enter');
+  await form.getByRole('button',{name:'Avançar'}).tap();
+  assert.match(await step.textContent(),/Etapa 3 de 4/);
+  await cancel.tap();
+  const confirmation=page.getByRole('dialog',{name:'Descartar alterações?'});
+  await confirmation.getByRole('button',{name:'Continuar editando'}).tap();
+  assert.match(await step.textContent(),/Etapa 3 de 4/);
+  for(const [key,value] of [['methodology','Prática guiada'],['activities','Leitura pela turma']]){
+    const entry=form.locator(`[data-tag-field="${key}"] .tag-entry-input`);
+    await entry.fill(value);
+    await entry.press('Enter');
+  }
+  await form.locator('[name="notes"]').fill('Levar material impresso');
+  await form.getByRole('button',{name:'Avançar'}).tap();
+  assert.match(await step.textContent(),/Etapa 4 de 4/);
+  assert.equal(await pedagogy.isVisible(),false);
+  assert.match(await form.locator('.mobile-step-review').innerText(),/Planejamento por etapas/);
+  await form.getByRole('button',{name:'Voltar'}).tap();
+  assert.equal(await form.locator('.lesson-attachments').isVisible(),true);
+});
+
+test('Fase 3 mantém Cancelar quando o planejamento mobile abre sem etapas',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage(mobileGatingViewport);
+  await page.route('**/app.js?*',async route=>{
+    const response=await route.fetch();
+    const content=await response.text();
+    assert.ok(content.includes(' data-lesson-pedagogy>'));
+    await route.fulfill({response,body:content.replace(' data-lesson-pedagogy>','>')});
+  });
+  await open('aulas?new=1');
+  const form=page.locator('#lesson-plan-form');
+  assert.equal(await form.locator('.mobile-step-heading').count(),0);
+  assert.equal(await form.locator('[name="objective"]').isVisible(),true);
+  await form.getByRole('button',{name:'Cancelar',exact:true}).tap();
+  await page.locator('#lesson-plan-dialog[open]').waitFor({state:'detached'});
+  await page.waitForURL('**/aulas');
+});
+
+test('Fase 3 mostra rótulos de estoque e uniformes no toque',async()=>{
+  authProfiles=[{...teacherProfile,code:'STOCK'}];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/uniforms',route=>route.fulfill({json:[{
+    id:1,studentName:'Nome igual',item:'Camiseta',size:'M',quantity:1,status:'Solicitado'
+  }]}));
+  await open('uniformes');
+  const label=page.locator('[data-uniform-status] .mobile-action-caption');
+  await label.waitFor();
+  assert.equal(await label.textContent(),'Entregar');
+  assert.ok((await label.locator('..').boundingBox()).height>=44);
+  await open('almoxarifado?tab=materiais');
+  const material=page.locator('[data-delete-item] .mobile-action-caption');
+  await material.waitFor();
+  assert.equal(await material.textContent(),'Excluir');
+});
+
+test('Fase 3 anexa foto da câmera ou arquivo do aparelho em documentos',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(mobileGatingViewport);
+  await open('documentos-aluno?student=2');
+  await page.getByRole('button',{name:'Anexar novo documento',exact:true}).tap();
+  const form=page.locator('#document-form');
+  const file=form.locator('[name="file"]');
+  const photo=form.locator('[name="cameraFile"]');
+  assert.equal(await photo.getAttribute('capture'),'environment');
+  await file.setInputFiles({name:'rascunho.pdf',mimeType:'application/pdf',buffer:Buffer.from('documento')});
+  await photo.setInputFiles({name:'foto-doc.jpg',mimeType:'image/jpeg',buffer:Buffer.from('foto')});
+  assert.equal(await file.evaluate(input=>input.files.length),0);
+  await form.locator('[name="documentType"]').fill('Identificação');
+  await form.locator('[name="displayName"]').fill('Documento fotografado');
+  await form.getByRole('button',{name:'Salvar arquivo',exact:true}).tap();
+  await page.getByText('Documento salvo.',{exact:true}).waitFor();
+  const record=writes.find(item=>item.path.endsWith('/students/2/documents'));
+  assert.match(record.body,/filename="foto-doc.jpg"/);
+  assert.doesNotMatch(record.body,/rascunho.pdf/);
+});
+
 test('PWA abre os arquivos da interface offline sem armazenar respostas da API',async()=>{
   await open('inicio');
   await page.waitForFunction(()=>navigator.serviceWorker.controller);
@@ -2224,7 +2436,12 @@ test('calendário cria eventos por Enter, edita e separa horários em aba',async
   assert.equal(await scheduleDialog.locator('[name="classId"]').inputValue(),'20');
   assert.equal(await scheduleDialog.locator('[name="subjectId"]').inputValue(),'50');
   await scheduleDialog.locator('[name="room"]').fill('Sala 3');
-  await scheduleDialog.locator('#schedule-form button[type="submit"]').click();
+  await Promise.all([
+    page.waitForResponse(response=>response.request().method()==='PUT' &&
+      new URL(response.url()).pathname.endsWith('/academic/schedules/80')),
+    scheduleDialog.locator('#schedule-form button[type="submit"]').click()
+  ]);
+  await scheduleDialog.waitFor({state:'hidden'});
   await page.waitForFunction(()=>document.querySelector('#toast').textContent==='Horário salvo.');
   assert.ok(writes.some(item=>item.path.endsWith('/academic/schedules/80')&&item.body.includes('Sala 3')));
   await page.locator('[data-delete-schedule="80"]').click();

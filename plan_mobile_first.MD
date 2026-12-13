@@ -1,6 +1,6 @@
 # Plano — NOW mobile-first
 
-Objetivo: transformar o NOW (Painel ASU) em um produto mobile-first, em que cada perfil vê, em telas pequenas, apenas o que usa no dia a dia. O desktop mantém a superfície completa. Este plano será executado por um agente: siga as fases em ordem, um PR por módulo, e trate a Fase 0 como fonte de verdade do escopo.
+Objetivo: transformar o NOW (Painel ASU) em um produto mobile-first, em que cada perfil vê, em telas pequenas, apenas o que usa no dia a dia. O desktop mantém a superfície completa. Este plano será executado por um agente: siga as fases em ordem, com um PR por fase, e trate a Fase 0 como fonte de verdade do escopo.
 
 ## Estado atual (levantado em dezembro/2026)
 
@@ -59,7 +59,7 @@ Perfis não listados explicitamente recebem o comportamento padrão: visão gera
 - A home do professor considera atrasado um diário sem registro de uma aula agendada em um dia anterior no fuso `America/Sao_Paulo`, não cancelada, para matéria com notas e turma com matrícula ativa. A home do aluno mostra eventos. Comunicados dependem de um módulo e uma API próprios, ainda indisponíveis.
 - **Base da PWA junto com o shell** (não deixar para depois): `manifest.webmanifest` com nome, ícones (incluindo 512px) e tema; service worker que cachearia o shell (HTML, CSS, JS, ícones) com estratégia network-first para HTML e assets versionados, para o app abrir offline em tela cheia com ícone próprio. O cache do service worker precisa respeitar a convenção de `?v=` do `AGENTS.md` (versão nova = cache novo). Dados da API continuam sempre da rede nesta fase.
 
-## Fase 3 — Adaptação dos módulos prioritários (~2–3 semanas, um PR por módulo)
+## Fase 3 — Adaptação dos módulos prioritários (~2–3 semanas, um PR para a fase)
 
 Ordem por valor de uso diário:
 
@@ -68,7 +68,7 @@ Ordem por valor de uso diário:
 3. **Almoxarifado/Uniformes** — ações de ícone precisam de rótulos legíveis no toque.
 4. **Documentos** — upload de foto/arquivo com `input capture` (câmera do celular).
 
-Padrões por módulo: tabela → cartões (padrão já existente no estoque), validação de formulários no toque, um PR por módulo com testes.
+Padrões por módulo: tabela → cartões (padrão já existente no estoque), validação de formulários no toque e testes por módulo.
 
 ## Fase 4 — Testes e proteção contra regressão (~3–4 dias)
 
@@ -93,6 +93,7 @@ Refinamento da base de PWA criada na Fase 2:
 
 ## Convenções de execução
 
+- Abrir um PR exclusivo para cada fase. A fase seguinte começa após o merge e o fechamento do PR anterior na `main`.
 - Seguir `AGENTS.md` na íntegra (mensagens em pt-BR, sem rótulos "(opcional)", atualização de `?v=`, etc.).
 - Features e mudanças complexas vão por PR; correções pequenas podem ir direto à `main`.
 - Cada fase termina com `npm run typecheck`, `npm test` e, quando tocar frontend, `npm run test:browser`.
