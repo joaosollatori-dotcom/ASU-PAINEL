@@ -5,6 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 let server,browser,page,base,writes,errors,requireLogin=false,passwordOnly=false,authPermissions=null,authProfiles=null,accessRequestsFixture=[],accessApprovalFixture=null,preEnrollmentsFixture=[];
+let pwaApi=null,pwaVersion=null,pwaRequests=[];
 const authFixture={userId:'00000000-0000-0000-0000-000000000001',name:'Teste',email:'teste@asu.local',units:[{id:1,name:'Unidade A'},{id:2,name:'Unidade B'}],selectedUnit:1,permissions:['*'],profiles:[{id:0,code:'NETWORK_ADMIN',name:'Administrador do sistema',scope:'REDE',rank:100,description:''}]};
 const people=[{id:1,unit:1,name:'Nome igual',birth:'2010-01-02',category:'Aluno',phone:'',email:''},{id:2,unit:1,name:'Nome igual',birth:'2011-03-04',category:'Aluno',phone:'',email:''}];
 const years=[{id:10,unit:1,name:'2026',minGrade:6,minAttendance:75},{id:11,unit:1,name:'2027',minGrade:6,minAttendance:75}];
@@ -14,19 +15,42 @@ const applicationStudentDetail={student:{...applicationStudent,rgIssuer:'SSP',rg
 const enrollment={id:30,unit:1,student:2,studentName:'Nome igual',schoolClass:20,className:'Grupo A',year:10,yearName:'2026',origin:'Presencial',status:'Ativa',documentStatus:'Pendente',notes:'Preservar',financialStatus:'Não informado'};
 const doc={id:40,student:2,documentType:'Identificação',displayName:'Documento',fileName:'arquivo.pdf',sizeBytes:100,version:1,status:'Entregue',notes:'Preservar',enrollment:30};
 before(async()=>{
-  server=http.createServer((req,res)=>{const name=!path.extname(req.url.split('?')[0])?'index.html':req.url.split('?')[0].slice(1);const file=path.join(__dirname,'..','public',name);if(!fs.existsSync(file)){res.writeHead(404).end();return;}const mime={'.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};res.setHeader('Content-Type',mime[path.extname(name)]||'text/html');res.end(fs.readFileSync(file));});
+  server=http.createServer((req,res)=>{
+    const url=new URL(req.url,'http://localhost');
+    if(pwaApi){
+      pwaRequests.push({method:req.method,url:req.url});
+      if(url.pathname.startsWith('/api/v1/')){
+        const response=pwaApi(req,url);
+        if(response===null){req.socket.destroy();return;}
+        res.writeHead(response.status||200,{'Content-Type':response.type||'application/json'});
+        res.end(response.raw??JSON.stringify(response.body));
+        return;
+      }
+    }
+    const name=path.extname(url.pathname)?url.pathname.slice(1):'index.html';
+    const file=path.join(__dirname,'..','public',name);
+    if(!fs.existsSync(file)){res.writeHead(404).end();return;}
+    const mime={'.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};
+    res.setHeader('Content-Type',mime[path.extname(name)]||'text/html');
+    const contents=fs.readFileSync(file);
+    res.end(name==='index.html'&&pwaVersion
+      ? contents.toString().replace(/(\/app\.js\?v=)[^"]+/, `$1${pwaVersion}`)
+      : contents);
+  });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base=`http://127.0.0.1:${server.address().port}`;
   browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
 });
 after(async()=>{await browser?.close();server?.close();});
 beforeEach(async()=>{
   writes=[];errors=[];requireLogin=false;passwordOnly=false;authPermissions=null;authProfiles=null;accessRequestsFixture=[];accessApprovalFixture=null;preEnrollmentsFixture=[];
+  pwaApi=null;pwaVersion=null;pwaRequests=[];
   await createPage();
 });
 async function createPage(options){
   if(page)await page.close();
-  page=await browser.newPage(options);
+  page=await browser.newPage({serviceWorkers:'block',...options});
   page.on('pageerror',error=>errors.push(error.message));
+  if(options?.serviceWorkers==='allow')return;
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),url=new URL(req.url()),endpoint=url.pathname,unit=Number(endpoint.split('/')[4]);
     let body={};try{body=req.postData()?JSON.parse(req.postData()):{};}catch{}
@@ -2214,28 +2238,272 @@ test('Fase 3 anexa foto da câmera ou arquivo do aparelho em documentos',async()
   assert.doesNotMatch(record.body,/rascunho.pdf/);
 });
 
-test('PWA abre os arquivos da interface offline sem armazenar respostas da API',async()=>{
-  await open('inicio');
+function pwaResponse(req,url) {
+  if(url.pathname==='/api/v1/auth/me')return {body:{...authFixture,profiles:[secretaryProfile]}};
+  if(url.pathname==='/api/v1/units')return {body:authFixture.units};
+  if(url.pathname.endsWith('/portal'))return {body:{kind:'SECRETARY',counts:{students:2}}};
+  if(url.pathname.endsWith('/students')&&req.method==='GET')return {body:people};
+  return {body:[]};
+}
+
+async function openPwa(route='inicio',api=pwaResponse) {
+  pwaApi=api;
+  await createPage({...mobileGatingViewport,serviceWorkers:'allow'});
+  await open(route);
+  await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
   await page.waitForFunction(()=>navigator.serviceWorker.controller);
+}
+
+async function waitForPwaData(pathname,text) {
+  await page.waitForFunction(async ({pathname,text})=>{
+    const session=JSON.parse(localStorage.getItem('now-offline-session'));
+    if(!session)return false;
+    const cache=await caches.open('now-api-'+session.key);
+    const key=(await cache.keys()).find(request=>new URL(request.url).pathname===pathname);
+    const response=key&&await cache.match(key);
+    return Boolean(response?.headers.get('X-Now-Cache')&&(await response.text()).includes(text));
+  },{pathname,text});
+}
+
+test('PWA reabre o shell e navega entre telas visitadas sem conexão',async()=>{
+  await openPwa('alunos');
+  await waitForPwaData('/api/v1/units/1/students','Nome igual');
+  const nav=page.getByRole('navigation',{name:'Navegação inferior'});
+  await nav.getByRole('link',{name:'Início',exact:true}).tap();
+  await page.getByRole('heading',{name:'Visão geral'}).waitFor();
+  await waitForPwaData('/api/v1/units/1/portal','SECRETARY');
   const urls=await page.evaluate(async()=>{
     const key=(await caches.keys()).find(name=>name.startsWith('now-shell-'));
     return (await (await caches.open(key)).keys()).map(request=>new URL(request.url).pathname);
   });
-  assert.ok(urls.includes('/index.html') && urls.includes('/now-icon-512.png') && urls.includes('/now-icon-maskable-512.png') && urls.includes('/app.js'));
+  assert.ok(urls.includes('/index.html')&&urls.includes('/now-icon-512.png')&&urls.includes('/now-icon-maskable-512.png')&&urls.includes('/app.js'));
   assert.equal(urls.some(url=>url.startsWith('/api/')),false);
-  const blockApi=route=>route.abort('internetdisconnected');
-  await page.route('**/api/v1/**',blockApi);
   await page.context().setOffline(true);
-  const response=await page.goto(base+'/inicio');
+  const response=await page.reload();
   assert.equal(response.fromServiceWorker(),true);
-  await page.locator('#offline-shell-notice').waitFor();
-  await page.locator('#login-form').waitFor();
-  await page.unroute('**/api/v1/**',blockApi);
+  await page.getByRole('heading',{name:'Sem conexão agora'}).waitFor();
+  assert.equal(await nav.isVisible(),false);
+  assert.equal(await page.getByText('Nome igual',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Continuar offline'}).tap();
+  await page.getByRole('heading',{name:'Visão geral'}).waitFor();
+  await nav.getByRole('link',{name:'Participantes'}).tap();
+  await page.getByRole('row').filter({hasText:'Nome igual'}).first().waitFor();
+  await page.clock.setFixedTime(Date.now()+24*60*60*1000+1_000);
+  await page.reload();
+  await page.getByRole('heading',{name:'Sem conexão agora'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Continuar offline'}).count(),0);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('now-offline-session')),null);
+  assert.deepEqual(errors,[]);
+});
+
+test('PWA sinaliza apenas dados antigos e revalida as leituras ao reconectar',async()=>{
+  await openPwa('alunos');
+  const pathname='/api/v1/units/1/students';
+  await waitForPwaData(pathname,'Nome igual');
+  await page.context().setOffline(true);
+  await page.reload();
+  await page.getByRole('button',{name:'Continuar offline'}).tap();
+  const notice=page.locator('#offline-shell-notice');
+  await page.getByRole('row').filter({hasText:'Nome igual'}).first().waitFor();
+  assert.doesNotMatch(await notice.textContent(),/Exibindo dados salvos/);
+
+  await page.clock.setFixedTime(Date.now()+61_000);
+  await page.reload();
+  await page.getByRole('button',{name:'Continuar offline'}).tap();
+  await page.getByRole('row').filter({hasText:'Nome igual'}).first().waitFor();
+  await notice.filter({hasText:'Exibindo dados salvos'}).waitFor();
+
+  pwaApi=(req,url)=>url.pathname===pathname
+    ? {body:[{...people[0],name:'Participante atualizado'}]}
+    : pwaResponse(req,url);
   await page.context().setOffline(false);
   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
-  await page.getByRole('heading',{name:'Visão geral'}).waitFor();
-  assert.equal(await page.locator('#offline-shell-notice').isHidden(),true);
+  await page.getByRole('row').filter({hasText:'Participante atualizado'}).waitFor();
+  await waitForPwaData(pathname,'Participante atualizado');
+  await notice.waitFor({state:'hidden'});
+
+  pwaApi=(req,url)=>url.pathname===pathname
+    ? {body:[{...people[0],name:'Participante revalidado'}]}
+    : pwaResponse(req,url);
+  const saved=await page.evaluate(async pathname=>{
+    const session=JSON.parse(localStorage.getItem('now-offline-session'));
+    const response=await fetch(pathname,{headers:{'X-Now-Offline-Session':session.key,'X-ASU-Unit':'1'}});
+    return {savedAt:Number(response.headers.get('X-Now-Cache')),body:await response.json()};
+  },pathname);
+  assert.ok(saved.savedAt>0);
+  assert.equal(saved.body[0].name,'Participante atualizado');
+  await waitForPwaData(pathname,'Participante revalidado');
   assert.deepEqual(errors,[]);
+});
+
+test('PWA mostra uma tela de nova tentativa quando a rede falha sem cache',async()=>{
+  authProfiles=[secretaryProfile];
+  const unavailable=route=>route.abort('internetdisconnected');
+  await page.route('**/api/v1/auth/me',unavailable);
+  await open('inicio');
+  await page.getByRole('heading',{name:'Sem conexão agora'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Continuar offline'}).count(),0);
+  assert.equal(await page.evaluate(()=>navigator.onLine),true);
+  await page.unroute('**/api/v1/auth/me',unavailable);
+  await page.getByRole('button',{name:'Tentar novamente'}).click();
+  await page.getByRole('heading',{name:'Visão geral'}).waitFor();
+  assert.deepEqual(errors,[]);
+});
+
+test('PWA mantém uma mutação offline sem gravar e distingue uma tela ainda não visitada',async()=>{
+  await openPwa('alunos');
+  await waitForPwaData('/api/v1/units/1/students','Nome igual');
+  await page.context().setOffline(true);
+  await page.getByRole('button',{name:'Novo participante'}).tap();
+  const form=page.locator('#student-create-form');
+  await form.locator('[name="name"]').fill('Novo cadastro offline');
+  await form.getByRole('button',{name:'Cadastrar participante'}).tap();
+  await page.locator('#toast').filter({hasText:'Nada foi gravado'}).waitFor({state:'attached'});
+  assert.equal(pwaRequests.some(request=>request.method==='POST'),false);
+  await form.getByRole('button',{name:'Cancelar'}).tap();
+  await page.getByRole('navigation',{name:'Navegação inferior'}).getByRole('link',{name:'Matrículas',exact:true}).tap();
+  await page.getByRole('heading',{name:'Sem conexão agora'}).waitFor();
+  await page.getByRole('button',{name:'Tentar novamente'}).waitFor();
+  assert.deepEqual(errors,[]);
+});
+
+test('PWA sinaliza carregamento parcial e atualiza a tela quando a conexão volta',async()=>{
+  let eventResponse={status:503,body:{message:'Eventos indisponíveis'}};
+  await openPwa('inicio',(req,url)=>{
+    if(url.pathname==='/api/v1/auth/me')return {body:{...authFixture,profiles:[{...teacherProfile,code:'STUDENT'}]}};
+    if(url.pathname.endsWith('/portal'))return {body:{kind:'STUDENT',subjects:[{id:1,name:'Teatro'}]}};
+    if(url.pathname.endsWith('/events'))return eventResponse;
+    return pwaResponse(req,url);
+  });
+  await waitForPwaData('/api/v1/units/1/portal','Teatro');
+  eventResponse=null;
+  await page.context().setOffline(true);
+  await page.reload();
+  await page.getByRole('button',{name:'Continuar offline'}).tap();
+  await page.getByText('Teatro',{exact:true}).waitFor();
+  const notice=page.locator('#offline-shell-notice');
+  await notice.filter({hasText:'Alguns dados desta tela estão indisponíveis.'}).waitFor();
+  eventResponse={body:[{id:1,title:'Mostra de teatro',startsAt:'2099-06-01T12:00:00Z'}]};
+  await page.context().setOffline(false);
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.getByText('Mostra de teatro',{exact:true}).waitFor();
+  await notice.waitFor({state:'hidden'});
+  assert.deepEqual(errors,[]);
+});
+
+test('PWA guarda apenas respostas JSON válidas e isola dados por unidade',async()=>{
+  await openPwa('alunos');
+  await waitForPwaData('/api/v1/units/1/students','Nome igual');
+  pwaApi=(req,url)=>{
+    if(url.pathname.endsWith('/erro'))return {status:500,body:{message:'Erro'}};
+    if(url.pathname.endsWith('/html'))return {type:'text/html',raw:'<p>Indisponível</p>'};
+    if(url.pathname.endsWith('/json-invalido'))return {raw:'{incompleto'};
+    return pwaResponse(req,url);
+  };
+  const status=await page.evaluate(async()=>{
+    const session=JSON.parse(localStorage.getItem('now-offline-session'));
+    const headers={'X-Now-Offline-Session':session.key,'X-ASU-Unit':'1'};
+    return Promise.all(['erro','html','json-invalido'].map(async endpoint=>(await fetch('/api/v1/'+endpoint,{headers})).status));
+  });
+  assert.deepEqual(status,[500,200,200]);
+  await page.context().setOffline(true);
+  const cached=await page.evaluate(async()=>{
+    const session=JSON.parse(localStorage.getItem('now-offline-session'));
+    const read=(path,unit)=>fetch(path,{headers:{'X-Now-Offline-Session':session.key,'X-ASU-Unit':unit}})
+      .then(response=>response.headers.has('X-Now-Cache'),()=>false);
+    return Promise.all([
+      read('/api/v1/erro','1'),read('/api/v1/html','1'),read('/api/v1/json-invalido','1'),
+      read('/api/v1/units/1/students','1'),read('/api/v1/units/1/students','2')
+    ]);
+  });
+  assert.deepEqual(cached,[false,false,false,true,false]);
+});
+
+test('PWA descarta o cache privado ao sair da conta',async()=>{
+  await openPwa('alunos');
+  await waitForPwaData('/api/v1/units/1/students','Nome igual');
+  const key=await page.evaluate(()=>'now-api-'+JSON.parse(localStorage.getItem('now-offline-session')).key);
+  await page.getByRole('navigation',{name:'Navegação inferior'}).getByRole('link',{name:'Perfil'}).tap();
+  await page.getByRole('button',{name:'Sair da conta'}).tap();
+  await page.locator('#login-form').waitFor();
+  await page.waitForFunction(async key=>!(await caches.keys()).includes(key),key);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('now-offline-session')),null);
+});
+
+test('PWA instala a nova versão do shell e remove a anterior',async()=>{
+  await openPwa();
+  const oldCache=await page.evaluate(async()=>(await caches.keys()).find(key=>key.startsWith('now-shell-')));
+  pwaVersion='teste-atualizacao';
+  await page.reload();
+  await page.waitForFunction(version=>navigator.serviceWorker.controller?.scriptURL.includes(version),pwaVersion);
+  await page.waitForFunction(async old=>!(await caches.keys()).includes(old),oldCache);
+  assert.ok(pwaRequests.some(request=>request.url==='/app.js?v=teste-atualizacao'));
+  await page.getByRole('heading',{name:'Visão geral'}).waitFor();
+  await page.context().setOffline(true);
+  await page.reload();
+  assert.match(await page.locator('script[src^="/app.js"]').getAttribute('src'),/teste-atualizacao/);
+  await page.getByRole('button',{name:'Continuar offline'}).tap();
+  await page.getByRole('heading',{name:'Visão geral'}).waitFor();
+});
+
+async function simulateInstallPrompt(outcome='accepted') {
+  return page.evaluate(outcome=>{
+    window.installPromptCalls=0;
+    const event=new Event('beforeinstallprompt',{cancelable:true});
+    event.prompt=async()=>{window.installPromptCalls++;};
+    event.userChoice=Promise.resolve({outcome});
+    return !window.dispatchEvent(event);
+  },outcome);
+}
+
+test('PWA oferece instalação da segunda visita em diante e preserva o caminho manual no Perfil',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(mobileGatingViewport);
+  await open('inicio');
+  const banner=page.getByRole('complementary',{name:'Instalar o Now no celular'});
+  assert.equal(await simulateInstallPrompt(),true);
+  assert.equal(await banner.isVisible(),false);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('now-visit-count')),'1');
+  await page.reload();
+  await page.getByRole('heading',{name:'Visão geral'}).waitFor();
+  assert.equal(await simulateInstallPrompt(),true);
+  await banner.waitFor();
+  assert.ok((await banner.getByRole('button',{name:'Instalar',exact:true}).boundingBox()).height>=44);
+  const bannerBounds=await banner.boundingBox();
+  const navBounds=await page.getByRole('navigation',{name:'Navegação inferior'}).boundingBox();
+  assert.ok(bannerBounds.y+bannerBounds.height<=navBounds.y+1);
+  await banner.getByRole('button',{name:'Agora não'}).tap();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('now-install-dismissed')),'1');
+  await page.reload();
+  await page.getByRole('heading',{name:'Visão geral'}).waitFor();
+  await simulateInstallPrompt();
+  assert.equal(await banner.isVisible(),false);
+  await page.getByRole('navigation',{name:'Navegação inferior'}).getByRole('link',{name:'Perfil'}).tap();
+  await page.getByRole('button',{name:'Instalar o app'}).tap();
+  assert.equal(await page.evaluate(()=>window.installPromptCalls),1);
+  await page.locator('#toast').filter({hasText:'Now instalado.'}).waitFor({state:'attached'});
+});
+
+test('PWA oferece instrução manual no iOS e omite o convite em standalone',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage({...mobileGatingViewport,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'});
+  await open('inicio');
+  const banner=page.getByRole('complementary',{name:'Instalar o Now no celular'});
+  assert.equal(await banner.isVisible(),false);
+  await page.reload();
+  await banner.getByText(/Toque em Compartilhar/).waitFor();
+  assert.equal(await banner.getByRole('button',{name:'Instalar',exact:true}).count(),0);
+  await page.addInitScript(()=>{
+    const original=window.matchMedia.bind(window);
+    window.matchMedia=query=>query==='(display-mode: standalone)'
+      ? {matches:true,addEventListener(){}}
+      : original(query);
+  });
+  await page.reload();
+  await page.getByRole('heading',{name:'Visão geral'}).waitFor();
+  await page.evaluate(()=>window.dispatchEvent(new Event('beforeinstallprompt',{cancelable:true})));
+  await simulateInstallPrompt();
+  assert.equal(await banner.isVisible(),false);
 });
 
 test('perfis de acesso mostram apenas os cinco tipos de usuário',async()=>{

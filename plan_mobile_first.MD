@@ -93,6 +93,8 @@ Refinamento da base de PWA criada na Fase 2:
 - Decisão de distribuição (dono do projeto, dezembro/2026): **PWA instalável apenas, sem Play Store e sem TWA**. O empacotamento com Bubblewrap/PWABuilder foi avaliado e descartado por ora; pode ser reaberto no futuro, mas nenhum trabalho desta fase deve depender dele.
 - Critério do prompt de instalação (dono do projeto, dezembro/2026): apresentar a partir da **2ª visita** com uso mobile (shell ativo), nunca na primeira carga; respeitar quem já instalou (modo standalone) e quem dispensou.
 - Prompt de execução desta fase: `docs/CMD_2_FASE_6.md`.
+- Implementação no PR #23. A leitura offline funciona no celular e no desktop quando o aplicativo e a API usam a mesma origem. Com uma API externa configurada em **Conexão com a API**, as leituras dependem da rede. Quando apenas parte dos dados está disponível, o app exibe os dados que conseguiu carregar e sinaliza a limitação na tela.
+- O cache é separado por sessão e unidade. Ao reabrir sem rede, é preciso escolher **Continuar offline** para ver os dados da última sessão validada neste navegador, por até 24 horas após a validação. Essa escolha confirma o uso da cópia local. Em dispositivos compartilhados, **Sair da conta** apaga o cache local da sessão.
 
 ## Convenções de execução
 

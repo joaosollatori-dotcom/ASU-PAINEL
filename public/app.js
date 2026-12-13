@@ -12,6 +12,15 @@ let units = [];
 let unitsLoadedAt = 0;
 const responseCache = new Map();
 const inflightRequests = new Map();
+const offlineSessionKey = "now-offline-session";
+const offlineSessionLifetime = 24 * 60 * 60 * 1000;
+const savedDataMessage = "Exibindo dados salvos — reconecte para atualizar";
+const partialDataMessage = "Alguns dados desta tela estão indisponíveis. Reconecte para atualizar.";
+let networkReads = null;
+let routeReads = null;
+let shellConnectionFailed = false;
+let showingSavedData = false;
+let showingPartialData = false;
 let refreshPromise = null;
 let pendingFormView = null;
 let pendingFormTimer = null;
@@ -36,6 +45,11 @@ const dirtyForms = new Set();
 const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
 const mobileMedia = window.matchMedia("(max-width: 960px)");
 const coarsePointer = window.matchMedia("(pointer: coarse)");
+const standaloneMedia = window.matchMedia("(display-mode: standalone)");
+const visitKey = "now-visit-count";
+const installDismissedKey = "now-install-dismissed";
+let installEvent = null;
+let mobileVisitCounted = false;
 const isMobileSurface = () => mobileMedia.matches && (coarsePointer.matches || navigator.maxTouchPoints > 0);
 const appRoutes = new Set("inicio entrar verificar solicitar-acesso unidades pessoas alunos prematriculas matriculas status historico-unidade documentos-aluno uniformes config-matriculas rematricula anos turmas disciplinas calendario aulas revisao registros eventos galeria diario resultados materiais almoxarifado conexao manutencao perfil usuarios convites solicitacoes perfis permissoes auditoria".split(" "));
 const resolveRoute = (source = location) => {
@@ -679,6 +693,60 @@ function connectionState(text, ok) {
   if(indicator) { indicator.title=text; indicator.style.background=ok?"#15803d":"#b45309"; indicator.setAttribute("aria-label",text); }
 }
 
+class OfflineReadError extends Error {}
+
+function readOfflineSession() {
+  try { return JSON.parse(localStorage.getItem(offlineSessionKey)); }
+  catch { return null; }
+}
+
+function availableOfflineSession() {
+  if (apiBase !== location.origin) return null;
+  const saved = readOfflineSession();
+  if (!saved?.auth?.userId || !saved.key) return null;
+  if (Date.now() - saved.savedAt <= offlineSessionLifetime) return saved;
+  forgetOfflineSession();
+  return null;
+}
+
+function forgetOfflineSession() {
+  const previous = readOfflineSession();
+  try { localStorage.removeItem(offlineSessionKey); } catch {}
+  if (previous?.key && "caches" in window) {
+    void caches.delete(`now-api-${previous.key}`).catch(() => {});
+  }
+  responseCache.clear();
+  unitsLoadedAt = 0;
+}
+
+function rememberOfflineSession(session, newLogin = false) {
+  if (!session?.userId || apiBase !== location.origin || !crypto.randomUUID) return;
+  const previous = readOfflineSession();
+  const scope = ({userId, selectedUnit, permissions, profiles, units, classes}) =>
+    JSON.stringify([userId, selectedUnit, permissions, profiles, units, classes]);
+  const sameScope = previous?.auth && Date.now() - previous.savedAt <= offlineSessionLifetime &&
+    scope(previous.auth) === scope(session);
+  if (previous && (newLogin || !sameScope)) forgetOfflineSession();
+  const key = !newLogin && sameScope ? previous.key : crypto.randomUUID();
+  try { localStorage.setItem(offlineSessionKey, JSON.stringify({key, auth: session, savedAt: Date.now()})); }
+  catch {}
+}
+
+function syncOfflineNotice() {
+  const notice = $("#offline-shell-notice");
+  notice.hidden = !showingSavedData && !showingPartialData && navigator.onLine && !shellConnectionFailed;
+  if (showingSavedData && showingPartialData) notice.textContent = `${savedDataMessage}. ${partialDataMessage}`;
+  else if (showingSavedData) notice.textContent = savedDataMessage;
+  else notice.textContent = showingPartialData ? partialDataMessage : "Sem conexão. Reconecte para atualizar os dados do painel.";
+}
+
+function showSavedData(savedAt) {
+  if (!savedAt || Date.now() - savedAt <= 60_000) return;
+  showingSavedData = true;
+  connectionState(savedDataMessage, false);
+  syncOfflineNotice();
+}
+
 const navGroups = {
   "Início": [["inicio","Visão geral"],["unidades","Resumo da unidade"]],
   "Pessoas e turmas": [["anos?tab=educadores","Educadores"],["alunos","Participantes"],["pessoas","Responsáveis"]],
@@ -761,30 +829,81 @@ async function request(path, options = {}) {
   if (previewApi) return previewApi.request(path, options);
   if (!apiBase) throw new Error("Configure a URL da API para usar o painel. Abra Configuração > Conexão com a API e informe o endereço.");
   const method = (options.method || "GET").toUpperCase();
-  const cacheable = method === "GET" && !options.body && options.cache !== false && !options._retry;
+  const reading = method === "GET";
+  const version = renderVersion;
+  const fresh = networkReads;
+  const authPath = path.startsWith("/api/v1/auth/");
+  const apiRead = reading && path.startsWith("/api/v1/");
+  const view = authPath ? null : routeReads;
+  const succeeded = body => {
+    if (apiRead && view) view.succeeded = true;
+    return body;
+  };
+  const cacheable = reading && !options.body && options.cache !== false && !options._retry;
   const cacheKey = `${currentUnit}|${path}`;
   if (cacheable) {
     const cached = responseCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) return clone(cached.body);
+    if (cached && cached.expiresAt > Date.now()) return succeeded(clone(cached.body));
     const pending = inflightRequests.get(cacheKey);
-    if (pending) return clone(await pending);
+    if (pending) {
+      try { return succeeded(clone(await pending)); }
+      catch (error) {
+        if (view && error instanceof OfflineReadError) view.error = error;
+        throw error;
+      }
+    }
   }
   const execute = async () => {
     const isFormData = options.body instanceof FormData;
-    const headers = isFormData ? {...(options.headers || {})} : {"Content-Type":"application/json", ...(options.headers || {})};
-    if (currentUnit) headers["X-ASU-Unit"] = String(currentUnit);
+    const headers = new Headers(options.headers);
+    if (!isFormData && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    if (currentUnit) headers.set("X-ASU-Unit", String(currentUnit));
+    if (apiRead && cacheable && apiBase === location.origin && auth && !authPath) {
+      const session = readOfflineSession();
+      if (session?.auth?.userId === auth.userId && Date.now() - session.savedAt <= offlineSessionLifetime) {
+        headers.set("X-Now-Offline-Session", session.key);
+        if (fresh && !fresh.has(cacheKey)) headers.set("X-Now-Read-Mode", "network");
+      }
+    }
     const {cache: _cacheMode, ...fetchOptions} = options;
-    const response = await fetch(apiBase + path, {...fetchOptions, credentials:"include", headers});
+    if (!reading && !navigator.onLine) {
+      throw new Error("Sem conexão. Nada foi gravado. Reconecte e tente novamente.");
+    }
+    let response;
+    try {
+      response = await fetch(apiBase + path, {...fetchOptions, credentials:"include", headers});
+    } catch (error) {
+      if (error.name === "AbortError") throw error;
+      if (!reading) throw new Error("A conexão falhou. A gravação não foi confirmada. Reconecte e confira os dados antes de tentar novamente.");
+      if (!apiRead) throw error;
+      const offline = new OfflineReadError("Sem conexão para carregar estes dados.");
+      if (view) view.error = offline;
+      throw offline;
+    }
     const publicAuth=["/api/v1/auth/login","/api/v1/auth/verify","/api/v1/auth/magic","/api/v1/auth/resend","/api/v1/auth/access-request","/api/v1/auth/refresh"];
     if (response.status === 401 && !options._retry && !publicAuth.includes(path)) {
       if (await refreshSession()) return request(path, {...options, _retry:true});
       auth = null;
+      forgetOfflineSession();
     }
     const body = response.status === 204 ? null : await response.json().catch(() => null);
     if (!response.ok) { console.error("Now API", path, response.status, body); const error = new Error(body?.message || `Falha HTTP ${response.status}. Tente novamente; se o problema persistir, avise o suporte.`); error.status=response.status;error.requestId=body?.requestId||response.headers.get("X-Request-ID");error.fields=body?.fields||{};throw error; }
-    if (method !== "GET") responseCache.clear();
-    else if (cacheable) responseCache.set(cacheKey, {body, expiresAt: Date.now() + 15_000});
-    return body;
+    const savedAt = Number(response.headers.get("X-Now-Cache"));
+    if (savedAt) {
+      if (version === renderVersion) showSavedData(savedAt);
+    }
+    else if (reading) {
+      fresh?.add(cacheKey);
+      if (cacheable) responseCache.set(cacheKey, {body, expiresAt: Date.now() + 15_000});
+    } else {
+      responseCache.clear();
+      networkReads = new Set();
+    }
+    const login = !reading && ["/api/v1/auth/login", "/api/v1/auth/verify", "/api/v1/auth/magic"].includes(path);
+    if (path === "/api/v1/auth/me" || path === "/api/v1/auth/select-unit" || login) {
+      rememberOfflineSession(body, login);
+    }
+    return succeeded(body);
   };
   if (!cacheable) return execute();
   const promise = execute().finally(() => inflightRequests.delete(cacheKey));
@@ -809,6 +928,7 @@ function refreshSession() {
       if (!body) return false;
       responseCache.clear();
       auth = body;
+      rememberOfflineSession(body);
       if (body.selectedUnit) currentUnit = Number(body.selectedUnit) || currentUnit;
       return true;
     } catch { return false; }
@@ -1657,6 +1777,51 @@ function mobileNavigationItems(profile, scope) {
   );
 }
 
+function syncInstallPrompt() {
+  const active = document.body.classList.contains("mobile-shell-active");
+  const standalone = standaloneMedia.matches || navigator.standalone;
+  const available = active && !standalone && Boolean(installEvent);
+  const manual = active && !standalone && !installEvent &&
+    (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+  let show = false;
+  try {
+    const visits = Number(localStorage.getItem(visitKey)) || 0;
+    if (active && !mobileVisitCounted) {
+      localStorage.setItem(visitKey, String(visits + 1));
+      mobileVisitCounted = true;
+    }
+    show = Number(localStorage.getItem(visitKey)) >= 2 && !localStorage.getItem(installDismissedKey);
+  } catch {}
+  $("#now-install-banner").hidden = !show || (!available && !manual);
+  $("#now-install-action").hidden = !available;
+  $("#now-install-ios").hidden = !manual;
+  const profileInstall = $("#profile-install-app");
+  if (profileInstall) profileInstall.hidden = !available;
+}
+
+function dismissInstallation() {
+  try { localStorage.setItem(installDismissedKey, "1"); } catch {}
+  syncInstallPrompt();
+}
+
+async function promptInstallation() {
+  if (!installEvent) return;
+  const event = installEvent;
+  installEvent = null;
+  syncInstallPrompt();
+  try {
+    await event.prompt();
+    const choice = await event.userChoice;
+    if (choice?.outcome === "accepted") toast("Now instalado.");
+    else {
+      dismissInstallation();
+      toast("Instalação cancelada.");
+    }
+  } catch {
+    toast("Não foi possível iniciar a instalação.");
+  }
+}
+
 function renderMobileShell() {
   const scope = mobileRouteScope();
   const active = Boolean(scope && auth?.selectedUnit);
@@ -1664,6 +1829,7 @@ function renderMobileShell() {
   const search = $("#mobile-topbar-search");
   const unit = $(".school-switch");
   document.body.classList.toggle("mobile-shell-active", active);
+  syncInstallPrompt();
   nav.hidden = !active;
   const profile = mobilePrimaryProfile();
   const topbarTools = active && hasMobileTopbarTools(profile);
@@ -1728,6 +1894,7 @@ function mobileProfileOptions() {
     <h2>Preferências</h2>
     ${(auth.units || []).length > 1 ? `<label>Unidade ativa<select id="profile-unit-picker">${unitOptions}</select></label>` : ""}
     <button type="button" id="profile-theme">Mudar aparência</button>
+    <button type="button" id="profile-install-app" hidden>Instalar o app</button>
     <button type="button" id="profile-logout">Sair da conta</button>
   </section>${links.length ? `<section class="my-profile-section"><h2>Mais áreas</h2><nav class="mobile-profile-links" aria-label="Mais áreas">${links.map(([key,label]) => `<a href="${navHref(key)}">${esc(label)}</a>`).join("")}</nav></section>` : ""}`;
 }
@@ -1911,6 +2078,9 @@ function loadingPage() {
 }
 
 async function logout() {
+  forgetOfflineSession();
+  responseCache.clear();
+  inflightRequests.clear();
   try { await request("/api/v1/auth/logout", { method: "POST" }); } catch {}
   auth = null;
   clearLoginChallenge();
@@ -1922,6 +2092,19 @@ async function logout() {
 
 function initShell() {
   initMobileSearch();
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    if (typeof event.prompt !== "function") return;
+    installEvent = event;
+    syncInstallPrompt();
+  });
+  window.addEventListener("appinstalled", () => { installEvent = null; dismissInstallation(); });
+  standaloneMedia.addEventListener("change", syncInstallPrompt);
+  $("#now-install-action").onclick = promptInstallation;
+  $("#now-install-dismiss").onclick = dismissInstallation;
+  document.addEventListener("click", event => {
+    if (event.target.closest("#profile-install-app")) void promptInstallation();
+  });
   document.addEventListener("submit", event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
@@ -2268,6 +2451,27 @@ async function mobileHome() {
 }
 
 const accessDeniedPage = () => pageTitle("Acesso não autorizado")+`<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p><p><a class="button-secondary" href="#inicio">Voltar ao início</a></p>`;
+
+function renderOfflinePage(app, sessionKey) {
+  const message = sessionKey
+    ? "Para acessar os dados da última sessão salva neste navegador, escolha Continuar offline."
+    : "As telas visitadas recentemente ficam disponíveis quando há dados salvos. Os dados voltam a atualizar quando a conexão retornar.";
+  app.innerHTML = pageTitle("Sem conexão agora") + `<p class="notice">${message}</p><div class="actions">
+    ${sessionKey ? '<button type="button" id="continue-offline">Continuar offline</button>' : ''}
+    <button type="button" id="retry-offline"${sessionKey ? ' class="button-secondary"' : ''}>Tentar novamente</button>
+  </div>`;
+  $("#retry-offline").onclick = retryConnection;
+  if (sessionKey) $("#continue-offline").onclick = () => {
+    if (authLoading) return;
+    const saved = availableOfflineSession();
+    if (saved?.key === sessionKey) {
+      auth = saved.auth;
+      clearLoginChallenge();
+    }
+    void render();
+  };
+  connectionState("Sem conexão agora", false);
+}
 
 async function dashboard() {
   const attentionKey=params().get("attention");
@@ -5225,6 +5429,9 @@ async function render() {
   canonicalizeRouteUrl();
   deferredRender = false;
   const version=++renderVersion;
+  showingSavedData = false;
+  showingPartialData = false;
+  syncOfflineNotice();
   closeEnrollmentCard();
   const pending = pendingFormView || (lastFormView && Date.now() - lastFormView.at < 1200 ? lastFormView : null);
   if (pendingFormView) lastFormView = {...pendingFormView, at: Date.now()};
@@ -5243,7 +5450,7 @@ async function render() {
   const route=routeState.route;
   if(lastPrintRoute!==route){lastPrintSettings=null;lastPrintRoute=route;}
   if(!auth && !loginChallenge) restoreLoginChallenge();
-  if(!auth && loginChallenge && route!=="verificar" && route!=="solicitar-acesso"){
+  if(!auth && !shellConnectionFailed && loginChallenge && route!=="verificar" && route!=="solicitar-acesso"){
     history.replaceState(null,"",routePath("verificar"));activeUrl=currentUrl();return render();
   }
   const app=$("#app");
@@ -5254,6 +5461,7 @@ async function render() {
     if(!auth) {
       document.body.classList.add("auth-mode");
       $("#main-nav").innerHTML="";
+      if(shellConnectionFailed){renderOfflinePage(app, availableOfflineSession()?.key);return;}
       if(route==="verificar"&&loginChallenge){app.innerHTML=verifyPage();bindAuth(route);return;}
       if(route==="solicitar-acesso"){app.innerHTML=accessRequestPage();bindAuth(route);return;}
       app.innerHTML=loginPage();bindAuth("entrar");return;
@@ -5274,8 +5482,18 @@ async function render() {
     if(route!=="conexao"&&route!=="status"&&!units.length){app.innerHTML=pageTitle("Sem unidades disponíveis")+'<p class="notice" role="alert">Nenhuma unidade está disponível para o seu acesso. Procure o administrador do sistema.</p>';renderFooter();return;}
     const accessTab=route==="usuarios"?(accessRouteKeys.has(params().get("tab"))?params().get("tab"):"usuarios"):accessRouteKeys.has(route)?route:null;
     const renderers={inicio:dashboard,unidades:unitsPage,pessoas:peoplePage,alunos:studentsPage,prematriculas:applicationsPage,matriculas:enrollmentsPage,"historico-unidade":unitHistoryPage,"documentos-aluno":studentDocumentsPage,uniformes:uniformsPage,"config-matriculas":enrollmentSettingsPage,rematricula:reenrollmentPortalPage,anos:yearsPage,turmas:classesPage,disciplinas:subjectsPage,calendario:academicStructurePage,aulas:lessonPlansPage,revisao:reviewQueuePage,registros:()=>lessonPlansPage("registros"),eventos:eventsPage,galeria:galleryPage,diario:()=>lessonPlansPage("diario"),resultados:resultsPage,materiais:()=>stockPage("materiais"),almoxarifado:stockPage,conexao:connectionPage,status:connectionPage,manutencao:maintenancePage,perfil:profilePage};
-    const html=accessTab?await accessPage(accessTab):await (renderers[route]||dashboard)();
+    const view = {succeeded: false, error: null};
+    routeReads = view;
+    let html;
+    try {
+      html = accessTab ? await accessPage(accessTab) : await (renderers[route] || dashboard)();
+    } finally {
+      if (routeReads === view) routeReads = null;
+    }
     if(version!==renderVersion)return;
+    if (view.error && !view.succeeded) throw view.error;
+    showingPartialData = Boolean(view.error);
+    syncOfflineNotice();
     app.innerHTML=html;
     app.insertAdjacentHTML("afterbegin",'<div id="print-meta" class="print-only"></div><footer id="print-footer" class="print-only"></footer>');
     updatePrintMeta();
@@ -5304,9 +5522,14 @@ async function render() {
       trigger?.click();
     }
     if (pending) requestAnimationFrame(() => window.scrollTo({top: pending.scrollY, behavior: "auto"}));
-    connectionState(previewMode?"Demonstração":"Conexão disponível",true);
+    if (showingPartialData && !showingSavedData) connectionState(partialDataMessage, false);
+    else if (!showingSavedData) {
+      const online = navigator.onLine && !shellConnectionFailed;
+      connectionState(online ? (previewMode ? "Demonstração" : "Conexão disponível") : "Sem conexão agora", online);
+    }
   } catch(error) {
     if(version!==renderVersion)return;
+    if(error instanceof OfflineReadError){renderOfflinePage(app);return;}
     if(error.status===401){
       auth=null;clearLoginChallenge();
       document.body.classList.add("auth-mode");
@@ -5959,17 +6182,18 @@ async function consumeMagicLink() {
   } catch(error) { reportError(error); return false; }
 }
 initShell();
-let shellConnectionFailed = false;
-const syncOfflineNotice = () => { $("#offline-shell-notice").hidden = navigator.onLine && !shellConnectionFailed; };
-window.addEventListener("online", () => {
-  if (shellConnectionFailed && !auth && !authLoading) {
-    void bootstrap();
-  } else {
-    shellConnectionFailed = false;
-    syncOfflineNotice();
-  }
+function retryConnection() {
+  responseCache.clear();
+  unitsLoadedAt = 0;
+  networkReads = new Set();
+  syncOfflineNotice();
+  if (!authLoading && !dirtyForms.size && !document.querySelector("dialog[open]")) void bootstrap();
+}
+window.addEventListener("online", retryConnection);
+window.addEventListener("offline", () => {
+  responseCache.clear();
+  syncOfflineNotice();
 });
-window.addEventListener("offline", syncOfflineNotice);
 syncOfflineNotice();
 
 async function bootstrap() {
@@ -5977,22 +6201,43 @@ async function bootstrap() {
   restoreLoginChallenge();
   try {
     if(!(await consumeMagicLink())) auth=await request("/api/v1/auth/me");
-    if(auth){ clearLoginChallenge(); if(auth.selectedUnit) currentUnit=Number(auth.selectedUnit)||currentUnit; }
+    if (!auth) forgetOfflineSession();
     shellConnectionFailed = false;
   } catch(error) {
-    auth=null;
-    shellConnectionFailed = error instanceof TypeError;
+    shellConnectionFailed = error instanceof OfflineReadError;
+    if (error.status === 403) forgetOfflineSession();
+    const saved = shellConnectionFailed ? availableOfflineSession() : null;
+    const sameSession = saved && auth?.userId === saved.auth.userId && auth.selectedUnit === saved.auth.selectedUnit;
+    auth = sameSession ? saved.auth : null;
+  }
+  if (auth) {
+    clearLoginChallenge();
+    if (auth.selectedUnit) currentUnit = Number(auth.selectedUnit) || currentUnit;
   }
   syncOfflineNotice();
   authLoading=false;
-  render();
+  await render();
 }
-bootstrap();
 
-
-if ("serviceWorker" in navigator && !githubPages) {
+async function registerServiceWorker() {
+  if (!("serviceWorker" in navigator) || githubPages) return;
   const versions = [document.currentScript.src, $('link[href^="/style.css?v="]').href,
     $('script[src^="/preview-api.js?v="]').src].map(url => new URL(url).searchParams.get("v"));
-  navigator.serviceWorker.register(`/sw.js?${new URLSearchParams({v:versions.join(".")})}`)
-    .catch(error => console.warn("Não foi possível registrar o service worker do Now.", error));
+  try {
+    const registration = await navigator.serviceWorker.register(`/sw.js?${new URLSearchParams({v:versions.join(".")})}`);
+    if (!registration || navigator.serviceWorker.controller) return;
+    await new Promise(resolve => {
+      const finish = () => {
+        clearTimeout(timeout);
+        navigator.serviceWorker.removeEventListener("controllerchange", finish);
+        resolve();
+      };
+      const timeout = setTimeout(finish, 3000);
+      navigator.serviceWorker.addEventListener("controllerchange", finish);
+      if (navigator.serviceWorker.controller) finish();
+    });
+  } catch (error) {
+    console.warn("Não foi possível registrar o service worker do Now.", error);
+  }
 }
+void registerServiceWorker().then(bootstrap);

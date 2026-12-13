@@ -22,9 +22,9 @@
       } catch {}
     })();
   </script>
-  <link rel="stylesheet" href="/style.css?v=now-20261213-03">
+  <link rel="stylesheet" href="/style.css?v=now-20261213-05">
   <script src="/preview-api.js?v=now-20261208-01" defer></script>
-  <script src="/app.js?v=now-20261213-02" defer></script>
+  <script src="/app.js?v=now-20261213-05" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#app">Pular para o conteúdo</a>
@@ -130,8 +130,18 @@
         </div>
       </header>
 
-      <p id="offline-shell-notice" role="status" hidden>Sem conexão. Reconecte para acessar os dados do painel.</p>
+      <p id="offline-shell-notice" role="status" hidden></p>
       <main class="content-frame" id="app" tabindex="-1"></main>
+      <aside id="now-install-banner" aria-label="Instalar o Now no celular" hidden>
+        <div>
+          <strong>Instalar o Now no celular</strong>
+          <p id="now-install-ios" hidden>Toque em Compartilhar e depois em Adicionar à Tela de Início.</p>
+        </div>
+        <div class="now-install-actions">
+          <button type="button" id="now-install-action">Instalar</button>
+          <button type="button" class="button-secondary" id="now-install-dismiss">Agora não</button>
+        </div>
+      </aside>
     </div>
   </div>
 
