@@ -15,10 +15,12 @@ const inflightRequests = new Map();
 const offlineSessionKey = "now-offline-session";
 const offlineSessionLifetime = 24 * 60 * 60 * 1000;
 const savedDataMessage = "Exibindo dados salvos — reconecte para atualizar";
+const partialDataMessage = "Alguns dados desta tela estão indisponíveis. Reconecte para atualizar.";
 let networkReads = null;
 let routeReads = null;
 let shellConnectionFailed = false;
 let showingSavedData = false;
+let showingPartialData = false;
 let refreshPromise = null;
 let pendingFormView = null;
 let pendingFormTimer = null;
@@ -698,6 +700,15 @@ function readOfflineSession() {
   catch { return null; }
 }
 
+function availableOfflineSession() {
+  if (apiBase !== location.origin) return null;
+  const saved = readOfflineSession();
+  if (!saved?.auth?.userId || !saved.key) return null;
+  if (Date.now() - saved.savedAt <= offlineSessionLifetime) return saved;
+  forgetOfflineSession();
+  return null;
+}
+
 function forgetOfflineSession() {
   const previous = readOfflineSession();
   try { localStorage.removeItem(offlineSessionKey); } catch {}
@@ -723,8 +734,10 @@ function rememberOfflineSession(session, newLogin = false) {
 
 function syncOfflineNotice() {
   const notice = $("#offline-shell-notice");
-  notice.hidden = !showingSavedData && navigator.onLine && !shellConnectionFailed;
-  notice.textContent = showingSavedData ? savedDataMessage : "Sem conexão. Reconecte para atualizar os dados do painel.";
+  notice.hidden = !showingSavedData && !showingPartialData && navigator.onLine && !shellConnectionFailed;
+  if (showingSavedData && showingPartialData) notice.textContent = `${savedDataMessage}. ${partialDataMessage}`;
+  else if (showingSavedData) notice.textContent = savedDataMessage;
+  else notice.textContent = showingPartialData ? partialDataMessage : "Sem conexão. Reconecte para atualizar os dados do painel.";
 }
 
 function showSavedData(savedAt) {
@@ -2439,9 +2452,24 @@ async function mobileHome() {
 
 const accessDeniedPage = () => pageTitle("Acesso não autorizado")+`<p class="notice" role="alert">Seu perfil não tem permissão para esta área.</p><p><a class="button-secondary" href="#inicio">Voltar ao início</a></p>`;
 
-function renderOfflinePage(app) {
-  app.innerHTML = pageTitle("Sem conexão agora") + `<p class="notice">As telas visitadas recentemente continuam disponíveis. Os dados voltam a atualizar quando a conexão retornar.</p><button type="button" id="retry-offline">Tentar novamente</button>`;
+function renderOfflinePage(app, sessionKey) {
+  const message = sessionKey
+    ? "Para acessar os dados da última sessão salva neste navegador, escolha Continuar offline."
+    : "As telas visitadas recentemente ficam disponíveis quando há dados salvos. Os dados voltam a atualizar quando a conexão retornar.";
+  app.innerHTML = pageTitle("Sem conexão agora") + `<p class="notice">${message}</p><div class="actions">
+    ${sessionKey ? '<button type="button" id="continue-offline">Continuar offline</button>' : ''}
+    <button type="button" id="retry-offline"${sessionKey ? ' class="button-secondary"' : ''}>Tentar novamente</button>
+  </div>`;
   $("#retry-offline").onclick = retryConnection;
+  if (sessionKey) $("#continue-offline").onclick = () => {
+    if (authLoading) return;
+    const saved = availableOfflineSession();
+    if (saved?.key === sessionKey) {
+      auth = saved.auth;
+      clearLoginChallenge();
+    }
+    void render();
+  };
   connectionState("Sem conexão agora", false);
 }
 
@@ -5402,6 +5430,7 @@ async function render() {
   deferredRender = false;
   const version=++renderVersion;
   showingSavedData = false;
+  showingPartialData = false;
   syncOfflineNotice();
   closeEnrollmentCard();
   const pending = pendingFormView || (lastFormView && Date.now() - lastFormView.at < 1200 ? lastFormView : null);
@@ -5432,7 +5461,7 @@ async function render() {
     if(!auth) {
       document.body.classList.add("auth-mode");
       $("#main-nav").innerHTML="";
-      if(shellConnectionFailed){renderOfflinePage(app);return;}
+      if(shellConnectionFailed){renderOfflinePage(app, availableOfflineSession()?.key);return;}
       if(route==="verificar"&&loginChallenge){app.innerHTML=verifyPage();bindAuth(route);return;}
       if(route==="solicitar-acesso"){app.innerHTML=accessRequestPage();bindAuth(route);return;}
       app.innerHTML=loginPage();bindAuth("entrar");return;
@@ -5463,6 +5492,8 @@ async function render() {
     }
     if(version!==renderVersion)return;
     if (view.error && !view.succeeded) throw view.error;
+    showingPartialData = Boolean(view.error);
+    syncOfflineNotice();
     app.innerHTML=html;
     app.insertAdjacentHTML("afterbegin",'<div id="print-meta" class="print-only"></div><footer id="print-footer" class="print-only"></footer>');
     updatePrintMeta();
@@ -5491,7 +5522,8 @@ async function render() {
       trigger?.click();
     }
     if (pending) requestAnimationFrame(() => window.scrollTo({top: pending.scrollY, behavior: "auto"}));
-    if (!showingSavedData) {
+    if (showingPartialData && !showingSavedData) connectionState(partialDataMessage, false);
+    else if (!showingSavedData) {
       const online = navigator.onLine && !shellConnectionFailed;
       connectionState(online ? (previewMode ? "Demonstração" : "Conexão disponível") : "Sem conexão agora", online);
     }
@@ -6174,9 +6206,9 @@ async function bootstrap() {
   } catch(error) {
     shellConnectionFailed = error instanceof OfflineReadError;
     if (error.status === 403) forgetOfflineSession();
-    const saved = shellConnectionFailed ? readOfflineSession() : null;
-    auth = saved?.auth && Date.now() - saved.savedAt <= offlineSessionLifetime ? saved.auth : null;
-    if (saved && !auth) forgetOfflineSession();
+    const saved = shellConnectionFailed ? availableOfflineSession() : null;
+    const sameSession = saved && auth?.userId === saved.auth.userId && auth.selectedUnit === saved.auth.selectedUnit;
+    auth = sameSession ? saved.auth : null;
   }
   if (auth) {
     clearLoginChallenge();

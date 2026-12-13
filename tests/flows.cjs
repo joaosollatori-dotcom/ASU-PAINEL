@@ -21,6 +21,7 @@ before(async()=>{
       pwaRequests.push({method:req.method,url:req.url});
       if(url.pathname.startsWith('/api/v1/')){
         const response=pwaApi(req,url);
+        if(response===null){req.socket.destroy();return;}
         res.writeHead(response.status||200,{'Content-Type':response.type||'application/json'});
         res.end(response.raw??JSON.stringify(response.body));
         return;
@@ -2245,8 +2246,8 @@ function pwaResponse(req,url) {
   return {body:[]};
 }
 
-async function openPwa(route='inicio') {
-  pwaApi=pwaResponse;
+async function openPwa(route='inicio',api=pwaResponse) {
+  pwaApi=api;
   await createPage({...mobileGatingViewport,serviceWorkers:'allow'});
   await open(route);
   await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
@@ -2280,9 +2281,18 @@ test('PWA reabre o shell e navega entre telas visitadas sem conexão',async()=>{
   await page.context().setOffline(true);
   const response=await page.reload();
   assert.equal(response.fromServiceWorker(),true);
+  await page.getByRole('heading',{name:'Sem conexão agora'}).waitFor();
+  assert.equal(await nav.isVisible(),false);
+  assert.equal(await page.getByText('Nome igual',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Continuar offline'}).tap();
   await page.getByRole('heading',{name:'Visão geral'}).waitFor();
   await nav.getByRole('link',{name:'Participantes'}).tap();
   await page.getByRole('row').filter({hasText:'Nome igual'}).first().waitFor();
+  await page.clock.setFixedTime(Date.now()+24*60*60*1000+1_000);
+  await page.reload();
+  await page.getByRole('heading',{name:'Sem conexão agora'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Continuar offline'}).count(),0);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('now-offline-session')),null);
   assert.deepEqual(errors,[]);
 });
 
@@ -2292,12 +2302,14 @@ test('PWA sinaliza apenas dados antigos e revalida as leituras ao reconectar',as
   await waitForPwaData(pathname,'Nome igual');
   await page.context().setOffline(true);
   await page.reload();
+  await page.getByRole('button',{name:'Continuar offline'}).tap();
   const notice=page.locator('#offline-shell-notice');
   await page.getByRole('row').filter({hasText:'Nome igual'}).first().waitFor();
   assert.doesNotMatch(await notice.textContent(),/Exibindo dados salvos/);
 
   await page.clock.setFixedTime(Date.now()+61_000);
   await page.reload();
+  await page.getByRole('button',{name:'Continuar offline'}).tap();
   await page.getByRole('row').filter({hasText:'Nome igual'}).first().waitFor();
   await notice.filter({hasText:'Exibindo dados salvos'}).waitFor();
 
@@ -2330,6 +2342,7 @@ test('PWA mostra uma tela de nova tentativa quando a rede falha sem cache',async
   await page.route('**/api/v1/auth/me',unavailable);
   await open('inicio');
   await page.getByRole('heading',{name:'Sem conexão agora'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Continuar offline'}).count(),0);
   assert.equal(await page.evaluate(()=>navigator.onLine),true);
   await page.unroute('**/api/v1/auth/me',unavailable);
   await page.getByRole('button',{name:'Tentar novamente'}).click();
@@ -2351,6 +2364,30 @@ test('PWA mantém uma mutação offline sem gravar e distingue uma tela ainda n�
   await page.getByRole('navigation',{name:'Navegação inferior'}).getByRole('link',{name:'Matrículas',exact:true}).tap();
   await page.getByRole('heading',{name:'Sem conexão agora'}).waitFor();
   await page.getByRole('button',{name:'Tentar novamente'}).waitFor();
+  assert.deepEqual(errors,[]);
+});
+
+test('PWA sinaliza carregamento parcial e atualiza a tela quando a conexão volta',async()=>{
+  let eventResponse={status:503,body:{message:'Eventos indisponíveis'}};
+  await openPwa('inicio',(req,url)=>{
+    if(url.pathname==='/api/v1/auth/me')return {body:{...authFixture,profiles:[{...teacherProfile,code:'STUDENT'}]}};
+    if(url.pathname.endsWith('/portal'))return {body:{kind:'STUDENT',subjects:[{id:1,name:'Teatro'}]}};
+    if(url.pathname.endsWith('/events'))return eventResponse;
+    return pwaResponse(req,url);
+  });
+  await waitForPwaData('/api/v1/units/1/portal','Teatro');
+  eventResponse=null;
+  await page.context().setOffline(true);
+  await page.reload();
+  await page.getByRole('button',{name:'Continuar offline'}).tap();
+  await page.getByText('Teatro',{exact:true}).waitFor();
+  const notice=page.locator('#offline-shell-notice');
+  await notice.filter({hasText:'Alguns dados desta tela estão indisponíveis.'}).waitFor();
+  eventResponse={body:[{id:1,title:'Mostra de teatro',startsAt:'2099-06-01T12:00:00Z'}]};
+  await page.context().setOffline(false);
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.getByText('Mostra de teatro',{exact:true}).waitFor();
+  await notice.waitFor({state:'hidden'});
   assert.deepEqual(errors,[]);
 });
 
@@ -2405,6 +2442,7 @@ test('PWA instala a nova versão do shell e remove a anterior',async()=>{
   await page.context().setOffline(true);
   await page.reload();
   assert.match(await page.locator('script[src^="/app.js"]').getAttribute('src'),/teste-atualizacao/);
+  await page.getByRole('button',{name:'Continuar offline'}).tap();
   await page.getByRole('heading',{name:'Visão geral'}).waitFor();
 });
 
