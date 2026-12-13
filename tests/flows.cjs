@@ -1653,6 +1653,88 @@ const teacherProfile={id:4,code:'TEACHER',name:'Professor',scope:'TURMA',rank:30
 const secretaryProfile={id:3,code:'SECRETARY',name:'Secretário',scope:'UNIDADE',rank:50,description:''};
 const navPaths=()=>page.locator('#main-nav a').evaluateAll(links=>links.map(link=>link.pathname).sort());
 
+const mobileNavigationCases=[
+  {
+    profiles:['TEACHER'],
+    paths:['/aulas','/diario','/inicio','/registros'],
+    bottom:['Início','Aulas','Diário','Busca','Perfil']
+  },
+  {
+    profiles:['STUDENT','GUARDIAN'],
+    paths:['/eventos','/galeria','/inicio'],
+    bottom:['Início','Notas','Eventos','Galeria','Perfil']
+  },
+  {
+    profiles:['SECRETARY'],
+    paths:['/alunos','/documentos-aluno','/historico-unidade','/inicio','/matriculas','/pessoas','/prematriculas'],
+    bottom:['Início','Participantes','Matrículas','Documentos','Perfil']
+  },
+  {
+    profiles:['UNIT_DIRECTOR','PEDAGOGICAL'],
+    paths:['/eventos','/inicio','/resultados','/revisao'],
+    bottom:['Início','Revisão','Resultados','Eventos','Perfil']
+  },
+  {
+    profiles:['STOCK','LIBRARIAN'],
+    paths:['/almoxarifado/estoque','/almoxarifado/materiais','/almoxarifado/movimentos','/almoxarifado/solicitacoes','/inicio','/uniformes'],
+    bottom:['Início','Almoxarifado','Uniformes','Perfil']
+  },
+  {
+    profiles:['NETWORK_ADMIN'],
+    paths:['/inicio'],
+    bottom:['Início','Busca','Perfil']
+  }
+];
+const desktopOnlyPaths=[
+  '/usuarios?tab=usuarios',
+  '/usuarios?tab=auditoria',
+  '/anos?tab=materias',
+  '/calendario?tab=schedules',
+  '/config-matriculas',
+  '/manutencao'
+];
+
+for(const {profiles,paths,bottom} of mobileNavigationCases){
+  for(const code of profiles){
+    test(`Fase 4 protege navegação e rotas desktop no mobile de ${code}`,async()=>{
+      authProfiles=[{...teacherProfile,code}];
+      authPermissions=['*'];
+      await createPage(mobileGatingViewport);
+      await open('inicio');
+      const nav=page.getByRole('navigation',{name:'Navegação inferior'});
+      assert.deepEqual(await nav.locator('a,button').allTextContents(),bottom);
+      assert.deepEqual(await navPaths(),paths);
+      assert.equal(await page.locator('#sidebar').isVisible(),false);
+
+      const topbarSearch=page.locator('#mobile-topbar-search');
+      const search=await topbarSearch.isVisible()?topbarSearch:nav.getByRole('button',{name:'Busca'});
+      if(await search.isVisible()){
+        await search.tap();
+        const sheet=page.getByRole('dialog',{name:'Busca'});
+        await sheet.getByRole('searchbox').fill('Configuração');
+        await sheet.getByRole('listitem').filter({hasText:'Nenhum resultado encontrado.'}).waitFor();
+        await sheet.getByRole('button',{name:'Fechar busca'}).tap();
+        await sheet.waitFor({state:'hidden'});
+      }
+
+      const bottomPaths=await nav.locator('a').evaluateAll(links=>links.map(link=>link.pathname));
+      await nav.getByRole('link',{name:'Perfil',exact:true}).tap();
+      await page.getByRole('heading',{name:'Meu perfil'}).waitFor();
+      const moreAreas=await page.locator('.mobile-profile-links a').evaluateAll(links=>links.map(link=>link.pathname).sort());
+      assert.deepEqual(moreAreas,paths.filter(path=>!bottomPaths.includes(path)));
+
+      for(const path of desktopOnlyPaths){
+        await page.goto(new URL(path,base).href);
+        await page.waitForURL('**/#inicio');
+        await page.locator('#toast.show').filter({hasText:'Esta área está disponível apenas no desktop.'}).waitFor();
+        await nav.getByRole('link',{name:'Início',exact:true}).waitFor();
+        assert.equal(await nav.getByRole('link',{name:'Início',exact:true}).getAttribute('aria-current'),'page',path);
+      }
+      assert.deepEqual(errors,[]);
+    });
+  }
+}
+
 test('mobile com toque limita o menu do professor às rotas da matriz',async()=>{
   authProfiles=[teacherProfile];
   await createPage(mobileGatingViewport);
@@ -1795,6 +1877,34 @@ test('home mobile da coordenação e da direção abre relatórios e prioriza gr
   }
 });
 
+test('Fase 4 cobre aprovação de planejamento e consulta de resultados da direção',async()=>{
+  authProfiles=[{...teacherProfile,code:'UNIT_DIRECTOR'}];
+  authPermissions=['lessons.review','lessons.approve','grades.read'];
+  await createPage(mobileGatingViewport);
+  const plan={id:91,title:'Oficina em revisão',className:'Grupo A',status:'EM_ANALISE'};
+  await page.route('**/api/v1/units/1/lesson-plans/queue',route=>route.fulfill({json:[plan]}));
+  await page.route('**/api/v1/units/1/classes/20/results*',route=>route.fulfill({json:[
+    {student_name:'Nome igual',subject:50,subject_name:'Matemática',mean:8,attendance:92,status:'Aprovado'}
+  ]}));
+  await open('inicio');
+  const nav=page.getByRole('navigation',{name:'Navegação inferior'});
+  await nav.getByRole('link',{name:'Revisão',exact:true}).tap();
+  await page.getByRole('row').filter({hasText:plan.title}).getByRole('button',{name:'Aprovar',exact:true}).tap();
+  const confirmation=page.getByRole('dialog',{name:'Aprovar planejamento'});
+  await confirmation.getByRole('textbox',{name:'Comentário da aprovação'}).fill('Plano aprovado para a turma.');
+  const approval=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/lesson-plans/91/approve'));
+  await confirmation.getByRole('button',{name:'Aprovar planejamento',exact:true}).tap();
+  await page.locator('#toast.show').filter({hasText:'Planejamento atualizado.'}).waitFor();
+  assert.deepEqual((await approval).postDataJSON(),{comment:'Plano aprovado para a turma.'});
+  await page.locator('#app:not([aria-busy]) h1').filter({hasText:'Revisão pedagógica'}).waitFor();
+  await nav.getByRole('link',{name:'Resultados',exact:true}).tap();
+  await page.waitForURL('**/resultados');
+  const results=page.locator('#app:not([aria-busy])');
+  assert.match(await results.innerText(),/Nome igual.*92%/s);
+  assert.deepEqual(await page.locator('#app .module-tabs a').allTextContents(),['Revisão pedagógica','Resultados']);
+  assert.deepEqual(errors,[]);
+});
+
 test('home mobile de almoxarifado e administrador respeita os destinos de cada perfil',async()=>{
   authProfiles=[{...teacherProfile,code:'STOCK'}];
   await createPage(mobileGatingViewport);
@@ -1832,20 +1942,35 @@ test('home mobile da secretaria mostra a fila e abre formulários em folha infer
   assert.ok(bounds && bounds.width>=374 && bounds.y+bounds.height>=666);
 });
 
-test('aluno consulta notas e frequência pela barra inferior',async()=>{
-  authProfiles=[{...teacherProfile,code:'STUDENT',name:'Aluno'}];
-  await createPage(mobileGatingViewport);
-  await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{
-    kind:'STUDENT',subjects:[{id:50,name:'Música'}],
-    marks:[{subjectId:50,subjectName:'Música',grade:8,date:'2026-12-10',attendance:'P'}]
-  }}));
-  await open('inicio');
-  await page.getByRole('navigation',{name:'Navegação inferior'}).getByRole('link',{name:'Notas'}).tap();
-  await page.getByRole('heading',{name:'Notas e frequência'}).waitFor();
-  assert.match(await page.locator('.mobile-home').innerText(),/100%/);
-  await page.locator('#mobile-notes-subject').selectOption('50');
-  await page.waitForURL('**/inicio?view=notas&materia=50');
-});
+for(const code of ['STUDENT','GUARDIAN']){
+  test(`Fase 4 cobre consulta de notas, eventos e galeria no mobile de ${code}`,async()=>{
+    authProfiles=[{...teacherProfile,code}];
+    authPermissions=['events.read','gallery.read'];
+    await createPage(mobileGatingViewport);
+    await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{
+      kind:'STUDENT',subjects:[{id:50,name:'Música'}],
+      marks:[{subjectId:50,subjectName:'Música',grade:8,date:'2026-12-10',attendance:'P'}]
+    }}));
+    const event={id:10,title:'Encontro de famílias',status:'PLANEJADO'};
+    await page.route('**/api/v1/units/1/events',route=>route.fulfill({json:[event]}));
+    await page.route('**/api/v1/units/1/gallery?eventId=10',route=>route.fulfill({json:[
+      {id:1,mediaType:'IMAGE',url:'/now-icon-192.png',eventTitle:event.title,title:'Cartaz do encontro'}
+    ]}));
+    await open('inicio');
+    const nav=page.getByRole('navigation',{name:'Navegação inferior'});
+    await nav.getByRole('link',{name:'Notas'}).tap();
+    await page.getByRole('heading',{name:'Notas e frequência'}).waitFor();
+    assert.match(await page.locator('.mobile-home').innerText(),/100%/);
+    await page.locator('#mobile-notes-subject').selectOption('50');
+    await page.waitForURL('**/inicio?view=notas&materia=50');
+    await nav.getByRole('link',{name:'Eventos'}).tap();
+    await page.getByRole('link',{name:`Galeria do evento ${event.title}`}).tap();
+    await page.getByRole('heading',{name:'Galeria',exact:true}).waitFor();
+    await page.getByRole('img',{name:'Cartaz do encontro'}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Adicionar mídia'}).count(),0);
+    assert.deepEqual(errors,[]);
+  });
+}
 
 test('Fase 3 filtra cartões de participantes e registra matrícula em três etapas no toque',async()=>{
   authProfiles=[secretaryProfile];

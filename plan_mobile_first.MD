@@ -74,7 +74,7 @@ Padrões por módulo: tabela → cartões (padrão já existente no estoque), va
 
 - Estender `tests/flows.cjs` (Playwright) com viewport 375×667: navegação por perfil, gating de rotas, fluxos principais por perfil.
 - Teste que falha se algum perfil ver módulo desktop-only no mobile.
-- `npm run test:browser` no CI antes de cada merge.
+- O job `browser` do workflow `Cloudflare Workers CI` executa `npm run test:browser` em cada PR para a `main`. Verificar o resultado desse job na revisão antes do merge.
 
 ## Fase 5 — Limpeza
 

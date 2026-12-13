@@ -5929,6 +5929,9 @@ document.addEventListener("click",event=>{
   if(!state.recognized)return;
   event.preventDefault();
   if(!canLeave())return;
+  pendingFormView=null;
+  lastFormView=null;
+  clearTimeout(pendingFormTimer);
   navigateRoute(state.route,state.query,state.nested);
 });
 window.addEventListener("beforeunload",event=>{if(dirtyForms.size){event.preventDefault();event.returnValue="";}});
