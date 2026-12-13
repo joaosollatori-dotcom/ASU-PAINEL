@@ -90,7 +90,9 @@ Refinamento da base de PWA criada na Fase 2:
 - Tela/página offline amigável quando não há dado em cache.
 - Prompt de instalação (evento `beforeinstallprompt`) apresentado com critério (ex.: 2ª visita de um perfil com uso mobile).
 - Testes Playwright cobrindo carregamento offline do shell e atualização de versão via `?v=`.
-- Decisão de distribuição: PWA instalável pode ser empacotada como TWA (Trusted Web Activity) com Bubblewrap/PWABuilder para publicar na Play Store — exige conta de desenvolvedor Google (US$ 25 única) e os ícones do manifest. App nativo (React Native/Flutter) segue descartado: duplicaria o frontend.
+- Decisão de distribuição (dono do projeto, dezembro/2026): **PWA instalável apenas, sem Play Store e sem TWA**. O empacotamento com Bubblewrap/PWABuilder foi avaliado e descartado por ora; pode ser reaberto no futuro, mas nenhum trabalho desta fase deve depender dele.
+- Critério do prompt de instalação (dono do projeto, dezembro/2026): apresentar a partir da **2ª visita** com uso mobile (shell ativo), nunca na primeira carga; respeitar quem já instalou (modo standalone) e quem dispensou.
+- Prompt de execução desta fase: `docs/CMD_2_FASE_6.md`.
 
 ## Convenções de execução
 
