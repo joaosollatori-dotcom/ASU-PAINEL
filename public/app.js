@@ -2533,7 +2533,9 @@ function portalBlockFor(data) {
   const counts=data.counts||{};
   const countLabels={students:"Alunos",activeEnrollments:"Matrículas ativas",applications:"Inscrições",pendingDocuments:"Documentos pendentes",classes:"Turmas",teachers:"Educadores",pendingPlans:"Planejamentos pendentes",approvedPlans:"Planejamentos aprovados"};
   const cards=Object.entries(counts).map(([key,value])=>`<article class="metric"><span>${esc(countLabels[key]||key)}</span><strong>${value}</strong></article>`).join("");
-  const queue=(data.pendingPlans||[]).slice(0,8).map(item=>`<tr><td><a href="#aulas?plan=${item.id}">${esc(item.title)}</a></td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.status)}</td></tr>`).join("");
+  const scope=mobileRouteScope();
+  const planHref=item=>!scope?`#aulas?plan=${item.id}`:(scope.has("revisao")?`#revisao?plan=${item.id}`:"");
+  const queue=(data.pendingPlans||[]).slice(0,8).map(item=>`<tr><td>${planHref(item)?`<a href="${planHref(item)}">${esc(item.title)}</a>`:esc(item.title)}</td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.status)}</td></tr>`).join("");
   return `<section class="dashboard-block dashboard-portal"><h2>${title}</h2><section class="overview">${cards}</section>${queue?table(["Planejamento","Educador","Situação"],queue):""}</section>`;
 }
 
@@ -3517,9 +3519,10 @@ async function eventsPanel() {
   const events = await request(`/api/v1/units/${currentUnit}/events`);
   const selected = events.find(item => String(item.id) === params().get("event"));
   const canManage = hasPermission("events.manage");
+  const canOpenGallery = hasPermission("gallery.read") && allowsMobileRoute("galeria", mobileRouteScope());
   const statuses = [["PLANEJADO","Planejado"],["EM_ANDAMENTO","Em andamento"],["CONCLUIDO","Concluído"],["CANCELADO","Cancelado"]];
   window.events=events;
-  const rows = events.map(item => `<tr><td>${esc(item.title)}</td><td>${item.startsAt?esc(formatDateTime(item.startsAt)):"—"}</td><td>${esc(item.location||"—")}</td><td>${esc(item.status)}</td><td>${esc(item.checklist||"—")}</td><td class="row-actions"><a class="icon-action" href="#galeria?eventId=${item.id}" aria-label="Galeria do evento ${esc(item.title)}" title="Galeria">${icons.gallery}</a>${canManage?`<button type="button" class="icon-action" data-edit-event="${item.id}" aria-label="Editar evento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-event="${item.id}" data-name="${esc(item.title)}" aria-label="Excluir evento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const rows = events.map(item => `<tr><td>${esc(item.title)}</td><td>${item.startsAt?esc(formatDateTime(item.startsAt)):"—"}</td><td>${esc(item.location||"—")}</td><td>${esc(item.status)}</td><td>${esc(item.checklist||"—")}</td><td class="row-actions">${canOpenGallery?`<a class="icon-action" href="#galeria?eventId=${item.id}" aria-label="Galeria do evento ${esc(item.title)}" title="Galeria">${icons.gallery}</a>`:""}${canManage?`<button type="button" class="icon-action" data-edit-event="${item.id}" aria-label="Editar evento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-event="${item.id}" data-name="${esc(item.title)}" aria-label="Excluir evento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   const form = canManage ? `<form class="stacked-form application-quick-form event-form" id="event-form" data-event="${selected?.id||""}"><section class="event-form-section"><div class="event-form-section-heading"><strong>Informações do evento</strong></div><div class="form-grid event-form-grid event-info-grid">${input("title","Nome do evento","text",true,value(selected?.title))}${textarea("description","Descrição",selected?.description||"")}</div></section><section class="event-form-section"><div class="event-form-section-heading"><strong>Data e local</strong></div><div class="form-grid event-form-grid event-time-grid"><label>Início<input type="datetime-local" name="startsAt" value="${esc(localDateTime(selected?.startsAt))}"></label><label>Fim<input type="datetime-local" name="endsAt" value="${esc(localDateTime(selected?.endsAt))}"></label><label>Local<input name="location" value="${esc(selected?.location||"")}"></label><label>Situação<select name="status">${statuses.map(([status,label])=>`<option value="${status}" ${selected?.status===status?"selected":""}>${label}</option>`).join("")}</select></label></div></section><section class="event-form-section"><div class="event-form-section-heading"><strong>Checklist</strong><small>Inclua um item por linha.</small><small class="event-checklist-count" aria-live="polite">${(selected?.checklist||"").split("\n").filter(item=>item.trim()).length} ${((selected?.checklist||"").split("\n").filter(item=>item.trim()).length)===1?"item":"itens"}</small></div><label class="event-checklist-label">Itens do evento<textarea name="checklist" rows="2" placeholder="Um item por linha">${esc(selected?.checklist||"")}</textarea></label></section><div class="actions event-form-actions"><button type="button" class="button-secondary modal-cancel" data-close-event>Cancelar</button><button type="submit">${selected?"Salvar evento":"Criar evento"}</button></div></form>` : "";
   const dialog = canManage ? `<dialog id="event-dialog" class="settings-dialog event-dialog" aria-labelledby="event-dialog-title"><header class="event-dialog-heading"><div><strong id="event-dialog-title">${selected?"Editar evento":"Criar evento"}</strong><small id="event-dialog-description">${selected?"Atualize as informações do evento.":"Registre a data, o local e os detalhes da atividade."}</small></div><button type="button" class="icon-action" data-close-event aria-label="Fechar">${icons.close}</button></header>${form}</dialog>` : "";
   return {content:table(["Evento","Início","Local","Situação","Checklist","Ações"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-event aria-label="Criar evento" title="Criar evento">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir eventos" title="Imprimir eventos">${icons.print}</button></div>`,dialog};
@@ -3647,13 +3650,39 @@ async function academicStructurePage(forcedTab) {
 }
 
 
+async function reviewPlanDetailBlock() {
+  const planId=Number(params().get("plan"))||0;
+  if(!planId||!hasPermission("lessons.read"))return "";
+  const plans=await request(`/api/v1/units/${currentUnit}/lesson-plans`).catch(()=>[]);
+  const plan=plans.find(item=>item.id===planId);
+  if(!plan)return "";
+  const statusLabels={RASCUNHO:"Rascunho",ENVIADO:"Enviado",EM_ANALISE:"Em análise",APROVADO:"Aprovado",DEVOLVIDO:"Devolvido",ARQUIVADO:"Arquivado"};
+  const levelLabels={ANNUAL:"Anual",PERIOD:"Período",MONTHLY:"Mensal",WEEKLY:"Semanal",LESSON:"Aula"};
+  const [attachments,reviews]=await Promise.all([
+    request(`/api/v1/units/${currentUnit}/lesson-plans/${planId}/attachments`).catch(()=>[]),
+    request(`/api/v1/units/${currentUnit}/lesson-plans/${planId}/reviews`).catch(()=>[])
+  ]);
+  const list=value=>Array.isArray(value)&&value.length?`<ul>${value.map(item=>`<li>${esc(String(item))}</li>`).join("")}</ul>`:(value?`<p>${esc(String(value))}</p>`:"<p>—</p>");
+  const attachmentRows=attachments.map(item=>`<tr><td>${esc(item.fileName)}</td><td>${Math.max(1,Math.round(item.sizeBytes/1024))} KB</td><td class="row-actions"><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/lesson-plans/${planId}/attachments/${item.id}/download" aria-label="Baixar ${esc(item.fileName)}" title="Baixar">${icons.download||icons.open}</a></td></tr>`).join("");
+  const backHref=mobileRouteScope()?"#revisao":"#aulas?tab=revisao";
+  return `<section class="dashboard-block lesson-review-detail">
+    <div class="lesson-review-detail-head"><div><strong>${esc(plan.title)}</strong><small>${esc(levelLabels[plan.level]||plan.level||"Aula")} · ${esc(plan.className||"Sem turma")} · ${esc(plan.subjectName||"Sem matéria")} · ${esc(plan.teacherName||"Sem educador")}${plan.scheduledOn?` · ${esc(formatDate(plan.scheduledOn))}`:""} · ${esc(statusLabels[plan.status]||plan.status)} · v${plan.currentVersion||1}</small></div><a class="icon-action" href="${backHref}" aria-label="Voltar à fila de revisão" title="Voltar à fila">${icons.back}</a></div>
+    <div class="form-grid lesson-review-detail-grid"><div><h3>Objetivo</h3><p>${esc(plan.objective||"—")}</p></div><div><h3>Habilidades (BNCC)</h3>${list(plan.bnccSkills)}</div><div><h3>Metodologia</h3>${list(plan.methodology)}</div><div><h3>Atividades</h3>${list(plan.activities)}</div>${plan.notes?`<div><h3>Observações</h3><p>${esc(plan.notes)}</p></div>`:""}</div>
+    <h3>Arquivos do planejamento</h3>${attachments.length?table(["Arquivo","Tamanho","Ações"],attachmentRows):'<p class="notice">Nenhum arquivo anexado.</p>'}
+    ${Array.isArray(reviews)&&reviews.length?`<h3>Histórico de revisão</h3>${table(["Ação","Comentário","Quando"],reviews.map(item=>`<tr><td>${esc(item.action)}</td><td>${esc(item.comment||"—")}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}`:""}
+  </section>`;
+}
+
 async function reviewQueuePanel() {
   const queue=await request(`/api/v1/units/${currentUnit}/lesson-plans/queue`).catch(()=>[]);
   const canApprove=hasPermission("lessons.approve");
   const canReview=hasPermission("lessons.review");
-  const rows=queue.map(item=>`<tr><td><a href="#aulas?tab=plans&plan=${item.id}">${esc(item.title)}</a></td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.level||"LESSON")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${esc(item.status)}</td><td>v${item.currentVersion||1}</td><td class="row-actions">${canReview?`${item.status==="ENVIADO"?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.review}</button>`:""}<button type="button" class="icon-action" data-comment-plan="${item.id}" aria-label="Comentar" title="Comentar">${icons.profile}</button>`:""}${canApprove?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}</td></tr>`).join("");
+  const scope=mobileRouteScope();
+  const detailHref=item=>scope?`#revisao?plan=${item.id}`:`#aulas?tab=plans&plan=${item.id}`;
+  const rows=queue.map(item=>`<tr><td><a href="${detailHref(item)}">${esc(item.title)}</a></td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.level||"LESSON")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${esc(item.status)}</td><td>v${item.currentVersion||1}</td><td class="row-actions">${canReview?`${item.status==="ENVIADO"?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.review}</button>`:""}<button type="button" class="icon-action" data-comment-plan="${item.id}" aria-label="Comentar" title="Comentar">${icons.profile}</button>`:""}${canApprove?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}</td></tr>`).join("");
   const actions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-print-report aria-label="Imprimir revisão pedagógica" title="Imprimir">${icons.print}</button></div>`;
-  return {content:table(["Planejamento","Educador","Turma","Nível","Data","Situação","Versão","Ações"],rows,{emptyContent:`<strong>Nenhum planejamento aguardando revisão.</strong><p class="review-empty-description">Os planejamentos enviados pelos educadores aparecem aqui para aprovação ou solicitação de ajustes.</p>`}),actions};
+  const detail=await reviewPlanDetailBlock();
+  return {content:detail+table(["Planejamento","Educador","Turma","Nível","Data","Situação","Versão","Ações"],rows,{emptyContent:`<strong>Nenhum planejamento aguardando revisão.</strong><p class="review-empty-description">Os planejamentos enviados pelos educadores aparecem aqui para aprovação ou solicitação de ajustes.</p>`}),actions};
 }
 
 async function reviewQueuePage() {

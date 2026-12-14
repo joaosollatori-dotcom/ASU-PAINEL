@@ -584,6 +584,10 @@ form.panel.filter-panel > button:only-child { margin-top: 0; }
 .tag-limit { display: block; margin-top: 4px; color: var(--text-tertiary); font-size: 12px; }
 .lesson-attachments-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .attachment-counter { color: var(--text-tertiary); font-size: 12px; font-weight: 600; }
+.lesson-review-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.lesson-review-detail-head small { display: block; margin-top: 4px; color: var(--text-secondary); }
+.lesson-review-detail-head h3, .lesson-review-detail-grid h3 { margin: 0 0 6px; font-size: 13px; }
+.lesson-review-detail-grid ul { margin: 0; padding-left: 18px; }
 
 /* Divulgação progressiva */
 details { margin: 16px 0; overflow: clip; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); }

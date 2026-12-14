@@ -1966,6 +1966,49 @@ test('Fase 4 cobre aprovação de planejamento e consulta de resultados da dire�
   assert.deepEqual(errors,[]);
 });
 
+test('fila de revisão abre o detalhe do planejamento no mobile da direção',async()=>{
+  authProfiles=[{...teacherProfile,code:'UNIT_DIRECTOR'}];
+  authPermissions=['lessons.review','lessons.approve','lessons.read'];
+  await createPage(mobileGatingViewport);
+  const plan={id:91,title:'Oficina em revisão',className:'Grupo A',subjectName:'Matemática',teacherName:'Educadora Ana',scheduledOn:'2026-03-10',level:'LESSON',status:'EM_ANALISE',currentVersion:2,objective:'Planejar a aula',bnccSkills:['EF01MA01'],methodology:['Roda de conversa'],activities:['Jogo de contagem'],notes:''};
+  await page.route('**/api/v1/units/1/lesson-plans/queue',route=>route.fulfill({json:[plan]}));
+  await page.route('**/api/v1/units/1/lesson-plans',route=>route.fulfill({json:[plan]}));
+  await page.route('**/api/v1/units/1/lesson-plans/91/attachments',route=>route.fulfill({json:[{id:5,fileName:'plano.pdf',sizeBytes:2048}]}));
+  await page.route('**/api/v1/units/1/lesson-plans/91/reviews',route=>route.fulfill({json:[{action:'ENVIADO',comment:'',createdAt:'2026-03-01T10:00:00Z'}]}));
+  await open('inicio');
+  const nav=page.getByRole('navigation',{name:'Navegação inferior'});
+  await nav.getByRole('link',{name:'Revisão',exact:true}).tap();
+  await page.locator('#app:not([aria-busy]) h1').filter({hasText:'Revisão pedagógica'}).waitFor();
+  await page.getByRole('link',{name:'Oficina em revisão'}).tap();
+  const detail=page.locator('.lesson-review-detail');
+  await detail.waitFor();
+  assert.equal(new URL(page.url()).hash,'#revisao?plan=91');
+  const text=await detail.innerText();
+  assert.match(text,/Objetivo/);
+  assert.match(text,/EF01MA01/);
+  assert.match(text,/plano\.pdf/);
+  await detail.getByRole('link',{name:'Voltar à fila de revisão'}).tap();
+  await page.locator('#app:not([aria-busy]) h1').filter({hasText:'Revisão pedagógica'}).waitFor();
+  assert.deepEqual(errors,[]);
+});
+
+test('painel de notificações abre ao toque no celular',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/uniforms',route=>route.fulfill({json:[{id:1,status:'Solicitado'}]}));
+  await open('inicio');
+  const bell=page.locator('#notification-bell');
+  await bell.waitFor();
+  await bell.tap();
+  const panel=page.locator('#notification-panel');
+  await panel.waitFor();
+  assert.equal(await panel.isVisible(),true);
+  assert.match(await panel.innerText(),/solicitação\(ões\) de uniforme/);
+  await bell.tap();
+  await panel.waitFor({state:'hidden'});
+  assert.deepEqual(errors,[]);
+});
+
 test('home mobile de almoxarifado e administrador respeita os destinos de cada perfil',async()=>{
   authProfiles=[{...teacherProfile,code:'STOCK'}];
   await createPage(mobileGatingViewport);
