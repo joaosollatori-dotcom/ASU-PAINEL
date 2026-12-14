@@ -73,7 +73,3 @@ export function diagnosticErrorChain(error: unknown): DiagnosticError[] {
   }
   return chain;
 }
-
-export function logSchemaBootstrapFailure(stage: string, error: unknown): void {
-  console.error({ event: 'schema_bootstrap_failed', stage, causes: diagnosticErrorChain(error) });
-}

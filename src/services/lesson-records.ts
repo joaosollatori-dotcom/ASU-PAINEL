@@ -153,25 +153,6 @@ export async function addHomework(
   return (await homework(db, unit, recordId)).find((entry) => entry.id === Number(id))!;
 }
 
-async function hasOccurrenceKindColumn(db: Database): Promise<boolean> {
-  return Boolean(await scalar<boolean>(db, sql`
-    SELECT EXISTS(
-      SELECT 1 FROM information_schema.columns
-      WHERE table_schema = current_schema() AND table_name = 'classroom_occurrences' AND column_name = 'kind'
-    )
-  `));
-}
-
-async function ensureOccurrenceKindColumn(db: Database): Promise<boolean> {
-  if (await hasOccurrenceKindColumn(db)) return true;
-  try {
-    await db.execute(sql`ALTER TABLE classroom_occurrences ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'OCORRENCIA'`);
-    return await hasOccurrenceKindColumn(db);
-  } catch {
-    return false;
-  }
-}
-
 async function enforceOccurrenceLimit(db: Database, studentId: number | null | undefined, excludeId = 0): Promise<void> {
   if (studentId == null) return;
   const total = await scalar<number>(db, sql`
@@ -202,18 +183,11 @@ export async function addOccurrence(
   const kind = clean(input.kind || 'OCORRENCIA').toUpperCase();
   if (!['OCORRENCIA', 'ADVERTENCIA'].includes(kind)) throw new BusinessError('Tipo de ocorrência inválido. Escolha Ocorrência ou Advertência.');
   await enforceOccurrenceLimit(db, input.studentId);
-  const withKind = await ensureOccurrenceKindColumn(db);
-  const id = withKind
-    ? await scalar<number>(db, sql`
-        INSERT INTO classroom_occurrences(unit, record, class, student, description, severity, kind)
-        VALUES (${unit}, ${recordId}, ${Number(record.class)}, ${input.studentId ?? null}, ${clean(input.description)}, ${severity}, ${kind})
-        RETURNING id
-      `)
-    : await scalar<number>(db, sql`
-        INSERT INTO classroom_occurrences(unit, record, class, student, description, severity)
-        VALUES (${unit}, ${recordId}, ${Number(record.class)}, ${input.studentId ?? null}, ${clean(input.description)}, ${severity})
-        RETURNING id
-      `);
+  const id = await scalar<number>(db, sql`
+    INSERT INTO classroom_occurrences(unit, record, class, student, description, severity, kind)
+    VALUES (${unit}, ${recordId}, ${Number(record.class)}, ${input.studentId ?? null}, ${clean(input.description)}, ${severity}, ${kind})
+    RETURNING id
+  `);
   return (await occurrences(db, unit, recordId)).find((entry) => entry.id === Number(id))!;
 }
 
@@ -239,18 +213,10 @@ export async function updateOccurrence(
   const kind = clean(input.kind || 'OCORRENCIA').toUpperCase();
   if (!['OCORRENCIA', 'ADVERTENCIA'].includes(kind)) throw new BusinessError('Tipo de ocorrência inválido. Escolha Ocorrência ou Advertência.');
   await enforceOccurrenceLimit(db, input.studentId, occurrenceId);
-  const withKind = await ensureOccurrenceKindColumn(db);
-  if (withKind) {
-    await db.execute(sql`
-      UPDATE classroom_occurrences SET student = ${input.studentId ?? null}, description = ${clean(input.description)}, severity = ${severity}, kind = ${kind}
-      WHERE id = ${occurrenceId} AND record = ${recordId} AND unit = ${unit}
-    `);
-  } else {
-    await db.execute(sql`
-      UPDATE classroom_occurrences SET student = ${input.studentId ?? null}, description = ${clean(input.description)}, severity = ${severity}
-      WHERE id = ${occurrenceId} AND record = ${recordId} AND unit = ${unit}
-    `);
-  }
+  await db.execute(sql`
+    UPDATE classroom_occurrences SET student = ${input.studentId ?? null}, description = ${clean(input.description)}, severity = ${severity}, kind = ${kind}
+    WHERE id = ${occurrenceId} AND record = ${recordId} AND unit = ${unit}
+  `);
   return (await occurrences(db, unit, Number(record.id))).find((entry) => entry.id === occurrenceId)!;
 }
 
@@ -280,7 +246,7 @@ export async function homework(db: Database, unit: number, recordId: number): Pr
 export async function occurrences(db: Database, unit: number, recordId: number): Promise<Occurrence[]> {
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT o.id, o.student "studentId", coalesce(p.name, '') "studentName", o.description, o.severity,
-           coalesce(to_jsonb(o)->>'kind', 'OCORRENCIA') kind, o.created_at "createdAt"
+           o.kind, o.created_at "createdAt"
     FROM classroom_occurrences o LEFT JOIN people p ON p.id = o.student
     WHERE o.unit = ${unit} AND o.record = ${recordId}
     ORDER BY o.created_at, o.id
