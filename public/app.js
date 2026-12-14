@@ -2152,7 +2152,7 @@ function initShell() {
   notificationShell?.addEventListener("focusout", event => { if (!notificationShell.contains(event.relatedTarget)) closeNotificationPanel(); });
   notificationPanel?.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") cancelNotificationPanelClose(); });
   notificationPanel?.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") scheduleNotificationPanelClose(); });
-  notificationBell?.addEventListener("focus", openNotificationPanel);
+  notificationBell?.addEventListener("focus", event => { if (window.matchMedia("(hover: hover)").matches) openNotificationPanel(); });
   notificationBell?.addEventListener("click", event => { event.stopPropagation(); if (window.matchMedia("(hover: hover)").matches) openNotificationPanel(); else toggleNotificationPanel(); });
   $("#notification-mark-viewed")?.addEventListener("click", event => { event.stopPropagation(); markNotificationsViewed(); });
   $("#notification-panel")?.addEventListener("click", event => { if (event.target.closest("a")) closeNotificationPanel(); });
