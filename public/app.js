@@ -1685,7 +1685,6 @@ function setupPageSearch(route) {
   results.hidden=true;
   if(!active)return;
   if(route==="alunos")filterParticipantCards("");
-  input.placeholder=route==="alunos"?"Buscar participante, página ou ação...":"Buscar na plataforma...";
   input.setAttribute("aria-label","Buscar na plataforma");
   const scope=mobileRouteScope();
   const canShowHref=href=>{
@@ -1706,6 +1705,12 @@ function setupPageSearch(route) {
     ["Cadastrar material","/almoxarifado/materiais?modal=novo-material","stock.manage"],
   ].filter(([,href,permission])=>hasPermission(permission)&&canShowHref(href))
     .map(([label,href])=>({label,href,detail:"Ação"}));
+  const canPeople=hasPermission("people.read")&&(!scope||scope.has("alunos")||scope.has("pessoas"));
+  input.placeholder=route==="alunos"?"Buscar participante, página ou ação..."
+    :canPeople&&actions.length?"Busque por nome, página ou ação (ex.: cadastrar)..."
+    :canPeople?"Busque por nome ou página..."
+    :actions.length?"Busque por página ou ação (ex.: cadastrar)..."
+    :"Busque por página...";
   let sequence=0;
   let peopleRequest;
   const close=()=>{results.hidden=true;};
