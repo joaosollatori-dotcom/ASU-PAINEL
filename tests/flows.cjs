@@ -1980,9 +1980,9 @@ test('fila de revisão abre o detalhe do planejamento no mobile da direção',as
   await nav.getByRole('link',{name:'Revisão',exact:true}).tap();
   await page.locator('#app:not([aria-busy]) h1').filter({hasText:'Revisão pedagógica'}).waitFor();
   await page.getByRole('link',{name:'Oficina em revisão'}).tap();
+  await page.waitForURL(/revisao\?plan=91/);
   const detail=page.locator('.lesson-review-detail');
   await detail.waitFor();
-  assert.equal(new URL(page.url()).hash,'#revisao?plan=91');
   const text=await detail.innerText();
   assert.match(text,/Objetivo/);
   assert.match(text,/EF01MA01/);
