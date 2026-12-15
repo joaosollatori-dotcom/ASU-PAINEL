@@ -4959,3 +4959,180 @@ html body.mobile-shell-active dialog.print-dialog[open] {
 .mobile-shell-active #student-filter select[name=age] { font-size: .875rem; padding-inline: 10px 24px; }
 .mobile-shell-active .application-document-fields .file-control { min-height: 44px; }
 .mobile-shell-active .application-document-fields .file-action { min-height: 40px; }
+
+/* B2 · O painel permanece dentro da viewport mesmo na barra com busca. */
+.mobile-shell-active .notification-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.mobile-shell-active .notification-panel-count { display: inline; color: var(--accent); }
+.mobile-shell-active .notification-panel-clear {
+  display: inline-flex;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--accent);
+  padding: 0 4px;
+  font-size: .8125rem;
+}
+.mobile-shell-active .notification-capsule #notification-badge:not([hidden]) {
+  width: auto;
+  min-width: 17px;
+  height: 17px;
+  font-size: 11px;
+  padding: 0 3px;
+  border-radius: 12px;
+}
+.mobile-shell-active .page-heading h1 {
+  text-overflow: clip;
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.2;
+  max-width: 100%;
+}
+.mobile-shell-active .lesson-review-detail-head .icon-action {
+  min-width: 44px;
+  min-height: 44px;
+  flex: 0 0 44px;
+}
+.mobile-shell-active .application-review-dialog .application-review-hints { display: none; }
+.mobile-shell-active .application-review-dialog .application-review-status label span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+}
+html body.mobile-shell-active dialog#uniform-dialog #uniform-form :is(input, select),
+html body.mobile-shell-active dialog#uniform-swap-dialog #uniform-swap-form :is(input, select) {
+  height: auto;
+  min-height: 44px;
+  font-size: 1rem;
+}
+.mobile-shell-active #uniform-form .picker-with-list:not(.has-system-list) { grid-template-columns: minmax(0,1fr) 44px; }
+.mobile-shell-active #uniform-form .picker-with-list select { min-width: 44px; }
+
+/* B24 · A mídia aberta ocupa a tela, fora do padrão das folhas de formulário. */
+.mobile-shell-active .gallery-group .gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 10px;
+}
+.mobile-shell-active .gallery-grid .gallery-card { min-width: 0; width: 100%; overflow-wrap: anywhere; }
+.mobile-shell-active .gallery-card .media-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  background: var(--fill);
+  color: var(--text);
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
+.mobile-shell-active .media-thumb :is(img, video) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.media-thumb span {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: white;
+  background: #000c;
+}
+html body.mobile-shell-active dialog#media-viewer[open] {
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr) auto;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  padding: max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));
+  background: #090b0f;
+  color: white;
+}
+#media-viewer[open]::before { content: none; }
+#media-viewer :is(header,footer):not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+#media-viewer header span { max-height: 20dvh; overflow: auto; }
+#media-viewer .media-stage {
+  display: grid;
+  grid-template: minmax(0,1fr) / minmax(0,1fr);
+  place-items: center;
+  touch-action: pinch-zoom;
+}
+#media-viewer :is(img,video) { width: 100%; height: 100%; object-fit: contain; }
+#media-viewer a { color: white; text-decoration: underline; }
+.mobile-shell-active .student-profile-page-heading .student-profile-heading-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  overflow: visible;
+}
+.mobile-shell-active .stock-notice {
+  color: var(--text);
+  border-left: 3px solid var(--accent);
+  background: var(--fill);
+  border-radius: 6px;
+  padding: 10px;
+  font-size: .875rem;
+}
+.mobile-shell-active .stock-summary .metric { height: auto; overflow-wrap: anywhere; }
+.mobile-shell-active .stock-summary .metric small { white-space: normal; }
+.mobile-shell-active #stock-movement-dialog #movement-form :is(label, button, select, input) { font-size: .9375rem; }
+.mobile-shell-active #stock-movement-dialog #movement-form :is(button, select, input) { min-height: 44px; }
+.mobile-shell-active .document-thumbnail {
+  display: block;
+  width: 100%;
+  max-height: 14rem;
+  object-fit: contain;
+  margin-bottom: 6px;
+}
+.mobile-shell-active .application-review-status label { min-height: 44px; }
+.mobile-shell-active .application-review-dialog .application-review-status label span { font-size: .8125rem; }
+.mobile-shell-active dialog.uniform-dialog .uniform-dialog-heading strong,
+.mobile-shell-active dialog.stock-movement-dialog .stock-movement-heading strong,
+.mobile-shell-active dialog.application-review-dialog .application-review-heading strong { font-size: 1rem; }
+.mobile-shell-active #uniform-dialog #uniform-form,
+.mobile-shell-active #stock-movement-dialog #movement-form { padding: 0; }
+.mobile-shell-active #uniform-dialog #uniform-form .uniform-form-actions,
+.mobile-shell-active #stock-movement-dialog .stock-movement-actions { margin-inline: 0; padding-inline: 0; }
+.mobile-shell-active :is(#uniform-dialog, #stock-movement-dialog, .application-review-dialog) :is(header, .enrollment-action-head) { padding-inline: 0; }
+.mobile-shell-active .stock-live-filter .mobile-date-field time { font-size: .8125rem; }
+#media-viewer button { touch-action: manipulation; }
+.mobile-shell-active dialog.confirm-action-dialog header strong { font-size: 1rem; }
+.mobile-shell-active dialog.confirm-action-dialog > p { font-size: .9375rem; line-height: 1.45; overflow-wrap: anywhere; }
+.mobile-shell-active #stock-heading-filter {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 10px;
+  margin: 12px 0;
+  width: 100%;
+}
+.mobile-shell-active #stock-heading-filter label { min-width: 0; width: 100%; font-size: .875rem; }
+.mobile-shell-active #stock-heading-filter input[type=date] { width: 100%; min-width: 0; min-height: 44px; }
+.mobile-shell-active #document-student-search { min-height: 44px; font-size: 1rem; }
+.mobile-shell-active .document-reader header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+}
+.mobile-shell-active .document-reader iframe { width: 100%; height: 68dvh; border: 0; }

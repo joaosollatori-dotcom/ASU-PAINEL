@@ -2180,7 +2180,7 @@ test('Fase 3 registra presença e valida nota no diário mobile',async()=>{
   });
   await open('diario?class=20&subject=50&date=2026-03-01');
   await page.getByRole('button',{name:'Marcar todos como presentes'}).tap();
-  await page.locator('[data-diary-counts]').filter({hasText:'1 presentes'}).waitFor();
+  await page.locator('[data-diary-counts]').filter({hasText:'1 presente · 0 faltas'}).waitFor();
   const grade=page.getByRole('spinbutton',{name:'Nota de Nome igual'});
   assert.equal(await grade.getAttribute('inputmode'),'decimal');
   await grade.fill('11');
@@ -3625,4 +3625,114 @@ test('auditoria mobile mostra a versão do aplicativo no perfil',async()=>{
   await open('perfil');
   const version=await page.locator('script[src*="app.js?v="]').evaluate(el=>new URL(el.src).searchParams.get('v'));
   assert.equal(await page.locator('.mobile-profile-version').innerText(),'Versão '+version);
+});
+
+const mobileWireframe = {...require('playwright').devices['Pixel 5'], ...mobileGatingViewport,
+  screen:mobileGatingViewport.viewport, deviceScaleFactor:1, locale:'pt-BR'};
+
+for(const code of ['STUDENT','GUARDIAN']){
+  test(`B22/B24 · ${code} vê turma e abre galeria por evento com deslize`,async()=>{
+    authProfiles=[{...teacherProfile,code}];
+    authPermissions=['events.read','gallery.read'];
+    await createPage(mobileWireframe);
+    await page.route('**/portal',route=>route.fulfill({json:{kind:'STUDENT',
+      subjects:[{id:50,name:'Música',teacherName:'Educadora',className:'Grupo A'}]}}));
+    await page.route('**/gallery*',route=>route.fulfill({json:[
+      {id:80,eventId:7,eventTitle:'Mostra',title:'Foto',mediaType:'IMAGE',url:'/now-icon-512.png'},
+      {id:81,eventId:7,eventTitle:'Mostra',title:'Filme',mediaType:'VIDEO',url:'https://example.org/video'}
+    ]}));
+    await open('inicio');
+    assert.match(await page.locator('#app').innerText(),/Educadora · Grupo A/);
+    await open('galeria');
+    const cards=page.locator('.media-thumb');
+    assert.equal((await cards.first().boundingBox()).y,(await cards.last().boundingBox()).y);
+    await cards.first().tap();
+    const viewer=page.locator('#media-viewer');
+    assert.equal((await viewer.boundingBox()).width,375);
+    const touch=await page.context().newCDPSession(page);
+    for(const [type,x] of [['touchStart',290],['touchMove',100],['touchEnd',0]]){
+      await touch.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x,y:300}]:[]});
+    }
+    await viewer.getByText('2 de 2 · Filme').waitFor({timeout:3500});
+    await viewer.getByText('Anterior').tap();
+    await viewer.getByText('1 de 2 · Foto').waitFor({timeout:3500});
+    await viewer.getByText('Fechar').tap();
+    await viewer.waitFor({state:'detached'});
+    assert.deepEqual(errors,[]);
+  });
+}
+
+test('B2/B21 · painel da Secretaria cabe e o formulário de substituição cancela sem escrita',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(mobileWireframe);
+  await page.route('**/uniforms',route=>route.fulfill({json:[{id:1,status:'Solicitado'}]}));
+  await open('inicio');
+  await page.locator('#notification-bell').tap();
+  const panel=page.locator('#notification-panel');
+  await panel.waitFor();
+  const box=await panel.boundingBox();
+  assert.ok(box.x>=0 && box.x+box.width<=375,JSON.stringify(box));
+  assert.ok(await panel.getByText('Marcar todas como lidas').isVisible());
+  await open('documentos-aluno?student=2');
+  await page.locator('[data-replace-document]').tap();
+  const form=page.locator('#document-swap-form');
+  await form.waitFor();
+  assert.equal(await form.locator('[name=displayName]').inputValue(),'Documento');
+  assert.ok(await form.locator('[name=replacement]').evaluate(field=>field.required));
+  await form.getByText('Cancelar').tap();
+  await page.locator('#document-swap-dialog').waitFor({state:'hidden'});
+  assert.deepEqual(writes,[]);
+});
+
+test('B16–B18 · estoque, solicitação e confirmação do movimento em 375 px',async()=>{
+  authProfiles=[{...teacherProfile,code:'STOCK'}];
+  await createPage(mobileWireframe);
+  await page.route('**/stock/items',route=>route.fulfill({json:[
+    {id:60,name:'Camiseta',measure:'un',code:'CAM',balance:2,variations:['P','M'],minimum:3}
+  ]}));
+  await open('almoxarifado?tab=estoque');
+  assert.match(await page.locator('.stock-summary').innerText(),/Estoque baixo/);
+  await page.locator('#stock-heading-filter [name=from]').fill('2026-12-15');
+  assert.match(await page.locator('.stock-data-table').innerText(),/Nenhuma movimentação/);
+  await open('almoxarifado?tab=solicitacoes');
+  await page.locator('[data-open-uniform]').tap();
+  assert.ok(await page.locator('#uniform-form textarea[name=notes]').isVisible());
+  assert.match(await page.locator('#uniform-dialog').innerText(),/descontada automaticamente/);
+  assert.ok((await page.locator('#uniform-form [name=quantity]').boundingBox()).height>=44);
+  await open('almoxarifado?tab=movimentos');
+  await page.locator('[data-open-stock-movement]').tap();
+  const movement=page.locator('#movement-form');
+  await movement.locator('[data-search-material]').fill('CAM');
+  await movement.locator('[name=item]').selectOption('60');
+  await movement.locator('[data-variation]').selectOption('P');
+  await movement.locator('[name=quantity]').fill('1');
+  await movement.locator('[type=submit]').tap();
+  const confirm=page.locator('.confirm-action-dialog');
+  await confirm.waitFor();
+  assert.match(await confirm.innerText(),/Camiseta.* · P · Entrada/);
+  await confirm.locator('[data-cancel]').tap();
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(errors,[]);
+});
+
+test('B11/B20 · análise com dados declarados e busca de documentos por participante',async()=>{
+  authProfiles=[secretaryProfile];
+  preEnrollmentsFixture=[{id:1,studentName:'Candidata',status:'Recebida',guardianName:'Pessoa de teste',
+    guardianPhone:'0000',origin:'Portal',yearName:'2026',kind:'Nova matrícula'}];
+  await createPage(mobileWireframe);
+  await open('prematriculas');
+  await page.locator('[data-open-application-review]').first().tap();
+  const review=page.locator('#application-review-form');
+  await review.waitFor();
+  assert.match(await review.innerText(),/Pessoa de teste/);
+  assert.equal(await review.locator('.application-review-hints').isVisible(),false);
+  assert.ok((await review.locator('.application-review-status label').first().boundingBox()).height>=44);
+  await review.locator('[data-cancel-application-review]').tap();
+  await open('documentos-aluno');
+  const search=page.locator('#document-student-search');
+  await search.fill('inexistente');
+  assert.equal(await page.locator('.document-participants tbody tr:visible').count(),0);
+  await search.fill('Nome');
+  assert.ok(await page.locator('.document-participants tbody tr:visible').count()>0);
+  assert.deepEqual(writes,[]);
 });
