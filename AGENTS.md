@@ -35,6 +35,18 @@ npx wrangler deploy --dry-run --outdir=dist
 - Cada requisição usa um cliente `postgres.js` com `max: 1`; não abra outra conexão dentro de uma transação.
 - Testes de serviço usam PGlite com um adaptador que devolve `result.rows` (o `postgres.js` devolve array direto).
 
+## Interface e validação visual
+
+- Avalie a interface renderizada. A revisão do código-fonte complementa essa avaliação.
+- Minimize cliques, rolagens, etapas e desperdício de espaço.
+- Agrupe horizontalmente as ações relacionadas quando houver espaço suficiente.
+- Trate mobile, desktop e impressão como superfícies independentes, cada uma com necessidades próprias.
+- Adapte a apresentação das informações à finalidade de cada superfície, independentemente do dispositivo de origem.
+- Percorra as jornadas completas de cada perfil de usuário.
+- Identifique inconsistências entre telas e operações equivalentes.
+- Considere uma funcionalidade concluída após verificar seu funcionamento técnico e validar a experiência de uso ao longo da jornada.
+- Valide visualmente cada implementação de interface em um navegador real.
+
 ## Ambiente local
 
 `wrangler dev` exige:
