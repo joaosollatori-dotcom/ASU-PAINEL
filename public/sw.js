@@ -9,6 +9,8 @@ const assetTypes = new Map([
   ["/style.css", /text\/css/],
   ["/preview-api.js", /javascript/],
   ["/favicon.svg", /image\/svg/],
+  ["/now-icone.svg", /image\/svg/],
+  ["/now-apple-touch-180.png", /image\/png/],
   ["/now-logo.png", /image\/png/],
   ["/now-icon-192.png", /image\/png/],
   ["/now-icon-512.png", /image\/png/],

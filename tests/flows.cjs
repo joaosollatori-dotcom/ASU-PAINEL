@@ -2317,6 +2317,32 @@ async function waitForPwaData(pathname,text) {
   },{pathname,text});
 }
 
+test('PWA disponibiliza os ícones de instalação e da barra mobile mesmo offline',async()=>{
+  await openPwa();
+  await page.context().setOffline(true);
+  const icons=await page.evaluate(async()=>{
+    const manifest=await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
+    const apple=document.querySelector('link[rel=apple-touch-icon]');
+    const brand=document.querySelector('.mobile-shell-brand img');
+    const result=[];
+    for(const icon of [...manifest.icons,{src:apple.href,sizes:apple.sizes.value,purpose:'apple'}]){
+      const image=new Image();
+      image.src=icon.src;
+      await image.decode();
+      if(icon.sizes==='any') {
+        if(image.src!==brand.src)throw new Error('A marca mobile difere do ícone vetorial.');
+        continue;
+      }
+      result.push([icon.purpose||'any',icon.sizes,image.naturalWidth,image.naturalHeight]);
+    }
+    return result;
+  });
+  assert.deepEqual(icons,[
+    ['any','192x192',192,192],['any','512x512',512,512],
+    ['maskable','512x512',512,512],['apple','180x180',180,180]
+  ]);
+});
+
 test('PWA reabre o shell e navega entre telas visitadas sem conexão',async()=>{
   await openPwa('alunos');
   await waitForPwaData('/api/v1/units/1/students','Nome igual');
