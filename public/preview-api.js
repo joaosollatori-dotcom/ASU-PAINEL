@@ -158,6 +158,7 @@ window.createPreviewApi = function createPreviewApi() {
       if(resource==="classes") {if(method==="POST"){const item={id:nextId(),unit,evaluationMode:payload.evaluationMode||"Notas",...payload};d.classes.push(item);return clone(classesView(unit).find(value=>value.id===item.id));}return clone(classesView(unit));}
       if(resource==="subjects") {if(method==="POST"){const item={id:nextId(),unit,evaluationMode:payload.evaluationMode||"Notas",...payload};d.subjects.push(item);return clone(subjectsView(unit).find(value=>value.id===item.id));}return clone(subjectsView(unit,url.searchParams.get("classId")));}
     }
+    if(method==="GET" && ["documents","document-expectations","required-documents"].includes(area))return clone([]);
     if(area==="students") {
       const studentId=Number(parts[5]);const resource=parts[6];const person=byId(d.people,studentId);
       if(method==="POST"&&resource==="pre-enrollment") {

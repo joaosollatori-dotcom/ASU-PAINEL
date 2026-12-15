@@ -1,22 +1,10 @@
+import { pdfDocument, sanitize, text } from '../../public/pdf-document.js';
+
 const PAGE_WIDTH = 842;
 const PAGE_HEIGHT = 595;
 const MARGIN = 36;
 const ROW_HEIGHT = 18;
 const HEADER_HEIGHT = 20;
-
-const sanitize = (value: unknown): string =>
-  String(value ?? '')
-    .replace(/[\u2013\u2014]/g, '-')
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/\u2026/g, '...')
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
-
-const escapePdf = (value: string): string =>
-  sanitize(value).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
-
-const text = (font: 'F1' | 'F2', size: number, x: number, y: number, value: string, color = '0.12 0.12 0.12'): string =>
-  `${color} rg\nBT /${font} ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm (${escapePdf(value)}) Tj ET\n`;
 
 const fitText = (value: unknown, maxWidth: number, size: number): string => {
   const safe = sanitize(value);
@@ -93,36 +81,5 @@ export function tablePdf({ title, subtitle = '', columns, rows }: PdfTableOption
       + text('F1', 8, PAGE_WIDTH - MARGIN - 78, 18, `Gerado em ${generatedOn}`, '0.45 0.45 0.45');
   });
 
-  const objects: string[] = ['', '', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
-  const pageIds: number[] = [];
-  for (const page of pages) {
-    const contentId = objects.length + 1;
-    objects.push(`<< /Length ${page.length} >>\nstream\n${page}endstream`);
-    const pageId = objects.length + 1;
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>`);
-    pageIds.push(pageId);
-  }
-  objects[0] = '<< /Type /Catalog /Pages 2 0 R >>';
-  objects[1] = `<< /Type /Pages /Kids [${pageIds.map(id => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
-
-  const bytes: number[] = [];
-  const put = (value: string): void => {
-    for (let index = 0; index < value.length; index += 1) {
-      const code = value.charCodeAt(index);
-      bytes.push(code <= 255 ? code : 63);
-    }
-  };
-
-  put('%PDF-1.4\n');
-  put('%\xE2\xE3\xCF\xD3\n');
-  const offsets: number[] = [];
-  objects.forEach((object, index) => {
-    offsets.push(bytes.length);
-    put(`${index + 1} 0 obj\n${object}\nendobj\n`);
-  });
-  const xref = bytes.length;
-  put(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`);
-  offsets.forEach(offset => put(`${String(offset).padStart(10, '0')} 00000 n \n`));
-  put(`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
-  return Uint8Array.from(bytes);
+  return pdfDocument(pages, PAGE_WIDTH, PAGE_HEIGHT);
 }

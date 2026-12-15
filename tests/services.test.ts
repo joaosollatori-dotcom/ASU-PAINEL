@@ -6,7 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { sql, type Database } from '../src/db/client';
 import { createYear, createClass, createSubject, deleteSubject, updateClass, classes, subjects, saveCalendar, updateCalendar, removeCalendar, saveSchedule, updateSchedule, removeSchedule } from '../src/services/academic';
-import { createStudent, requireStudent, search as searchStudents, stars } from '../src/services/students';
+import { createStudent, requireStudent, search as searchStudents, stars, updateStudent } from '../src/services/students';
 import { closeYear, create as createEnrollment, list as listEnrollments, recordHistory, reenroll, reportPdf, transferClass, transferUnit, undoReenrollment } from '../src/services/enrollments';
 import { diary, results, saveDiary } from '../src/services/grades';
 import { createItem, items, move, removeMovement, updateMovement } from '../src/services/stock';
@@ -22,7 +22,7 @@ import { contextFor, users, profiles, permissionCatalog, auditLog, invitations, 
 import type { AppConfig } from '../src/env';
 import { addRoles, changeRole, createPerson, roles, search as searchPeople, updatePerson } from '../src/services/people';
 import { developmentContext } from '../src/auth/context';
-import { createRequiredDocument, expectations, requiredDocuments, saveExpectation } from '../src/services/student-operations';
+import { createRequiredDocument, expectations, expectationsOverview, requiredDocuments, saveExpectation } from '../src/services/student-operations';
 import { AccessDeniedError, BusinessError, checkConstraintMessage, NotFoundError, ValidationError, unwrapDatabaseError, withResolution } from '../src/lib/errors';
 import { eventInputSchema, lessonPlanInputSchema, parseValue } from '../src/lib/validation';
 
@@ -520,6 +520,10 @@ test('exigências documentais', async () => {
   await saveExpectation(db, 1, student.id, { requirement: requirement.id, status: 'Dispensado', notes: 'Justificado' });
   const saved = await expectations(db, 1, student.id);
   assert.equal(saved[0].status, 'Dispensado');
+  const overview = await expectationsOverview(db, 1);
+  assert.deepEqual(overview.find(entry => entry.student === student.id && entry.requirement === requirement.id),
+    { student: student.id, requirement: requirement.id, status: 'Dispensado' });
+  assert.equal((await expectationsOverview(db, 2)).some(entry => entry.student === student.id), false);
   const schoolClass = (await classes(db, 1)).find((entry) => entry.name === 'Grupo A')!;
   await saveSettings(db, 1, schoolClass.year, { portalEnabled: true, documentsRequiredBeforeApproval: true });
   const application = await createApplication(db, 1, {
@@ -846,4 +850,24 @@ test('matéria, calendário e horário têm edição e exclusão', async () => {
   await removeCalendar(db, 1, calendar.id);
   await deleteSubject(db, 1, subject.id);
   assert.equal((await subjects(db, 1, schoolClass.id)).length, 0);
+});
+
+
+test('datas de nascimento inválidas não geram idade nem impedem editar outros dados legados', async () => {
+  const name = 'Participante de teste para idade';
+  for (const birth of ['0001-11-11', '2023-02-29', '9999-12-31']) {
+    await assert.rejects(() => createStudent(db, 1, { name, birth }), /data de nascimento/);
+  }
+  const { student } = await createStudent(db, 1, { name, birth: '2012-02-29' });
+  assert.ok(student.age != null);
+  for (const birth of ['0001-11-11', '2023-02-29']) {
+    await db.execute(sql`UPDATE people SET birth = ${birth} WHERE id = ${student.id}`);
+    assert.equal((await searchStudents(db, 1, name))[0].age, null);
+    assert.equal((await requireStudent(db, 1, student.id)).student.age, null);
+  }
+  const edited = await updateStudent(db, 1, student.id, { name, birth: '2023-02-29', phone: '11911111111' });
+  assert.equal(edited.student.phone, '11911111111');
+  await assert.rejects(() => updateStudent(db, 1, student.id, { name, birth: '0001-11-11' }), /data de nascimento/);
+  const corrected = await updateStudent(db, 1, student.id, { name, birth: '2012-02-29' });
+  assert.equal(corrected.student.age, student.age);
 });

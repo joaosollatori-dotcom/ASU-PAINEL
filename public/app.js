@@ -2,6 +2,7 @@
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const esc = (value = "") => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+const appVersion = new URL(document.currentScript.src).searchParams.get("v");
 const githubPages = location.hostname.endsWith("github.io");
 const configuredApi = (document.querySelector('meta[name="asu-api-url"]')?.content || "").trim();
 const storedApi = (localStorage.getItem("asu-api-url") || "").trim();
@@ -159,14 +160,16 @@ function showRoutedDialog(dialog,key,value) {
 const personLabel = person => `${person.name}${person.birth ? ` · ${formatDate(person.birth)}` : ""}`;
 const ageFromBirth = birth => {
   if(!birth)return null;
-  const born=new Date(`${String(birth).slice(0,10)}T00:00:00`);
-  if(Number.isNaN(born.getTime()))return null;
+  const born=new Date(`${birth}T00:00:00Z`);
+  if(Number.isNaN(born.getTime())||born.toISOString().slice(0,10)!==birth)return null;
   const today=new Date();
-  let age=today.getFullYear()-born.getFullYear();
-  const month=today.getMonth()-born.getMonth();
-  if(month<0||(month===0&&today.getDate()<born.getDate()))age-=1;
-  return age>=0?age:null;
+  let age=today.getUTCFullYear()-born.getUTCFullYear();
+  const month=today.getUTCMonth()-born.getUTCMonth();
+  if(month<0||(month===0&&today.getUTCDate()<born.getUTCDate()))age-=1;
+  return age>=0&&age<=125?age:null;
 };
+const participantAge = person => person.birth ? ageFromBirth(person.birth)
+  : Number.isInteger(person.age) && person.age>=0 && person.age<=125 ? person.age : null;
 const personOptions = (people, selected) => options(people.map(person => ({...person, name:personLabel(person)})), selected);
 const normalizeName = value => String(value||"").trim().toLocaleLowerCase("pt-BR");
 const parseVariations = value => [...new Set(String(value||"").split(/\r?\n|,/).map(item=>item.trim()).filter(Boolean))].slice(0,50);
@@ -484,6 +487,50 @@ function applyPrintSettings(settings) {
   style.textContent=rules.join("\n");
   updatePrintMeta(settings);
 }
+// A folha nativa de compartilhamento exige um arquivo gerado antes de o gesto
+// de toque expirar. Carregue o módulo ao abrir a prévia, sem enviar dados.
+async function preparePdfShare(form, rows, headers, subtitle) {
+  if (!navigator.share || !navigator.canShare || !rows.length) return;
+  const tip=form.querySelector(".print-pdf-tip");
+  const makeFile=bytes=>new File([bytes],"relatorio-now.pdf",{type:"application/pdf"});
+  try {
+    if (!navigator.canShare({files:[makeFile("%PDF-1.4")]})) return;
+    const {reportPdf}=await import("/pdf-document.js");
+    if (!form.isConnected) return;
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="button-secondary print-share";
+    button.textContent="Compartilhar PDF";
+    button.disabled=form.querySelector('[type="submit"]').disabled;
+    tip.before(button);
+    tip.hidden=true;
+    button.onclick=async()=>{
+      button.disabled=true;
+      const settings=Object.fromEntries(new FormData(form));
+      const selected=[...form.querySelectorAll('[name="columns"]:checked')].map(input=>Number(input.value));
+      try {
+        const title=settings.title.trim() || "Documento";
+        const bytes=reportPdf({...settings,title,subtitle,rows:rows.map(row=>selected.map(index=>[
+          headers[index],row.cells[index]?.textContent.trim() || "—"
+        ]))});
+        const files=[makeFile(bytes)];
+        if (!navigator.canShare({files})) {
+          tip.hidden=false;
+          return;
+        }
+        await navigator.share({title,files});
+      } catch (error) {
+        if (error.name!=="AbortError") tip.hidden=false;
+      } finally {
+        button.disabled=false;
+      }
+    };
+  } catch {
+    // A impressão do sistema continua disponível se o navegador não aceitar PDFs.
+    tip.hidden=false;
+  }
+}
+
 function openPrintDialog(defaults={}) {
   if(document.querySelector(".print-dialog[open]"))return;
   const tables=[...document.querySelectorAll("#app table")];
@@ -492,7 +539,7 @@ function openPrintDialog(defaults={}) {
   const tableSignature=headers.join("\u241f");
   document.querySelectorAll("#app table[data-print-target]").forEach(item=>item.removeAttribute("data-print-target"));
   const canChooseColumns=Boolean(table&&headers.length&&defaults.columns!==false);
-  const rows=table?[...table.querySelectorAll("tbody tr")].filter(row=>row.querySelector("td")&&!row.querySelector("td[colspan]")&&!row.classList.contains("empty-row")):[];
+  const rows=table?[...table.querySelectorAll("tbody tr")].filter(row=>!row.hidden&&row.querySelector("td")&&!row.querySelector("td[colspan]")&&!row.classList.contains("empty-row")):[];
   const current=lastPrintSettings||{};
   const checkedColumns=new Set(current.tableSignature===tableSignature?current.columns||[]:headers.map((_,index)=>index).filter(index=>headers[index].toUpperCase()!=="AÇÕES"));
   const title=defaults.title||currentDocumentTitle();
@@ -546,6 +593,28 @@ function openPrintDialog(defaults={}) {
   dialog.onclose=()=>dialog.remove();
   dialog.querySelector("[data-close-print]")?.addEventListener("click",()=>dialog.close());
   const form=dialog.querySelector("form");
+  const mobile=document.body.classList.contains("mobile-shell-active");
+  let sampleIndex=0;
+  if(mobile){
+    // A prévia e os ajustes rolam juntos. As ações continuam fora dessa área.
+    const pane=document.createElement("div");
+    pane.className="print-mobile-content";
+    const options=document.createElement("details");
+    options.innerHTML="<summary>Ajustar impressão</summary>";
+    const preview=form.querySelector(".print-preview");
+    const actions=form.querySelector(".print-config-actions");
+    pane.append(form.elements.orientation.closest("label"),preview,options);
+    options.append(form.querySelector(".print-config-main"));
+    actions.before(pane);
+    actions.querySelector(".print-dialog-hints").remove();
+    actions.insertAdjacentHTML("afterbegin",'<p class="print-pdf-tip">Para compartilhar, toque em Imprimir e escolha Salvar como PDF, se disponível.</p>');
+    if(canChooseColumns) void preparePdfShare(form,rows,headers,`${units.find(unit=>unit.id===currentUnit)?.name||'NOW'} · ${printDate} · ${printTime}`);
+    if(canChooseColumns&&rows.length>1){
+      preview.insertAdjacentHTML("beforeend",'<div class="print-sample-nav"><button type="button" class="button-secondary" data-prev-row>Anterior</button><span aria-live="polite"></span><button type="button" class="button-secondary" data-next-row>Próximo</button></div>');
+      preview.querySelector("[data-prev-row]").onclick=()=>{sampleIndex--;updatePreview();};
+      preview.querySelector("[data-next-row]").onclick=()=>{sampleIndex++;updatePreview();};
+    }
+  }
   const updatePreview=()=>{
     const preview=dialog.querySelector(".print-sheet");
     const selected=[...form.querySelectorAll('[name="columns"]:checked')].map(input=>Number(input.value));
@@ -561,8 +630,21 @@ function openPrintDialog(defaults={}) {
     dialog.querySelector(".print-sheet-meta").textContent=`${printDate} · ${printTime}`;
     dialog.querySelector(".print-sheet-footer").innerHTML=`<span>Total de registros: ${canChooseColumns?rows.length:recordCount}</span><span>Usuário: ${esc(auth?.name||"—")}</span><span>Página 1</span><span>Emitido em ${esc(printDate)} às ${printTime}</span>`;
     if(canChooseColumns){
-      dialog.querySelectorAll(".print-sheet-row").forEach(row=>[...row.children].forEach((cell,index)=>cell.hidden=!selected.includes(index)));
-      dialog.querySelectorAll(".print-sheet-row").forEach(row=>row.style.setProperty("--preview-columns",Math.max(1,selected.length)));
+      if(mobile){
+        const row=rows[sampleIndex];
+        const fields=selected.map(index=>`<div><dt>${esc(headers[index])}</dt><dd>${esc(row?.cells[index]?.textContent.trim()||"—")}</dd></div>`).join("");
+        preview.querySelector(".print-sheet-table").innerHTML=!row?"Nenhum registro encontrado.":fields?`<dl class="print-sample">${fields}</dl>`:"Selecione uma coluna em Ajustar impressão.";
+        const nav=form.querySelector(".print-sample-nav");
+        if(nav){
+          nav.querySelector("span").textContent=`${sampleIndex+1} de ${rows.length}`;
+          nav.querySelector("[data-prev-row]").disabled=sampleIndex===0;
+          nav.querySelector("[data-next-row]").disabled=sampleIndex===rows.length-1;
+        }
+        form.querySelectorAll('[type="submit"],.print-share').forEach(button=>button.disabled=!selected.length);
+      }else{
+        dialog.querySelectorAll(".print-sheet-row").forEach(row=>[...row.children].forEach((cell,index)=>cell.hidden=!selected.includes(index)));
+        dialog.querySelectorAll(".print-sheet-row").forEach(row=>row.style.setProperty("--preview-columns",Math.max(1,selected.length)));
+      }
       dialog.querySelector(".print-preview-count").textContent=`${rows.length} ${rows.length===1?"linha":"linhas"} · ${selected.length} ${selected.length===1?"coluna":"colunas"}`;
     }
   };
@@ -586,17 +668,18 @@ function openPrintDialog(defaults={}) {
   };
   showRoutedDialog(dialog,"print",defaults.planId?`plan-${defaults.planId}`:"preview");
   updatePreview();
-  form.elements.title.focus({preventScroll:true});
+  if(!mobile)form.elements.title.focus({preventScroll:true});
 }
+const planStatusLabels={RASCUNHO:"Rascunho",ENVIADO:"Enviado",EM_ANALISE:"Em análise",APROVADO:"Aprovado",DEVOLVIDO:"Devolvido",ARQUIVADO:"Arquivado"};
+const planLevelLabels={ANNUAL:"Anual",PERIOD:"Período",MONTHLY:"Mensal",WEEKLY:"Semanal",LESSON:"Aula"};
+
 function printLessonPlan(plan) {
   if(!plan)return;
-  const levelLabels={ANNUAL:"Anual",PERIOD:"Período",MONTHLY:"Mensal",WEEKLY:"Semanal",LESSON:"Aula"};
-  const statusLabels={RASCUNHO:"Rascunho",ENVIADO:"Enviado",EM_ANALISE:"Em análise",APROVADO:"Aprovado",DEVOLVIDO:"Devolvido",ARQUIVADO:"Arquivado"};
   const multiline=value=>esc(value||"—").replace(/\n/g,"<br>");
   const reference=[plan.referenceStart?formatDate(plan.referenceStart):"",plan.referenceEnd?formatDate(plan.referenceEnd):""].filter(Boolean).join(" – ")||"—";
   const area=document.createElement("section");
   area.className="plan-print";
-  area.innerHTML=`<header><h1>${esc(plan.title)}</h1><p>${esc(levelLabels[plan.level]||plan.level||"Aula")} · ${esc(statusLabels[plan.status]||plan.status)}</p></header><dl class="plan-print-grid"><dt>Turma</dt><dd>${esc(plan.className||"—")}${plan.section?` · ${esc(plan.section)}`:""}</dd><dt>Matéria</dt><dd>${esc(plan.subjectName||"—")}</dd><dt>Educador</dt><dd>${esc(plan.teacherName||"—")}</dd><dt>Data da aula</dt><dd>${plan.scheduledOn?esc(formatDate(plan.scheduledOn)):"—"}</dd><dt>Referência</dt><dd>${esc(reference)}</dd><dt>Objetivo</dt><dd>${multiline(plan.objective)}</dd><dt>Habilidades BNCC</dt><dd>${multiline((plan.bnccSkills||[]).join(" · "))}</dd><dt>Metodologia</dt><dd>${multiline(plan.methodology)}</dd><dt>Atividades</dt><dd>${multiline(plan.activities)}</dd><dt>Observações</dt><dd>${multiline(plan.notes)}</dd></dl>`;
+  area.innerHTML=`<header><h1>${esc(plan.title)}</h1><p>${esc(planLevelLabels[plan.level]||plan.level||"Aula")} · ${esc(planStatusLabels[plan.status]||plan.status)}</p></header><dl class="plan-print-grid"><dt>Turma</dt><dd>${esc(plan.className||"—")}${plan.section?` · ${esc(plan.section)}`:""}</dd><dt>Matéria</dt><dd>${esc(plan.subjectName||"—")}</dd><dt>Educador</dt><dd>${esc(plan.teacherName||"—")}</dd><dt>Data da aula</dt><dd>${plan.scheduledOn?esc(formatDate(plan.scheduledOn)):"—"}</dd><dt>Referência</dt><dd>${esc(reference)}</dd><dt>Objetivo</dt><dd>${multiline(plan.objective)}</dd><dt>Habilidades BNCC</dt><dd>${multiline((plan.bnccSkills||[]).join(" · "))}</dd><dt>Metodologia</dt><dd>${multiline(plan.methodology)}</dd><dt>Atividades</dt><dd>${multiline(plan.activities)}</dd><dt>Observações</dt><dd>${multiline(plan.notes)}</dd></dl>`;
   document.body.append(area);
   document.body.classList.add("printing-plan");
   try{window.print();}finally{document.body.classList.remove("printing-plan");area.remove();}
@@ -995,9 +1078,15 @@ const formEvaluationModes = (form,data) => {
   if(text)return [...new Set(String(text.value||"").split(",").map(value=>value.trim()).filter(Boolean))];
   return data.getAll("evaluationModes");
 };
+function mobileEmptyState(message, suggestion) {
+  if (!mobileRouteScope()) return esc(message);
+  return `<span class="mobile-empty-state"><span aria-hidden="true">${icons.document}</span>
+    <span>${esc(message)}</span>${suggestion ? `<small>${esc(suggestion)}</small>` : ""}</span>`;
+}
+
 const table = (headers, rows, options = {}) => {
   const canSort = header => options.sortable ? options.sortable.includes(header) : !["Situação","Ação","Ações"].includes(header);
-  return `<div class="table-wrap${options.wrapperClass ? ` ${esc(options.wrapperClass)}` : ""}"><table><thead><tr>${headers.map((header,index)=>`<th${options.headerClasses?.[index]?` class="${esc(options.headerClasses[index])}"`:''}>${canSort(header)?`<button type="button" class="table-sort" data-table-sort="${index}" aria-label="Ordenar por ${esc(header)}">${esc(header)}</button>`:esc(header)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${headers.length}" class="empty-state">${options.emptyContent || "Nenhum registro encontrado."}</td></tr>`}</tbody></table></div>`;
+  return `<div class="table-wrap${options.wrapperClass ? ` ${esc(options.wrapperClass)}` : ""}"><table><thead><tr>${headers.map((header,index)=>`<th${options.headerClasses?.[index]?` class="${esc(options.headerClasses[index])}"`:''}>${canSort(header)?`<button type="button" class="table-sort" data-table-sort="${index}" aria-label="Ordenar por ${esc(header)}">${esc(header)}</button>`:esc(header)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${headers.length}" class="empty-state">${options.emptyContent || mobileEmptyState("Nenhum registro encontrado.", params().size ? "Ajuste os filtros para procurar outros registros." : "Consulte novamente mais tarde.")}</td></tr>`}</tbody></table></div>`;
 };
 const input = (name,label,type="text",required=true,extra="") => `<label>${esc(label)}${required?" *":""}<input name="${name}" type="${type}" ${required?"required":""} ${extra}></label>`;
 const fileField = (name,label,{required=true,accept="",help="",multiple=false,capture=""}={}) => `<label class="file-field"><span data-file-label>${esc(label)}${required?" *":""}</span><span class="file-control"><input name="${name}" type="file" ${required?"required":""} ${multiple?"multiple":""} ${accept?`accept="${esc(accept)}"`:""} ${capture?`capture="${esc(capture)}"`:""}><span class="file-action">${capture?"Abrir câmera":"Escolher arquivo"}</span><span class="file-name" data-file-name>Nenhum arquivo selecionado</span></span>${help?`<small>${esc(help)}</small>`:""}</label>`;
@@ -1343,11 +1432,19 @@ function wireEnrollmentCard(card, anchor) {
   card.querySelector("[data-operation-back]")?.addEventListener("click",()=>showEnrollmentMain(card,anchor));
 }
 
+function mobileEnrollmentStatus(status) {
+  if (!mobileRouteScope()) return esc(status);
+  const tone = ["Ativa","Concluída","Deferida","Convertida","Entregue","Validado"].includes(status) ? "success"
+    : ["Cancelada","Arquivada","Rejeitado","Devolvido"].includes(status) ? "danger"
+    : ["Recebida","Em análise","Pendente","Não entregue"].includes(status) ? "warning" : "neutral";
+  return `<span class="status-chip enrollment-status is-${tone}">${esc(status)}</span>`;
+}
+
 function showEnrollmentMain(card, anchor, focusOperations=false) {
   const d=anchor.dataset;
   const operationList=[["class-transfer-form","Transferir turma",icons.transfer],["reenrollment-form","Inscrever em outro período",icons.reenroll],["unit-transfer-form","Transferir unidade",icons.unit],["invitation-form","Gerar convite",icons.invite]];
   const operations=d.status==="Ativa"?operationList.map(([operation,label,icon])=>`<button type="button" class="icon-action" data-enrollment-operation="${operation}" aria-label="${label}" title="${label}">${icon}</button>`).join(""):'<p class="muted">Operações disponíveis apenas para matrícula ativa.</p>';
-  card.innerHTML=`<div class="enrollment-action-head"><div><strong>Alterar matrícula</strong><small>${esc(d.name)} · ${esc(d.className)} · ${esc(d.year)}</small></div><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar">${icons.close}</button></div><form class="enrollment-action-form" data-enrollment="${d.enrollment}" data-class="${d.class}"><label>Origem<input name="origin" value="${esc(d.origin)}" required></label><label>Situação<select name="status">${["Ativa","Cancelada","Transferida"].map(status=>`<option ${status===d.status?"selected":""}>${status}</option>`).join("")}</select></label><label>Situação documental<input name="documentStatus" value="${esc(d.documents)}" required></label><button type="submit" class="icon-action" data-save-enrollment aria-label="Salvar alteração" title="Salvar alteração">${icons.check}</button></form><div class="enrollment-action-operations"><strong>Operações desta inscrição</strong><div class="row-actions">${operations}</div></div>`;
+  card.innerHTML=`<div class="enrollment-action-head"><div><strong>Alterar matrícula</strong>${mobileRouteScope()?mobileEnrollmentStatus(d.status):""}<small>${esc(d.name)} · ${esc(d.className)} · ${esc(d.year)}</small></div><button type="button" class="icon-action" data-close-enrollment aria-label="Fechar">${icons.close}</button></div><form class="enrollment-action-form" data-enrollment="${d.enrollment}" data-class="${d.class}"><label>Origem<input name="origin" value="${esc(d.origin)}" required></label><label>Situação<select name="status">${["Ativa","Cancelada","Transferida"].map(status=>`<option ${status===d.status?"selected":""}>${status}</option>`).join("")}</select></label><label>Situação documental<input name="documentStatus" value="${esc(d.documents)}" required></label><button type="submit" class="icon-action" data-save-enrollment aria-label="Salvar alteração" title="Salvar alteração">${icons.check}</button></form><div class="enrollment-action-operations"><strong>Operações desta inscrição</strong><div class="row-actions">${operations}</div></div>`;
   syncEnrollmentModalRoute(card,anchor);
   wireEnrollmentCard(card,anchor);
   card.querySelector("form").onsubmit=async event=>{event.preventDefault();const form=event.target;try{const raw=Object.fromEntries(new FormData(form));if(raw.status!==d.status&&!await confirmActionDialog({title:"Alterar situação da matrícula?",message:`Nova situação: <strong>${esc(raw.status)}</strong>.`,confirmLabel:"Confirmar alteração",primary:true}))return;await request(`/api/v1/units/${currentUnit}/enrollments/${form.dataset.enrollment}`,{method:"PUT",body:JSON.stringify({schoolClass:Number(form.dataset.class),origin:raw.origin,status:raw.status,documentStatus:raw.documentStatus})});closeEnrollmentCard();toast("Matrícula alterada.");await render();}catch(error){reportError(error);}};
@@ -1537,8 +1634,8 @@ function mobileFormSteps(form, stages, actions, review, group) {
     current = position;
     const last = position === panels.length - 1;
     panels.forEach(({fields}, index) => fields.forEach(field => {
-      field.classList.toggle("mobile-step-inactive", index !== position);
       if (field.matches("details")) field.open = index === position;
+      else field.classList.toggle("mobile-step-inactive", index !== position);
     }));
     if (group) {
       group.classList.toggle("mobile-step-inactive", !panels[position].fields.some(field => group.contains(field)));
@@ -1546,6 +1643,7 @@ function mobileFormSteps(form, stages, actions, review, group) {
     back.hidden = position === 0;
     next.hidden = last;
     if (submit) submit.classList.toggle("mobile-step-inactive", !last);
+    heading.style.setProperty("--step-progress", `${(position + 1) * 100 / panels.length}%`);
     heading.textContent = `Etapa ${position + 1} de ${panels.length} · ${panels[position].title}`;
     if (last && review) {
       panels[position].fields[0].innerHTML = review().map(([label, value]) =>
@@ -1569,6 +1667,14 @@ function mobileFormSteps(form, stages, actions, review, group) {
     }
     if (current < panels.length - 1) show(current + 1);
   };
+  // A ficha também permite abrir diretamente qualquer seção pelo título.
+  panels.forEach(({fields}, index) => {
+    for (const field of fields) {
+      if (field.matches("details")) field.addEventListener("toggle", () => {
+        if (field.open && index !== current) show(index, false);
+      });
+    }
+  });
   next.onclick = advance;
   back.onclick = () => show(current - 1);
   form.addEventListener("invalid", event => {
@@ -1606,9 +1712,27 @@ function openEnrollmentCreateCard(studentId, classId) {
   const {student, schoolClass, origin} = form.elements;
   const enrollmentFields = [...fields.querySelectorAll("select, input")];
   const initialValues = enrollmentFields.map(field => field.value);
+  const participant = student.closest("label");
+  const firstStep = [participant];
+  const secondStep = [...fields.children].slice(1);
+  if (mobileRouteScope()) {
+    const search = document.createElement("label");
+    search.innerHTML = '<span>Buscar participante</span><input type="search" placeholder="Nome" autocomplete="off"><small role="status" hidden>Nenhum participante encontrado.</small>';
+    const [placeholder,...candidates] = student.options;
+    search.querySelector("input").oninput = event => {
+      const selected = student.value;
+      const term = normalizeName(event.target.value);
+      const matches = candidates.filter(option => normalizeName(option.textContent).includes(term));
+      student.replaceChildren(placeholder,...matches);
+      student.value = matches.some(option => option.value === selected) ? selected : "";
+      search.querySelector("small").hidden = matches.length > 0;
+    };
+    participant.before(search);
+    firstStep.unshift(search);
+  }
   mobileFormSteps(form, [
-    ["Participante", [fields.firstElementChild]],
-    ["Turma e origem", [...fields.children].slice(1)]
+    ["Participante", firstStep],
+    ["Turma e origem", secondStep]
   ], form.querySelector(".enrollment-create-actions"), () => [
     ["Participante", selectedOptionText(student)], ["Turma", selectedOptionText(schoolClass)], ["Origem", origin.value]
   ]);
@@ -1663,15 +1787,19 @@ function filterParticipantCards(globalTerm) {
   const localSearch = $("#app .mobile-participant-search");
   const tableBody = $("#app .participant-list tbody");
   if (!localSearch || !tableBody || !mobileRouteScope()) return null;
-  const localTerm = normalizeName(localSearch.querySelector("input").value.trim());
+  const localTerm = normalizeName(localSearch.querySelector("input").value);
+  const filters = Object.fromEntries(new FormData($("#student-filter")));
   let visible = 0;
   for (const row of tableBody.rows) {
     if (row.querySelector(".empty-state")) continue;
-    const name = normalizeName(row.cells[0].textContent);
-    row.hidden = !name.includes(localTerm) || !normalizeName(row.textContent).includes(globalTerm);
+    const name = normalizeName(row.querySelector(".participant-name").textContent);
+    row.hidden = !name.includes(localTerm) || !normalizeName(row.textContent).includes(globalTerm)
+      || !participantMatches(row.dataset,filters);
     if (!row.hidden) visible++;
   }
-  localSearch.querySelector("p").hidden = !(localTerm || globalTerm) || visible > 0;
+  const total = tableBody.querySelectorAll("tr[data-category]").length;
+  localSearch.querySelector("p").hidden = !total || visible > 0;
+  $(".participants-page-heading .page-heading-count").textContent = visible===total ? total : `${visible} de ${total}`;
   return visible;
 }
 
@@ -2367,72 +2495,106 @@ async function mobileHome() {
     ? [defaultEvents, defaultInsights]
     : await Promise.all([loadEvents(profile), loadInsights(profile)]);
   const unitName = portal?.unit?.name || units.find(unit => Number(unit.id) === currentUnit)?.name || "";
-  const greeting = auth.name ? `Olá, ${auth.name.split(/\s+/)[0]}` : "";
+  const roleGreetings = {TEACHER:"Olá, Educador", SECRETARY:"Olá, Secretaria"};
+  const greeting = roleGreetings[profile] || (auth.name ? `Olá, ${auth.name.split(/\s+/)[0]}` : "Olá");
   const today = new Date().toLocaleDateString("sv-SE");
-  const dateLabel = new Date().toLocaleDateString("pt-BR", {weekday:"long", day:"numeric", month:"long"});
-  const empty = text => `<p class="mobile-home-empty">${esc(text)}</p>`;
-  const unavailable = () => empty("Não foi possível carregar estes dados. Atualize a página para tentar novamente.");
+  const greetingContext = profile === "TEACHER" ? formatDate(today) : unitName;
+  const empty = (text, suggestion) => `<div class="mobile-home-empty">${mobileEmptyState(text, suggestion)}</div>`;
+  const unavailable = () => empty("Não foi possível carregar estes dados.", "Atualize a página para tentar novamente.");
   const section = (title, html) => `<section class="mobile-home-section"><h2>${title}</h2>${html}</section>`;
-  const list = (rows, fallback) => rows.length ? `<ul class="mobile-home-list">${rows.map(([title, detail]) =>
-    `<li><strong>${esc(title)}</strong>${detail ? `<small>${esc(detail)}</small>` : ""}</li>`).join("")}</ul>` : empty(fallback);
-  const metric = (title, value, key, detail = "") => {
+  const list = (rows, fallback, suggestion) => rows.length ? `<ul class="mobile-home-list">${rows.map(([title, detail]) =>
+    `<li><strong>${esc(title)}</strong>${detail ? `<small>${esc(detail)}</small>` : ""}</li>`).join("")}</ul>` : empty(fallback, suggestion);
+  const metric = (title, value, key, detail = "", query = "") => {
     const content = `<span>${esc(title)}</span><strong>${esc(value ?? "—")}</strong>${detail ? `<small>${esc(detail)}</small>` : ""}`;
-    return key && can(key) ? `<a class="mobile-home-metric" href="/${key}">${content}</a>` : `<div class="mobile-home-metric">${content}</div>`;
+    return key && can(key) ? `<a class="mobile-home-metric" href="/${key}${esc(query)}">${content}</a>` : `<div class="mobile-home-metric">${content}</div>`;
   };
   const grid = html => `<div class="mobile-home-grid">${html}</div>`;
-  const link = (key, label, query = "") => can(key) ? `<a class="mobile-home-link" href="/${key}${query}">${label}</a>` : "";
+  const group = html => `<div class="mobile-home-group">${html}</div>`;
+  const link = (key, label, query = "") => can(key) ? `<a class="mobile-home-link" href="/${key}${esc(query)}">${esc(label)}</a>` : "";
   let content = "";
   if (profile === "TEACHER" && portal) {
-    const agenda = (portal.agenda || []).filter(item => item.date === today).sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)));
+    const agenda = (portal.agenda || []).filter(item => item.date === today && item.status !== "CANCELADA")
+      .sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)));
+    const plans = can("aulas") ? portal.pendingPlans?.length || 0 : 0;
+    const diaries = can("diario") ? portal.counts?.overdueDiaries ?? 0 : 0;
+    const total = plans + diaries;
     content = section("Agenda do dia", list(agenda.slice(0, 2).map(item => [
       item.subjectName || item.className || "Aula", [item.startsAt?.slice(0, 5), item.className].filter(Boolean).join(" · ")
-    ]), "Nenhuma aula agendada para hoje.") + link("diario", "Abrir diário") + (agenda.length > 2 ? link("aulas", "Ver planejamentos") : "")) +
-      section("Pendências", grid(metric("Planejamentos pendentes", portal.pendingPlans?.length || 0, "aulas") +
-        (can("diario") ? metric("Diários atrasados", portal.counts?.overdueDiaries, "diario") : ""))) +
-      section("Minhas turmas", list((portal.classes || []).map(item => [item.name, item.yearName]), "Nenhuma turma vinculada."));
+    ]), "Nenhuma aula agendada para hoje.", "Confira a programação com a coordenação.") +
+      link("diario", "Abrir diário") + (agenda.length > 2 ? link("aulas", "Ver agenda completa") : ""));
+    if (can("aulas") || can("diario")) {
+      content += section(`${total} ${total === 1 ? "pendência" : "pendências"}`, group(
+        (can("aulas") ? metric("Planejamentos pendentes", plans, "aulas") : "") +
+        (can("diario") ? metric("Diários atrasados", diaries, "diario") : "")
+      ));
+    }
   } else if (profile === "SECRETARY" && portal) {
     const counts = portal.counts || {};
-    content = section("Fila de atendimento", grid(metric("Documentos pendentes", counts.pendingDocuments, "documentos-aluno") +
-      metric("Pré-matrículas para revisão", counts.applications, "prematriculas")) +
-      (hasPermission("people.create") ? link("alunos", "Novo participante", "?new=1") : "")) +
-      section("Resumo da unidade", grid(metric("Matrículas ativas", counts.activeEnrollments, "matriculas") +
-      metric("Participantes", counts.students, "alunos")));
+    const documents = can("documentos-aluno");
+    const enrollment = can("matriculas");
+    if (documents) {
+      content += metric("Documentos pendentes", counts.pendingDocuments, "documentos-aluno", "Ver fila", enrollment ? "?fila=pendentes" : "");
+    }
+    if (enrollment) {
+      content += section("Matrículas e pré-matrículas", group(
+        metric("Matrículas ativas", counts.activeEnrollments, "matriculas", "", "?status=Ativa") +
+        metric("Pré-matrículas para revisão", counts.applications, "prematriculas", "Revisar", "?fila=pendentes")
+      ));
+    }
+    if (hasPermission("people.create")) content += link("alunos", "Novo participante", "?new=1");
+    if (!content) content = link("alunos", "Ver participantes") || empty("Nenhuma fila disponível.", "Confira seu acesso com a direção.");
   } else if (profile === "UNIT_DIRECTOR" && portal) {
     const counts = portal.counts || {};
     const severityLabels = {critical:"Crítico", warning:"Atenção", info:"Informativo"};
     const severityRank = {critical:0, warning:1, info:2};
     const attention = insights?.slice().sort((a,b) =>
       (severityRank[a.severity] ?? 2) - (severityRank[b.severity] ?? 2)
-    ).slice(0, 3).map(item => {
+    ).slice(0, 2).map(item => {
       const severity = Object.hasOwn(severityLabels, item.severity) ? item.severity : "info";
       return `<a class="mobile-home-metric mobile-insight insight-${severity}" href="/inicio?attention=${encodeURIComponent(item.key)}">
         <small>${severityLabels[severity]}</small><span>${esc(item.title)}</span><strong>${esc(item.count)}</strong>
       </a>`;
     }).join("");
-    content = section("Revisão pedagógica", grid(metric("Planejamentos pendentes", counts.pendingPlans, "revisao", portal.pendingPlans?.[0]?.title))) +
-      (canReadInsights ? section("Pontos de atenção", insights === null ? unavailable() :
-        attention ? grid(attention) : empty("Nenhuma pendência apontada.")) : "") +
-      section("Resumo da unidade", grid(metric("Turmas", counts.classes) + metric("Matrículas ativas", counts.activeEnrollments) + metric("Educadores", counts.teachers)));
+    if (canReadInsights) {
+      content += section("Pontos de atenção", insights === null ? unavailable() :
+        attention ? grid(attention) : empty("Nenhuma pendência apontada.", "Acompanhe os indicadores da unidade abaixo."));
+    }
+    if (can("revisao")) {
+      const plan = portal.pendingPlans?.[0];
+      content += section("Revisão pedagógica", group(
+        metric("Planejamentos pendentes", counts.pendingPlans, "revisao") +
+        (plan ? link("revisao", plan.title, `?plan=${Number(plan.id)}`) : "")
+      ));
+    }
+    content += section("Resumo da unidade", `<div class="mobile-home-indicators">${metric("Alunos", counts.students) +
+      metric("Turmas", counts.classes) + metric("Matrículas ativas", counts.activeEnrollments)}</div>`);
   } else if (profile === "STUDENT" && portal) {
-    const selectedSubject = params().get("materia");
-    const marks = (portal.marks || []).filter(item => !selectedSubject || String(item.subjectId) === selectedSubject);
+    const subjects = portal.subjects || [];
+    const selectedSubject = notes && subjects.find(item => String(item.id) === params().get("materia"));
+    const marks = (portal.marks || []).filter(item => !selectedSubject || Number(item.subjectId) === Number(selectedSubject.id));
     const attendance = marks.filter(item => ["P","F"].includes(item.attendance));
     const frequency = attendance.length ? `${Math.round(100 * attendance.filter(item => item.attendance === "P").length / attendance.length)}%` : "—";
     const marksList = list((notes ? marks : marks.slice(0, 3)).map(item => [item.subjectName, [
       item.date && formatDate(item.date), item.grade == null ? "" : `Nota ${item.grade}`,
       item.attendance === "P" ? "Presente" : item.attendance === "F" ? "Falta" : ""
-    ].filter(Boolean).join(" · ")]), "Nenhum lançamento disponível.");
-    const subjects = portal.subjects || [];
-    const filter = notes && subjects.length ? `<label>Matéria<select id="mobile-notes-subject"><option value="">Todas as matérias</option>${subjects.map(item =>
-      `<option value="${Number(item.id)}" ${String(item.id) === selectedSubject ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select></label>` : "";
-    content = section(notes ? "Lançamentos" : "Notas recentes", filter + grid(metric("Frequência", frequency)) + marksList +
-      (notes ? "" : link("inicio", "Ver notas e frequência", "?view=notas")));
-    if (!notes) {
+    ].filter(Boolean).join(" · ")]), "Nenhum lançamento disponível.", selectedSubject ? "Selecione outra matéria." : "Confira novamente após a próxima aula.");
+    const filter = notes ? `<label>Matéria<select id="mobile-notes-subject" ${subjects.length ? "" : "disabled"}>
+      <option value="">${subjects.length ? "Todas as matérias" : "Nenhuma matéria vinculada"}</option>${subjects.map(item =>
+        `<option value="${Number(item.id)}" ${item === selectedSubject ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select></label>` : "";
+    if (!notes && can("eventos")) {
       const upcoming = (events || []).filter(item => Date.parse(item.startsAt) >= Date.now() && item.status !== "CANCELADO")
         .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)).slice(0, 2);
-      content += section("Minhas matérias", list(subjects.map(item => [item.name, item.teacherName]), "Nenhuma matéria vinculada."));
-      if (can("eventos")) content += section("Próximos eventos", events === null ? unavailable() :
-        list(upcoming.map(item => [item.title, formatDateTime(item.startsAt)]), "Nenhum evento agendado.") + link("eventos", "Ver eventos"));
+      content += section("Próximos eventos", events === null ? unavailable() :
+        list(upcoming.map(item => [item.title, formatDateTime(item.startsAt)]), "Nenhum evento agendado.", "Confira a lista de eventos.") +
+        link("eventos", "Ver eventos"));
+    }
+    content += section(notes ? "Lançamentos" : "Notas recentes", filter + marksList +
+      `<p class="mobile-home-frequency">Frequência <strong>${frequency}</strong></p>` +
+      (notes ? "" : link("inicio", "Ver notas e frequência", "?view=notas")));
+    if (!notes) {
+      content += section("Minhas matérias", list(subjects.map(item => [
+        item.name, [item.teacherName || "Sem educador", portal.student?.className].filter(Boolean).join(" · ")
+      ]), "Nenhuma matéria vinculada.", "Confira sua turma com a secretaria."));
     }
   } else if (stock) {
     const zeroStock = (stockItems || []).filter(item => Number(item.balance) <= 0);
@@ -2450,8 +2612,12 @@ async function mobileHome() {
   } else {
     content = unavailable();
   }
-  return `<div class="mobile-home">${pageTitle(notes ? "Notas e frequência" : "Visão geral")}
-    ${notes ? "" : `<p class="mobile-home-greeting"><strong>${esc(greeting)}</strong><span>${esc([unitName, dateLabel].filter(Boolean).join(" · "))}</span></p>`}
+  return `<div class="mobile-home">${notes ? pageTitle("Notas e frequência") : `
+    <h1 class="sr-only">Visão geral</h1>
+    <header>
+      <p class="mobile-home-greeting"><strong>${esc(greeting)}</strong><span>${esc(greetingContext)}</span></p>
+      ${["SECRETARY","UNIT_DIRECTOR"].includes(profile) ? `<small class="mobile-home-scope">Todos os anos letivos · ${esc(formatDate(today))}</small>` : ""}
+    </header>`}
     ${content}</div>`;
 }
 
@@ -2651,34 +2817,70 @@ function buildStudentPayload(raw) {
     transportRequired:raw.transportRequired==="on",notes:raw.notes||"",mother:buildGuardian(raw,"mother"),father:buildGuardian(raw,"father"),additionalGuardians:raw.otherName?[{relationship:raw.otherRelationship||"",person:buildGuardian(raw,"other")}]:[]};
 }
 
+function participantMatches(item,filters) {
+  if(filters.age){
+    const [min,max]=filters.age.split("-");
+    if(item.age==null || item.age==="" || Number(item.age)<Number(min) || (max && Number(item.age)>Number(max)))return false;
+  }
+  if(filters.contact && item.contact!==filters.contact)return false;
+  if(filters.photo && item.photo!==filters.photo)return false;
+  if(filters.category && item.category!==filters.category)return false;
+  return !filters.guardian || normalizeName(item.guardian).includes(normalizeName(filters.guardian));
+}
+
+function participantEnrollment(enrollments) {
+  if(!enrollments)return "Matrículas indisponíveis";
+  const active=enrollments.filter(entry=>entry.status==="Ativa");
+  if(!active.length)return "Sem matrícula ativa";
+  return active.map(entry=>`${entry.className} · ${entry.status}`).join(" / ");
+}
+
 async function studentsPage() {
   const studentId=Number(params().get("student")||0);
-  const students=await request(`/api/v1/units/${currentUnit}/students`);
-  const detail=studentId?await request(`/api/v1/units/${currentUnit}/students/${studentId}`):null;
-  const ageFilter=params().get("age")||"";
-  const guardianFilter=params().get("guardian")||"";
-  const contactFilter=params().get("contact")||"";
-  const ageInRange=age=>{if(!ageFilter)return true;if(age==null)return false;const [min,max]=ageFilter.split("-");return Number(age)>=Number(min)&&(!max||Number(age)<=Number(max));};
-  const visibleStudents=students.filter(item=>{
-    const hasContact=Boolean(item.phone||item.email);
-    const guardianMatch=!guardianFilter||`${item.motherName||""} ${item.fatherName||""}`.toLocaleLowerCase("pt-BR").includes(guardianFilter.toLocaleLowerCase("pt-BR"));
-    const contactMatch=!contactFilter||(contactFilter==="com"?hasContact:contactFilter==="sem"?!hasContact:true);
-    return ageInRange(item.age??ageFromBirth(item.birth))&&guardianMatch&&contactMatch;
-  });
-  const rows=visibleStudents.map(item=>{const age=item.age??ageFromBirth(item.birth);return `<tr><td>${esc(item.name)}</td><td>${age??"—"}</td><td>${esc(item.phone||"—")}</td><td>${esc(item.motherName||item.fatherName||"—")}</td><td class="row-actions"><a class="icon-action" href="#alunos?student=${item.id}" aria-label="Abrir ficha de ${esc(item.name)}" title="Abrir ficha">${icons.profile}</a><button type="button" class="icon-action" data-change-role="${item.id}" data-name="${esc(item.name)}" data-birth="${esc(item.birth||"")}" data-category="${esc(item.category||"Aluno")}" aria-label="Alterar papel de ${esc(item.name)}" title="Alterar papel">${icons.roles}</button></td></tr>`;}).join("");
+  const mobile=mobileRouteScope();
+  const showClasses=mobile && hasPermission("enrollment.read");
   if(!studentId){
+    const [students,enrollments]=await Promise.all([
+      request(`/api/v1/units/${currentUnit}/students`),
+      showClasses?request(`/api/v1/units/${currentUnit}/enrollments`).catch(()=>null):null
+    ]);
+    const byStudent=new Map();
+    for(const entry of enrollments||[]){
+      if(!byStudent.has(entry.student))byStudent.set(entry.student,[]);
+      byStudent.get(entry.student).push(entry);
+    }
+    const filters=Object.fromEntries(params());
+    const {age:ageFilter="",guardian:guardianFilter="",contact:contactFilter=""}=filters;
+    const rows=students.map(item=>{
+      const age=participantAge(item);
+      const fields={age,guardian:`${item.motherName||""} ${item.fatherName||""}`,category:item.category||"Aluno",
+        contact:item.phone||item.email?"com":"sem",photo:item.hasPhoto?"com":"sem"};
+      if(!mobile && !participantMatches(fields,{age:ageFilter,contact:contactFilter,guardian:guardianFilter}))return "";
+      const data=mobile?Object.entries(fields).map(([key,v])=>` data-${key}="${esc(v??"")}"`).join(""):"";
+      const identity=mobile?`${avatar(item,currentUnit)}<strong class="participant-name">${esc(item.name)}</strong>`:esc(item.name);
+      const classes=showClasses?`<td>${esc(participantEnrollment(enrollments && (byStudent.get(item.id)||[])))}</td>`:"";
+      return `<tr${data}><td>${identity}</td>${classes}<td>${age??(item.birth?"Revisar nascimento":"—")}</td><td>${esc(item.phone||item.email||"—")}</td><td>${esc(item.motherName||item.fatherName||"—")}</td><td class="row-actions"><a class="icon-action" href="#alunos?student=${item.id}" aria-label="Abrir ficha de ${esc(item.name)}" title="Abrir ficha">${icons.profile}</a><button type="button" class="icon-action" data-change-role="${item.id}" data-name="${esc(item.name)}" data-birth="${esc(item.birth||"")}" data-category="${esc(fields.category)}" aria-label="Alterar papel de ${esc(item.name)}" title="Alterar papel">${icons.roles}</button></td></tr>`;
+    }).join("");
     const ageOptions=[["","Todas"],["0-5","0 a 5 anos"],["6-10","6 a 10 anos"],["11-14","11 a 14 anos"],["15-17","15 a 17 anos"],["18-","18 anos ou mais"]];
-    const filterForm=`<form class="panel filter-panel" id="student-filter"><label>Idade<select name="age">${ageOptions.map(([value,label])=>`<option value="${value}" ${ageFilter===value?"selected":""}>${label}</option>`).join("")}</select></label><label>Responsável<input name="guardian" value="${esc(guardianFilter)}" placeholder="Nome"></label><label>Contato<select name="contact"><option value="">Todos</option><option value="com" ${contactFilter==="com"?"selected":""}>Com contato</option><option value="sem" ${contactFilter==="sem"?"selected":""}>Sem contato</option></select></label></form>`;
+    const contacts=[["","Todos"],["com","Com contato"],["sem","Sem contato"]];
+    const chip=(field,value,label,type="radio")=>`<label class="participant-chip"><input type="${type}" name="${field}" value="${esc(value)}" ${(filters[field]||"")===value?"checked":""}><span>${esc(label)}</span></label>`;
+    const categories=[...new Set(students.map(item=>item.category||"Aluno"))];
+    const contactControls=mobile?`<fieldset class="participant-chips"><legend>Contato e foto</legend>
+        ${contacts.map(([value,label])=>chip("contact",value,label)).join("")}${chip("photo","sem","Sem foto","checkbox")}</fieldset>
+        <fieldset class="participant-chips"><legend>Categoria</legend>${chip("category","","Todas")}${categories.map(category=>chip("category",category,category)).join("")}</fieldset>`
+      :`<label>Contato<select name="contact">${contacts.map(([value,label])=>`<option value="${value}" ${contactFilter===value?"selected":""}>${label}</option>`).join("")}</select></label>`;
+    const filterForm=`<form class="panel filter-panel" id="student-filter"><label>Idade<select name="age">${ageOptions.map(([value,label])=>`<option value="${value}" ${ageFilter===value?"selected":""}>${label}</option>`).join("")}</select></label><label>Responsável<input name="guardian" value="${esc(guardianFilter)}" placeholder="Nome"></label>${contactControls}</form>`;
     const canCreate=hasPermission("people.create");
     const actions=`<div class="actions page-heading-actions participants-heading-actions"><button type="button" class="icon-action" data-print-participants aria-label="Imprimir lista de participantes" title="Imprimir">${icons.print}</button>${canCreate?`<button type="button" class="participant-new-button" data-open-student-create aria-label="Novo participante" title="Novo participante">${icons.plus}<span>Novo</span></button>`:""}</div>`;
     const createDialog=canCreate?`<dialog id="student-create-dialog" class="enrollment-modal participant-create-dialog" aria-labelledby="student-create-title" aria-describedby="student-create-description"><header class="participant-create-heading"><div><h2 id="student-create-title">Novo participante</h2><small id="student-create-description">Dados iniciais da ficha</small></div><button type="button" class="icon-action" data-close-student-create aria-label="Fechar cadastro">${icons.close}</button></header><form id="student-create-form" class="student-create-form"><div class="enrollment-create-fields"><label>Nome completo *<input name="name" type="text" placeholder="Ex.: Ana Kelly Silva" required></label>${input("birth","Data de nascimento","date",false,'placeholder="dd/mm/aaaa"')}${input("phone","Telefone","tel",false,'placeholder="(00) 90000-0000"')}</div><div class="actions enrollment-create-actions student-create-actions"><span class="participant-create-hints" aria-hidden="true"><kbd>Enter</kbd> cadastrar <span>·</span> <kbd>Esc</kbd> cancelar</span><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Cadastrar participante</button></div></form></dialog>`:"";
-    const heading=`<div class="page-heading participants-page-heading"><div><h1>Participantes <span class="page-heading-count">${students.length}</span></h1></div>${actions}</div>`;
-    return heading+`${filterForm}${table(["Participante","Idade","Contato","Responsável","Ações"],rows,{wrapperClass:"participant-list"})}${createDialog}`;
+    const heading=`<div class="page-heading participants-page-heading"><div><h1>Participantes <span class="page-heading-count" aria-live="polite">${students.length}</span></h1></div>${actions}</div>`;
+    return heading+`${filterForm}${table(["Participante",...(showClasses?["Turma e situação"]:[]),"Idade","Contato","Responsável","Ações"],rows,{wrapperClass:"participant-list"})}${createDialog}`;
   }
+  const detail=await request(`/api/v1/units/${currentUnit}/students/${studentId}`);
   if(detail&&!params().has("edit")) {
     const optional=(permission,path,fallback=[])=>hasPermission(permission)?request(path).catch(()=>fallback):Promise.resolve(fallback);
     const [enrollments,documents,uniforms,people,applications]=await Promise.all([
-      optional("enrollment.read",`/api/v1/units/${currentUnit}/enrollments`),
+      optional("enrollment.read",`/api/v1/units/${currentUnit}/enrollments`,null),
       optional("documents.read",`/api/v1/units/${currentUnit}/students/${studentId}/documents`),
       optional("stock.read",`/api/v1/units/${currentUnit}/uniforms?student=${studentId}`),
       request(`/api/v1/units/${currentUnit}/people`),
@@ -2686,11 +2888,13 @@ async function studentsPage() {
     ]);
     window.participantGuardians=detail.guardians;
     const student=detail.student;
-    const studentEnrollments=enrollments.filter(item=>item.student===studentId);
+    const studentEnrollments=(enrollments||[]).filter(item=>item.student===studentId);
     const studentApplications=applications.filter(item=>item.student===studentId);
     const stars=hasPermission("grades.read")?await request(`/api/v1/units/${currentUnit}/students/${studentId}/stars`).catch(()=>null):null;
     const activePreEnrollments=studentApplications.filter(item=>!["Cancelada","Indeferida"].includes(item.status));
-    const age=ageFromBirth(student.birth);
+    const age=participantAge(student);
+    const phone=String(student.phone||"").replace(/\D/g,"");
+    const contactLinks=mobile&&phone?`<div class="participant-contact"><a href="tel:${phone}">Ligar</a><a href="https://wa.me/${[10,11].includes(phone.length)?"55":""}${phone}" target="_blank" rel="noreferrer">WhatsApp</a></div>`:"";
     const display=value=>String(value??"").trim()||"Não informado";
     const dataBlock=(title,rows)=>`<section class="student-profile-data"><h3>${esc(title)}</h3><dl>${rows.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(display(value))}</dd></div>`).join("")}</dl></section>`;
     const action=(href,label,icon)=>`<a class="icon-action" href="${href}" aria-label="${esc(label)}" title="${esc(label)}">${icon}</a>`;
@@ -2700,7 +2904,7 @@ async function studentsPage() {
       <button type="button" class="icon-action" data-print-report aria-label="Imprimir ficha do participante" title="Imprimir">${icons.print}</button>
       <button type="button" class="icon-action" data-open-student-guardian aria-label="Vincular responsável" title="Vincular responsável">${icons.profile}</button>
     </div>`;
-    const enrollmentRows=studentEnrollments.map(item=>`<tr><td>${esc(item.yearName)}</td><td><a href="#turmas?class=${item.schoolClass}">${esc(item.className)}</a></td><td>${esc(item.status)}</td></tr>`).join("");
+    const enrollmentRows=studentEnrollments.map(item=>`<tr><td>${esc(item.yearName)}</td><td>${allowsMobileRoute("turmas",mobile)?`<a href="#turmas?class=${item.schoolClass}">${esc(item.className)}</a>`:esc(item.className)}</td><td>${esc(item.status)}</td></tr>`).join("");
     const applicationRows=activePreEnrollments.map(item=>`<tr><td>${esc(item.yearName)}</td><td>${esc(item.kind)}</td><td>${esc(item.status)}</td></tr>`).join("");
     const guardianCards=detail.guardians.length?detail.guardians.map(item=>`<article class="student-guardian">
       <div class="student-guardian-mark" aria-hidden="true">${esc(initials(item.name))}</div>
@@ -2711,15 +2915,15 @@ async function studentsPage() {
     const shortcut=(href,label,count,detail,icon)=>`<a class="student-profile-shortcut" href="${href}"><span class="student-profile-shortcut-icon" aria-hidden="true">${icon}</span><span class="student-profile-shortcut-copy"><strong>${esc(label)}</strong><small>${esc(detail)}</small></span><span class="student-profile-shortcut-count">${esc(String(count))}</span></a>`;
     const profileLinks=`<section class="student-profile-links" aria-label="Acessos do participante">
       ${hasPermission("enrollment.read")?shortcut(`#prematriculas?student=${studentId}`,"Pré-matrículas",activePreEnrollments.length,activePreEnrollments.length?"Acompanhe as solicitações ativas.":"Nenhuma solicitação ativa.",icons.reenroll):""}
-      ${shortcut(`#documentos-aluno?student=${studentId}`,"Documentos",documents.length,documents.length?"Arquivos vinculados ao cadastro.":"Nenhum arquivo vinculado.",icons.document)}
-      ${shortcut(`#uniformes?student=${studentId}`,"Uniformes",uniforms.length,uniforms.length?"Solicitações vinculadas ao participante.":"Nenhuma solicitação registrada.",icons.layers)}
+      ${hasPermission("documents.read")&&allowsMobileRoute("documentos-aluno",mobile)?shortcut(`#documentos-aluno?student=${studentId}`,"Documentos",documents.length,documents.length?"Arquivos vinculados ao cadastro.":"Nenhum arquivo vinculado.",icons.document):""}
+      ${hasPermission("stock.read")&&allowsMobileRoute("uniformes",mobile)?shortcut(`#uniformes?student=${studentId}`,"Uniformes",uniforms.length,uniforms.length?"Solicitações vinculadas ao participante.":"Nenhuma solicitação registrada.",icons.layers):""}
     </section>`;
     const profileHeading=`<div class="page-heading student-profile-page-heading"><div><h1><span class="student-profile-heading-name">${esc(student.name)}</span>${student.birth?`<span class="student-profile-heading-birth"> · ${esc(formatDate(student.birth))}</span>`:""}</h1></div>${actions}</div>`;
     return profileHeading+`<main class="student-profile">
       <header class="student-profile-header">
         ${avatar(student,currentUnit,"avatar-large student-profile-avatar")}
-        <div class="student-profile-identity"><p class="student-profile-kicker">Participante</p><p class="student-profile-contact">${esc(student.phone||"Contato não informado")} <span aria-hidden="true">·</span> ${esc(student.email||"E-mail não informado")}</p>${starsView(stars)}</div>
-        <div class="student-profile-basics">${stars?.averageGrade != null || stars?.attendance != null ? `<div class="student-profile-performance"><span>Desempenho</span><strong>${[stars.averageGrade != null ? `Média ${stars.averageGrade}` : "", stars.attendance != null ? `${stars.attendance}% freq.` : ""].filter(Boolean).map(esc).join(" · ")}</strong></div>` : ""}<div><span>Idade</span><strong>${age==null?"Não informada":`${age} anos`}</strong></div><div><span>Vínculo</span><strong>${esc(student.category||"Aluno")}</strong></div></div>
+        <div class="student-profile-identity"><p class="student-profile-kicker">Participante</p>${showClasses?`<strong>${esc(participantEnrollment(enrollments && studentEnrollments))}</strong>`:""}<p class="student-profile-contact">${esc(student.phone||"Contato não informado")} <span aria-hidden="true">·</span> ${esc(student.email||"E-mail não informado")}</p>${contactLinks}${starsView(stars)}</div>
+        <div class="student-profile-basics">${stars?.averageGrade != null || stars?.attendance != null ? `<div class="student-profile-performance"><span>Desempenho</span><strong>${[stars.averageGrade != null ? `Média ${stars.averageGrade}` : "", stars.attendance != null ? `${stars.attendance}% freq.` : ""].filter(Boolean).map(esc).join(" · ")}</strong></div>` : ""}<div><span>Idade</span><strong>${age==null?(student.birth?"Revisar nascimento":"Não informada"):`${age} anos`}</strong></div><div><span>Vínculo</span><strong>${esc(student.category||"Aluno")}</strong></div></div>
       </header>
       ${profileLinks}
       <div class="student-profile-layout">
@@ -2880,7 +3084,14 @@ async function applicationsPage() {
   window.applicationClasses=classes;
   const studentFilter=Number(params().get("student")||0);
   const statusFilter=params().get("status")||"";
-  const visible=applications.filter(item=>!studentFilter||item.student===studentFilter).filter(item=>statusFilter?item.status===statusFilter:item.status!=="Indeferida");
+  const mobile = mobileRouteScope();
+  const scoped = applications.filter(item => !studentFilter || item.student === studentFilter);
+  const origins = [...new Set(scoped.map(item => item.origin).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+  const originFilter = mobile && origins.includes(params().get("origin")) ? params().get("origin") : "";
+  const matching = scoped.filter(item => !originFilter || item.origin === originFilter);
+  const forReview = mobile && params().get("fila")==="pendentes" && !statusFilter;
+  const visible = matching.filter(item => forReview ? ["Recebida", "Em análise"].includes(item.status)
+    : statusFilter ? item.status === statusFilter : item.status !== "Indeferida");
   const applicationStatus=item=>item.status==="Indeferida"?"Arquivada":item.status;
   const applicationActions=item=>{
     const name=esc(item.studentName);
@@ -2892,14 +3103,17 @@ async function applicationsPage() {
     if(item.status==="Indeferida"&&!item.createdEnrollment&&hasPermission("enrollment.approve"))actions.push(`<button type="button" class="icon-action" ${reviewData} data-status="Deferida" aria-label="Tornar inscrição de ${name} deferida" title="Tornar deferida">${icons.undo}</button>`);
     return actions.join("");
   };
-  const rows=visible.map(item=>`<tr><td>${item.student||item.createdStudent?`<a href="#alunos?student=${item.student||item.createdStudent}">${esc(item.studentName)}</a>`:esc(item.studentName)}</td><td>${esc(item.kind)}</td><td>${esc(item.yearName)}</td><td>${esc(item.guardianName)}</td><td>${esc(item.guardianPhone)}</td><td>${esc(item.origin)}</td><td>${esc(applicationStatus(item))}</td><td class="row-actions">${applicationActions(item)}</td></tr>`).join("");
+  const rows=visible.map(item=>`<tr><td>${item.student||item.createdStudent?`<a href="#alunos?student=${item.student||item.createdStudent}">${esc(item.studentName)}</a>`:esc(item.studentName)}</td><td>${esc(item.kind)}</td><td>${esc(item.yearName)}</td><td>${esc(item.guardianName)}</td><td>${esc(item.guardianPhone)}</td><td>${esc(item.origin)}</td><td>${mobileEnrollmentStatus(applicationStatus(item))}</td><td class="row-actions">${applicationActions(item)}</td></tr>`).join("");
   const canCreate=hasPermission("enrollment.create")&&!studentFilter;
   const actions=`<div class="actions page-heading-actions">${canCreate?`<button type="button" class="icon-action" data-new-application aria-label="Nova inscrição" title="Nova inscrição">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-applications aria-label="Imprimir pré-matrículas" title="Imprimir">${icons.print}</button></div>`;
   const currentYear=new Date().getFullYear();
   const defaultYear=years.find(item=>Number(item.name)===currentYear+1)||years.find(item=>Number(item.name)===currentYear)||years[0];
   const defaultYearId=defaultYear?.id||"";
   const defaultClasses=classes.filter(item=>item.year===defaultYearId);
-  const filterForm=`<form class="panel filter-panel" id="application-filter"><label>Situação<select name="status"><option value="">Todas (sem arquivadas)</option>${["Deferida","Indeferida","Recebida","Em análise","Convertida","Cancelada"].map(item=>`<option value="${item}" ${statusFilter===item?"selected":""}>${item==="Indeferida"?"Arquivadas / indeferidas":item==="Deferida"?"Deferidas":item}</option>`).join("")}</select></label></form>`;
+  const statuses = ["Deferida","Indeferida","Recebida","Em análise","Convertida","Cancelada"];
+  const originSelect = mobile ? `<label>Origem<select name="origin"><option value="">Todas</option>${origins.map(origin=>`<option ${origin===originFilter?"selected":""} value="${esc(origin)}">${esc(origin)}</option>`).join("")}</select></label>` : "";
+  const totals = mobile ? `<ul class="application-totals" aria-label="Pré-matrículas por situação">${statuses.map(status=>`<li>${applicationStatus({status})} <strong>${matching.filter(item=>item.status===status).length}</strong></li>`).join("")}</ul>` : "";
+  const filterForm=`<form class="panel filter-panel" id="application-filter">${studentFilter?`<input type="hidden" name="student" value="${studentFilter}">`:""}<label>Situação<select name="status">${mobile?`<option value="review" ${forReview?"selected":""}>Para revisão</option>`:""}<option value="" ${!forReview&&!statusFilter?"selected":""}>Todas (sem arquivadas)</option>${statuses.map(item=>`<option value="${item}" ${statusFilter===item?"selected":""}>${item==="Indeferida"?"Arquivadas / indeferidas":item==="Deferida"?"Deferidas":item}</option>`).join("")}</select></label>${originSelect}</form>${totals}`;
   const defaultGroups=[...new Set(defaultClasses.map(applicationGroupName).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const dialog=canCreate?`<dialog id="application-dialog" class="application-dialog" aria-labelledby="application-dialog-title"><header class="application-dialog-heading"><span class="application-dialog-mark" aria-hidden="true">${icons.reenroll}</span><div><strong id="application-dialog-title">Nova inscrição</strong><small>Dados iniciais da pré-matrícula</small></div><span class="application-dialog-context">Pré-matrícula</span><button class="icon-action application-dialog-close" type="button" data-close-application aria-label="Fechar">${icons.close}</button></header><form class="stacked-form application-quick-form" id="application-form">
       <div class="application-process-grid"><label>Ano letivo *<select name="year" required>${options(years,defaultYearId)}</select></label><label>Turma pretendida *<select name="desiredGroup" required><option value="">Selecione</option>${defaultGroups.map(group=>`<option value="${esc(group)}">${esc(group)}</option>`).join("")}</select></label><label>Classe<select name="desiredSection"><option value="">Selecione</option></select></label><label>Tipo *<select name="kind" required><option>Nova matrícula</option><option>Rematrícula</option></select></label>${input("origin","Origem","text",false,'value="Portal de pré-matrícula"')}</div>
@@ -2927,10 +3141,10 @@ async function unitHistoryPage() {
   const enrolledStudents=new Set(yearEnrollments.map(item=>item.student));
   const availableStudents=students.filter(item=>item.category==="Aluno"&&!enrolledStudents.has(item.id));
   const yearClasses=classes.filter(item=>item.year===yearId);
-  const rows=visibleEnrollments.map(item=>`<tr><td><a href="#alunos?student=${item.student}">${esc(item.studentName)}</a></td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.status)}</td><td>${esc(formatDate(item.enrolledOn))}</td></tr>`).join("");
+  const rows=visibleEnrollments.map(item=>`<tr><td><a href="#alunos?student=${item.student}">${esc(item.studentName)}</a></td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${mobileEnrollmentStatus(item.status)}</td><td>${esc(formatDate(item.enrolledOn))}</td></tr>`).join("");
   const bulkForm=yearClasses.length
     ? `<form class="history-bulk-form" id="history-bulk-form" data-year="${yearId}"><div class="history-bulk-fields"><label class="history-bulk-class">Turma do ano *<select name="schoolClass" required>${options(yearClasses)}</select><small>Turma em que o participante frequentou o ano.</small></label><fieldset class="history-bulk-selection"><legend>Participantes sem matrícula neste ano *</legend><div class="history-bulk-selection-head"><label class="history-bulk-search"><span class="sr-only">Buscar participante</span><input id="history-bulk-search" type="search" placeholder="Buscar pelo nome" autocomplete="off" ${availableStudents.length?"":"disabled"}></label><div class="history-bulk-count"><strong id="history-bulk-selected-count" aria-live="polite">0 selecionados</strong><small>de ${availableStudents.length} participantes</small></div></div><div class="history-bulk-student-list" id="history-bulk-student-list">${availableStudents.length?availableStudents.map(item=>`<label class="history-bulk-student"><input type="checkbox" name="students" value="${item.id}"><span>${esc(personLabel(item))}</span></label>`).join(""):`<p class="history-bulk-empty-list">Todos os participantes já têm matrícula neste ano.</p>`}</div><p class="history-bulk-selection-status" id="history-bulk-selection-status" role="status" aria-live="polite">Selecione um ou mais participantes.</p></fieldset></div><div class="actions history-bulk-actions"><button type="submit" ${availableStudents.length?"":"disabled"}>Registrar no histórico</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form>`
-    : `<div class="history-bulk-empty"><span class="history-bulk-empty-mark" aria-hidden="true">${icons.unit}</span><strong>Não há turmas cadastradas em ${esc(selectedYear?.name||"")}.</strong><p>Cadastre uma turma para escolher onde registrar os participantes.</p><a href="#turmas?new=1">Cadastrar turma</a><div class="actions history-bulk-actions"><button type="button" class="button-secondary modal-cancel">Fechar</button></div></div>`;
+    : `<div class="history-bulk-empty"><span class="history-bulk-empty-mark" aria-hidden="true">${icons.unit}</span><strong>Não há turmas cadastradas em ${esc(selectedYear?.name||"")}.</strong>${allowsMobileRoute("turmas",mobileRouteScope())?'<p>Cadastre uma turma para escolher onde registrar os participantes.</p><a href="#turmas?new=1">Cadastrar turma</a>':'<p>O cadastro de turmas está disponível apenas no desktop. Acesse a gestão acadêmica para criar uma turma.</p>'}<div class="actions history-bulk-actions"><button type="button" class="button-secondary modal-cancel">Fechar</button></div></div>`;
   const bulkDialog=`<dialog id="history-bulk-dialog" class="history-bulk-dialog" aria-labelledby="history-bulk-title" aria-describedby="history-bulk-description"><header class="history-bulk-heading"><span class="history-bulk-mark" aria-hidden="true">${icons.history}</span><div><strong id="history-bulk-title">Lançar participantes no histórico de ${esc(selectedYear?.name||"")}</strong><small id="history-bulk-description">Inclua quem já frequentou o ano, mas ainda não aparece no histórico.</small></div></header><div class="history-bulk-outcome"><span aria-hidden="true">${icons.check}</span><p>O lançamento ficará como <strong>Concluída</strong> e não ocupará vaga.</p></div>${bulkForm}</dialog>`;
   const groups=[...new Set(yearClasses.map(item=>item.groupName||item.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   const sections=[...new Set(yearClasses.map(item=>item.section).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
@@ -2941,16 +3155,41 @@ async function unitHistoryPage() {
     ${bulkDialog}`;
 }
 
+// A lista e o detalhe usam a mesma prioridade e a mesma ordem dos anexos
+// (o serviço devolve o mais recente primeiro). Um arquivo arquivado não conta.
+function documentStatusIndex(documents, expectations, studentId) {
+  const statusByType = new Map();
+  for (const doc of documents) {
+    const key = `${doc.student}:${normalizeName(doc.documentType)}`;
+    if (doc.status !== "Arquivado" && !statusByType.has(key)) statusByType.set(key, doc.status);
+  }
+  const waived = new Set(expectations.filter(item => item.status === "Dispensado")
+    .map(item => `${item.student ?? studentId}:${item.requirement}`));
+  return (student, requirement) => waived.has(`${student}:${requirement.id}`) ? "Dispensado"
+    : statusByType.get(`${student}:${normalizeName(requirement.name)}`) || "Não entregue";
+}
+
 async function studentDocumentsPage() {
   const queryParams=params();
-  const [students,required,allDocuments]=await Promise.all([request(`/api/v1/units/${currentUnit}/students`),request(`/api/v1/units/${currentUnit}/required-documents`),request(`/api/v1/units/${currentUnit}/documents`).catch(()=>[])]);
+  const mobile=mobileRouteScope();
   const studentId=Number(queryParams.get("student")||0);
-  const documents=studentId?await request(`/api/v1/units/${currentUnit}/students/${studentId}/documents`):[];
-  const documentTypes=[...new Set(required.filter(item=>item.active).map(item=>item.name))];
+  const queue=mobile && queryParams.get("fila")==="pendentes" && hasPermission("enrollment.read");
+  const base=`/api/v1/units/${currentUnit}`;
+  const scope=studentId ? `${base}/students/${studentId}` : base;
+  const [students,required,files,expectations,enrollments]=await Promise.all([
+    request(`${base}/students`),
+    request(`${base}/required-documents`),
+    request(`${scope}/documents`),
+    studentId || mobile ? request(`${scope}/document-expectations`) : [],
+    queue && !studentId ? request(`${base}/enrollments`) : []
+  ]);
+  const documents=studentId ? files : [];
+  const requirements=required.filter(item=>item.active);
+  const documentTypes=[...new Set(requirements.map(item=>item.name))];
+  const statusOf=documentStatusIndex(files, expectations, studentId);
   const rows=documents.map(doc=>`<tr><td>${esc(doc.documentType)}</td><td>${esc(doc.displayName)}</td><td>${esc(doc.fileName)}</td><td>v${doc.version}</td><td>${Math.ceil(doc.sizeBytes/1024)} KB</td><td>${esc(doc.status)}</td><td class="row-actions"><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/students/${studentId}/documents/${doc.id}/download" aria-label="Baixar ${esc(doc.fileName)}" title="Baixar">${icons.download}</a><button type="button" class="icon-action" data-edit-document="${doc.id}" data-name="${esc(doc.displayName)}" data-type="${esc(doc.documentType)}" data-status="${esc(doc.status)}" aria-label="Alterar ${esc(doc.displayName)}" title="Alterar">${icons.edit}</button><button type="button" class="icon-action" data-replace-document="${doc.id}" aria-label="Substituir arquivo de ${esc(doc.displayName)}" title="Substituir arquivo">${icons.upload}</button><button type="button" class="icon-action" data-document-history="${doc.id}" data-student="${studentId}" aria-label="Histórico de ${esc(doc.displayName)}" title="Histórico">${icons.history}</button><button type="button" class="icon-action danger" data-document-delete="${doc.id}" data-student="${studentId}" data-name="${esc(doc.displayName)}" aria-label="Excluir ${esc(doc.displayName)}" title="Excluir">${icons.trash}</button><button type="button" class="icon-action" data-document-swap="${doc.id}" data-student="${studentId}" data-type="${esc(doc.documentType)}" data-name="${esc(doc.displayName)}" data-status="${esc(doc.status)}" aria-label="Alternar ${esc(doc.displayName)}" title="Alternar">${icons.swap}</button></td></tr>`).join("");
   const selected=students.find(item=>item.id===studentId);
-  const expectations=studentId?await request(`/api/v1/units/${currentUnit}/students/${studentId}/document-expectations`):[];
-  const checklist=required.filter(item=>item.active).map(item=>{const status=expectations.find(entry=>entry.requirement===item.id&&entry.status==="Dispensado")?.status||documents.find(doc=>doc.documentType===item.name&&doc.status!=="Arquivado")?.status||"Não entregue";return `<tr><td>${esc(item.name)}</td><td>${item.required?"Obrigatório":"Opcional"} · ${esc(item.appliesTo)}</td><td>${esc(status)}</td><td class="row-actions"><button type="button" class="icon-action" data-expectation="${item.id}" data-student="${studentId}" data-status="Não entregue" aria-label="Registrar pendência de ${esc(item.name)}" title="Registrar pendência">${icons.notes}</button><button type="button" class="icon-action" data-expectation="${item.id}" data-student="${studentId}" data-status="Dispensado" aria-label="Registrar dispensa de ${esc(item.name)}" title="Registrar dispensa">${icons.block}</button></td></tr>`;}).join("");
+  const checklist=requirements.map(item=>{const status=statusOf(studentId,item);return `<tr><td>${esc(item.name)}</td><td>${item.required?"Obrigatório":"Opcional"} · ${esc(item.appliesTo)}</td><td>${mobileEnrollmentStatus(status)}</td><td class="row-actions"><button type="button" class="icon-action" data-expectation="${item.id}" data-student="${studentId}" data-status="Não entregue" aria-label="Registrar pendência de ${esc(item.name)}" title="Registrar pendência">${icons.notes}</button><button type="button" class="icon-action" data-expectation="${item.id}" data-student="${studentId}" data-status="Dispensado" aria-label="Registrar dispensa de ${esc(item.name)}" title="Registrar dispensa">${icons.block}</button></td></tr>`;}).join("");
   const printLabel=studentId?"Imprimir documentos":"Imprimir lista de alunos";
   const documentForm=`<form class="panel document-attachment-form" id="document-form" data-student="${studentId}">
     <div class="document-attachment-layout">
@@ -2972,9 +3211,24 @@ async function studentDocumentsPage() {
   const documentDialog=`<dialog id="document-dialog" class="document-dialog document-attachment-dialog" aria-labelledby="document-dialog-title" aria-describedby="document-dialog-description"><header class="document-attachment-heading"><span class="document-attachment-mark" aria-hidden="true">${icons.document}</span><div><strong id="document-dialog-title">Anexar documento</strong><small id="document-dialog-description">Vincule o arquivo ao participante e registre sua situação.</small></div></header>${documentForm}</dialog>`;
   const documentSwapDialog=studentId?`<dialog id="document-swap-dialog" class="document-dialog" aria-labelledby="document-swap-title"><div class="enrollment-action-head"><div><strong id="document-swap-title">Alternar documento</strong></div></div><form class="panel" id="document-swap-form" data-student="${studentId}"><label>Tipo *<input name="documentType" list="document-swap-type-options" required autocomplete="off" placeholder="Digite ou selecione o tipo"><datalist id="document-swap-type-options">${documentTypes.map(name=>`<option value="${esc(name)}"></option>`).join("")}<option value="Outro"></option></datalist></label>${input("displayName","Nome do documento")}<label>Situação<select name="status"><option>Entregue</option><option>Validado</option><option>Pendente</option><option>Devolvido</option><option>Rejeitado</option></select></label><div class="actions"><button type="submit">Alternar documento</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form></dialog>`:"";
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-open-document aria-label="Anexar novo documento" title="Anexar novo documento">${icons.plus}</button><button type="button" class="icon-action" data-print-report aria-label="${printLabel}" title="${printLabel}">${icons.print}</button></div>`;
+  if (mobile && !studentId) {
+    // Na fila, a contagem é de matrículas. Um aluno pode ter mais de uma.
+    const participants = queue
+      ? enrollments.filter(item => item.status === "Ativa" && ["Pendente", "Incompleto"].includes(item.documentStatus))
+        .map(item => ({id:item.student, name:item.studentName, context:`${item.className} · ${item.yearName} · ${item.documentStatus}`}))
+      : students;
+    const list = participants.map(student=>{
+      const cells=requirements.map(item=>`<td>${mobileEnrollmentStatus(statusOf(student.id,item))}</td>`).join("");
+      return `<tr><td>${esc(student.name)}</td>${queue?`<td>${esc(student.context)}</td>`:""}${cells}
+        <td class="row-actions"><a class="icon-action" href="#documentos-aluno?student=${student.id}${queue?"&amp;fila=pendentes":""}" aria-label="Abrir documentos de ${esc(student.name)}" title="Abrir documentos">${icons.document}</a></td></tr>`;
+    }).join("");
+    const context = queue ? `<div class="mobile-queue"><p>Matrículas ativas com documentação pendente ou incompleta (${participants.length})</p><a href="#documentos-aluno">Ver todos os participantes</a></div>` : "";
+    const headers=["Participante",...(queue?["Matrícula"]:[]),...requirements.map(item=>item.name),"Ações"];
+    return pageTitle("Documentos",headingActions,"Documentos")+context+table(headers,list)+documentDialog;
+  }
   if(!studentId){
     const studentRows=students.map(student=>{
-      const own=allDocuments.filter(entry=>entry.student===student.id);
+      const own=files.filter(entry=>entry.student===student.id);
       const documentCells=documentTypes.map(type=>{
         const attachment=own.find(entry=>normalizeName(entry.documentType)===normalizeName(type)&&entry.fileName);
         return attachment?`<td class="row-actions"><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/students/${student.id}/documents/${attachment.id}/download" aria-label="Baixar ${esc(attachment.displayName||attachment.fileName)} de ${esc(student.name)}" title="${esc(attachment.fileName)}">${icons.download}</a></td>`:"<td>—</td>";
@@ -2985,6 +3239,7 @@ async function studentDocumentsPage() {
   }
   const documentsTable=rows?table(["Tipo","Nome","Arquivo","Revisão atual","Tamanho","Situação","Ações"],rows):"";
   return pageTitle(selected?`Documentos - ${selected.name}`:"Documentos", headingActions, "Documentos")+`
+    ${mobile?`<h2 class="mobile-document-owner">${esc(selected?.name)}</h2><a class="mobile-switch-student" href="#documentos-aluno${queue?"?fila=pendentes":""}">Trocar aluno</a>`:""}
     ${table(["Documento esperado","Aplicação","Situação","Ações"],checklist)}${documentsTable}
     ${documentDialog}${documentSwapDialog}`;
 }
@@ -3139,6 +3394,43 @@ async function academicYearsPage(forcedTab) {
 }
 
 
+// A API já devolve a lista completa. Reutilizar as linhas mantém os handlers e
+// evita que uma resposta atrasada desfaça uma seleção feita logo em seguida.
+function bindMobileEnrollmentFilter() {
+  const form = $("#enrollment-history-filter");
+  const body = $("#app .enrollments-list tbody");
+  if (!body || !form) return;
+  const rows = [...body.rows].filter(row => row.hasAttribute("data-group"));
+  if (!rows.length) return;
+  const empty = document.createElement("tr");
+  empty.innerHTML = `<td colspan="7" class="empty-state">${mobileEmptyState("Nenhuma matrícula encontrada.","Ajuste os filtros para procurar outros registros.")}<button type="button" class="button-secondary">Limpar filtros</button></td>`;
+  const apply = () => {
+    const {year,group,section,status} = form.elements;
+    const visible = rows.filter(row => {
+      const record = row.querySelector("[data-enrollment-actions]").dataset;
+      return (!year.value || record.year === year.value) && (!status.value || record.status === status.value)
+        && (!group.value || row.dataset.group === group.value) && (!section.value || row.dataset.section === section.value);
+    });
+    body.replaceChildren(...(visible.length ? visible : [empty]));
+    const search = $("#page-search-input");
+    if (search?.value) search.dispatchEvent(new Event("input"));
+    updatePrintMeta();
+  };
+  form.onchange = () => {
+    if (form.elements.link.value === "sem") return form.requestSubmit();
+    const query = new URLSearchParams([...new FormData(form)].filter(([,value]) => value));
+    activeUrl = routePath("matriculas",query);
+    history.replaceState(history.state,"",activeUrl);
+    apply();
+  };
+  empty.querySelector("button").onclick = () => {
+    form.querySelectorAll("select").forEach(select => {select.value = "";});
+    form.onchange();
+    form.elements.year.focus({preventScroll:true});
+  };
+  apply();
+}
+
 async function enrollmentsPage() {
   const [enrollments,students,classes,unitClasses]=await Promise.all([
     request(`/api/v1/units/${currentUnit}/enrollments`),request(`/api/v1/units/${currentUnit}/students`),
@@ -3161,10 +3453,14 @@ async function enrollmentsPage() {
   const showUnlinked=linkFilter==="sem";
   const activeStudentIds=new Set(enrollments.filter(item=>item.status==="Ativa").map(item=>item.student));
   const unlinkedStudents=studentPeople.filter(student=>!activeStudentIds.has(student.id));
-  const visible=showUnlinked?[]:enrollments.filter(item=>!selectedStudent||item.student===selectedStudent).filter(item=>!yearFilter||item.yearName===yearFilter).filter(item=>!statusFilter||item.status===statusFilter).filter(item=>!groupFilter||classGroup(item)===groupFilter).filter(item=>!sectionFilter||classSection(item)===sectionFilter);
+  const mobile = mobileRouteScope();
+  const scoped = showUnlinked ? [] : enrollments.filter(item => !selectedStudent || item.student === selectedStudent);
+  const visible = mobile ? scoped : scoped.filter(item => (!yearFilter || item.yearName === yearFilter)
+    && (!statusFilter || item.status === statusFilter) && (!groupFilter || classGroup(item) === groupFilter)
+    && (!sectionFilter || classSection(item) === sectionFilter));
   const enrollmentAttributes=item=>`data-enrollment="${item.id}" data-student="${item.student}" data-class="${item.schoolClass}" data-year="${esc(item.yearName)}" data-class-name="${esc(item.className)}" data-name="${esc(item.studentName)}" data-origin="${esc(item.origin)}" data-status="${esc(item.status)}" data-documents="${esc(item.documentStatus)}"`;
   const enrollmentActions=item=>`<button type="button" class="icon-action" data-enrollment-actions="${item.id}" ${enrollmentAttributes(item)} ${item.status!=="Ativa"?"disabled":""} aria-label="Operações desta inscrição" title="Operações desta inscrição">${icons.actions}</button><button type="button" class="icon-action danger" data-enrollment-status="${item.id}" data-status="Cancelada" ${item.status!=="Ativa"?"disabled":""} aria-label="Cancelar matrícula" title="Cancelar matrícula">${icons.close}</button>${item.previous?`<button type="button" class="icon-action danger" data-undo-reenrollment="${item.id}" aria-label="Desfazer rematrícula" title="Desfazer rematrícula">${icons.undo}</button>`:""}`;
-  const rows=visible.map(item=>`<tr><td>${esc(item.studentName)}</td><td>${esc(item.yearName)}</td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.documentStatus)}</td><td>${esc(item.status)}</td><td class="row-actions enrollment-actions">${enrollmentActions(item)}</td></tr>`).join("");
+  const rows=visible.map(item=>`<tr${mobile?` data-group="${esc(classGroup(item))}" data-section="${esc(classSection(item))}"`:""}><td>${esc(item.studentName)}</td><td>${esc(item.yearName)}</td><td>${esc(item.className)}</td><td>${esc(item.origin)}</td><td>${esc(item.documentStatus)}</td><td>${mobileEnrollmentStatus(item.status)}</td><td class="row-actions enrollment-actions">${enrollmentActions(item)}</td></tr>`).join("");
   const unlinkedRows=unlinkedStudents.map(student=>`<tr><td><a href="#alunos?student=${student.id}">${esc(student.name)}</a></td><td>${esc(formatDate(student.birth))}</td><td>${esc(student.phone||"—")}</td><td>${esc(student.email||"—")}</td><td class="row-actions"><a class="icon-action" href="#matriculas?student=${student.id}&new=1" aria-label="Matricular ${esc(student.name)}" title="Matricular">${icons.reenroll}</a></td></tr>`).join("");
   const linkOptions=`<option value="" ${linkFilter!=="sem"?"selected":""}>Todas</option><option value="sem" ${showUnlinked?"selected":""}>Sem matrícula ativa</option>`;
   const groups=[...new Set(classes.map(item=>item.groupName||item.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
@@ -3175,7 +3471,7 @@ async function enrollmentsPage() {
   const unlinkedSection=showUnlinked
     ? `<h2>Cadastros sem matrícula ativa (${unlinkedStudents.length})</h2>${table(["Participante","Nascimento","Contato","E-mail","Ações"],unlinkedRows)}`
     : "";
-  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions" data-heading-actions><form class="filter-panel heading-filters" id="enrollment-history-filter">${historyFilter}</form><button type="button" class="icon-action" data-new-enrollment aria-label="Nova matrícula" title="Nova matrícula">${icons.plus}</button><button type="button" class="icon-action" data-secondary-action data-print-report aria-label="Imprimir relatório" title="Imprimir relatório">${icons.print}</button><a class="icon-action" data-secondary-action href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`, "Matrículas")+`${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows)}`;
+  return pageTitle("Matrículas e histórico", `<div class="actions page-heading-actions" data-heading-actions><form class="filter-panel heading-filters" id="enrollment-history-filter">${selectedStudent?`<input type="hidden" name="student" value="${selectedStudent}">`:""}${historyFilter}</form><button type="button" class="icon-action" data-new-enrollment aria-label="Nova matrícula" title="Nova matrícula">${icons.plus}</button><button type="button" class="icon-action" data-secondary-action data-print-report aria-label="Imprimir relatório" title="Imprimir relatório">${icons.print}</button><a class="icon-action" data-secondary-action href="#historico-unidade" aria-label="Histórico" title="Histórico">${icons.history}</a></div>`, "Matrículas")+`${unlinkedSection || table(["Aluno","Ano","Turma","Origem","Documentos","Situação","Ações"],rows,{wrapperClass:"enrollments-list"})}`;
 }
 
 let dismissedDiarySubject="";
@@ -3183,6 +3479,22 @@ const lastDiaryKey=()=>auth?.userId?`now:last-diary:${auth.userId}:${currentUnit
 function readLastDiary(){
   const key=lastDiaryKey();
   try{return key?JSON.parse(localStorage.getItem(key)):null;}catch{return null;}
+}
+
+function mobileDiaryContexts(classes, subjects, date) {
+  const cards = subjects.map(subject => {
+    const group = classes.find(item => Number(item.id) === Number(subject.schoolClass));
+    if (!group) return "";
+    const query = new URLSearchParams({class:group.id, subject:subject.id, date});
+    const context = [group.name, group.shift, group.yearName].filter(Boolean).join(" · ");
+    return `<a class="mobile-lesson-card" href="#diario?${esc(query.toString())}">
+      <strong>${esc(subject.name)}</strong><span>${esc(context)}</span>
+    </a>`;
+  }).join("");
+  return `<section class="mobile-lessons"><h2>Escolha a turma e a matéria</h2>
+    <label>Data da aula<input type="date" id="diary-context-date" value="${esc(date)}"></label>
+    ${cards || mobileEmptyState("Nenhuma matéria vinculada.", "Peça à coordenação para conferir suas turmas.")}
+  </section>`;
 }
 
 async function diaryPage({embedded=false}={}) {
@@ -3195,6 +3507,11 @@ async function diaryPage({embedded=false}={}) {
   const teacherSubjectIds=new Set((portal?.subjects||[]).map(item=>Number(item.id)));
   const classes=teacherDiary?allClasses.filter(item=>teacherClassIds.has(Number(item.id))):allClasses;
   const params=resolveRoute().query;
+  const date=params.get("date")||localIsoDate();
+  if (mobileRouteScope() && teacherDiary && !params.get("class") && !params.get("subject")) {
+    const content = mobileDiaryContexts(classes, portal.subjects || [], date);
+    return embedded ? {content,actions:""} : pageTitle("Diário de classe")+content;
+  }
   const last=readLastDiary();
   const requestedClass=Number(params.get("class")||0);
   const previousClass=classes.find(item=>Number(item.id)===Number(last?.classId));
@@ -3208,9 +3525,6 @@ async function diaryPage({embedded=false}={}) {
   const evaluationMode=selectedSubject?.evaluationMode;
   const evaluationModeList=evaluationModeValues(selectedSubject?.evaluationModes||selectedSubject?.evaluationMode);
   if(evaluationModeList.length && !evaluationModeList.includes("Notas")){const body=`<p>Modalidade: ${esc(evaluationMode)}. O diário com notas não se aplica a esta matéria.</p>`;return embedded?{content:body,actions:""}:pageTitle("Acompanhamento da matéria")+body;}
-  const now=new Date();
-  const today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
-  const date=params.get("date")||today;
   const tabs=[["diario","Diário de classe"],["ocorrencias","Ocorrências"],["advertencia","Advertência"],["registro","Registro (aula)"]];
   const tab=tabs.some(([key])=>key===params.get("tab"))?params.get("tab"):"diario";
   const loadedDay=classId&&subjectId?await request(`/api/v1/units/${currentUnit}/classes/${classId}/diary?subject=${subjectId}&date=${date}`):{date,hadClass:false,students:[]};
@@ -3236,10 +3550,10 @@ async function diaryPage({embedded=false}={}) {
     const attendance=student.attendance==="P"?"Presente":student.attendance==="F"?"Falta":"—";
     return `<tr data-enrollment="${student.enrollment}"><td>${esc(student.studentName)}</td><td>${grade}</td><td>${attendance}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-entry="${student.enrollment}" data-name="${esc(student.studentName)}" data-grade="${student.grade??""}" data-attendance="${student.attendance||""}" aria-label="Editar nota e presença de ${esc(student.studentName)}" title="Editar nota e presença">${icons.edit}</button><button type="button" class="icon-action danger" data-remove-diary-entry="${student.enrollment}" aria-label="Remover nota e presença de ${esc(student.studentName)}" title="Remover nota e presença">${icons.trash}</button></td></tr>`;
   }).join("");
-  const editableRows=day.students.map(student=>`<tr data-enrollment="${student.enrollment}"><td>${esc(student.studentName)}</td><td class="diary-note"><input form="marks-form" name="grade_${student.enrollment}" aria-label="Nota de ${esc(student.studentName)}" data-diary-grade type="number" inputmode="decimal" min="0" max="10" step="0.1" value="${student.grade??""}" ${day.hadClass?"":"disabled hidden"}><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-attendance"><label class="attendance-option"><input form="marks-form" type="checkbox" name="present_${student.enrollment}" aria-label="Presença de ${esc(student.studentName)}" data-diary-p ${student.attendance==="P"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>P</span></label><label class="attendance-option"><input form="marks-form" type="checkbox" name="absent_${student.enrollment}" aria-label="Falta de ${esc(student.studentName)}" data-diary-f ${student.attendance==="F"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>F</span></label><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-print-col">${esc(planTitle||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-entry="${student.enrollment}" data-name="${esc(student.studentName)}" data-grade="${student.grade??""}" data-attendance="${student.attendance||""}" aria-label="Editar nota e presença de ${esc(student.studentName)}" title="Editar nota e presença">${icons.edit}</button><button type="button" class="icon-action danger" data-remove-diary-entry="${student.enrollment}" aria-label="Remover nota e presença de ${esc(student.studentName)}" title="Remover nota e presença">${icons.trash}</button></td></tr>`).join("");
+  const editableRows=day.students.map(student=>`<tr data-enrollment="${student.enrollment}"><td>${esc(student.studentName)}</td><td class="diary-note"><input form="marks-form" name="grade_${student.enrollment}" aria-label="Nota de ${esc(student.studentName)}" data-diary-grade type="number" inputmode="decimal" min="0" max="10" step="0.1" value="${student.grade??""}" ${day.hadClass?"":"disabled hidden"}><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-attendance"><label class="attendance-option"><input form="marks-form" type="checkbox" name="present_${student.enrollment}" aria-label="Presença de ${esc(student.studentName)}" data-diary-p ${student.attendance==="P"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>${mobileRouteScope()?"Presente":"P"}</span></label><label class="attendance-option"><input form="marks-form" type="checkbox" name="absent_${student.enrollment}" aria-label="Falta de ${esc(student.studentName)}" data-diary-f ${student.attendance==="F"?"checked":""} ${day.hadClass?"":"disabled hidden"}><span>${mobileRouteScope()?"Falta":"F"}</span></label><span data-diary-dash ${day.hadClass?"hidden":""}>-</span></td><td class="diary-print-col">${esc(planTitle||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-entry="${student.enrollment}" data-name="${esc(student.studentName)}" data-grade="${student.grade??""}" data-attendance="${student.attendance||""}" aria-label="Editar nota e presença de ${esc(student.studentName)}" title="Editar nota e presença">${icons.edit}</button><button type="button" class="icon-action danger" data-remove-diary-entry="${student.enrollment}" aria-label="Remover nota e presença de ${esc(student.studentName)}" title="Remover nota e presença">${icons.trash}</button></td></tr>`).join("");
   const marksBlock=closed
     ? `<section class="diary-closed"><h2>Lançamento concluído</h2>${table(["Aluno","Nota","Presença","Ações"],summaryRows)}</section>`
-    : `<form id="marks-form" data-class="${classId}" data-subject="${subjectId}" data-date="${date}">${mobileRouteScope()&&day.students.length?'<div class="mobile-diary-actions"><button type="button" class="button-secondary" data-diary-all-present>Marcar todos como presentes</button><span data-diary-counts role="status"></span></div>':""}<div class="diary-table">${table(["Aluno","Nota","Presença","Aula (planejamento)","Ações"],editableRows,{headerClasses:["","","","diary-print-col",""]})}</div><p class="field-hint">Alunos com falta não exigem nota. O lançamento é salvo automaticamente.</p></form>`;
+    : `<form id="marks-form" data-class="${classId}" data-subject="${subjectId}" data-date="${date}">${mobileRouteScope()&&day.students.length?'<div class="mobile-diary-actions"><button type="button" class="button-secondary" data-diary-all-present>Marcar todos como presentes</button><span data-diary-counts role="status"></span></div>':""}<div class="diary-table">${table(["Aluno","Nota","Presença","Aula (planejamento)","Ações"],editableRows,{headerClasses:["","","","diary-print-col",""]})}</div><p class="field-hint">Alunos com falta não exigem nota. O lançamento é salvo automaticamente.</p>${mobileRouteScope()&&day.students.length?'<div class="mobile-diary-save"><span role="status"></span><button type="button" data-save-marks disabled>Salvar</button></div>':""}</form>`;
   const recordRows=records.map(item=>`<tr><td>${item.date?esc(formatDate(item.date)):"—"}</td><td>${esc(item.planTitle||"—")}</td><td>${esc(item.content||"—")}</td><td>${esc(item.homeworkText||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-edit-diary-record="${item.id}" aria-label="Editar registro da aula" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-diary-record="${item.id}" aria-label="Excluir registro da aula" title="Excluir">${icons.trash}</button></td></tr>`).join("");
   const recordTable=`<h2>Registros da aula</h2>${table(["Data","Planejamento","Conteúdo","Tarefa","Ações"],recordRows)}`;
   const recordForm=`<form id="diary-record-form" data-record="${record?.id||""}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-teacher="${record?.teacherId||""}"><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.filter(item=>Number(item.subjectId)===subjectId).map(item=>`<option value="${item.id}" ${Number(record?.planId)===item.id?"selected":""}>${esc(item.title)}</option>`).join("")}</select></label>${textarea("content","Conteúdo realizado",record?.content||"",false,"","Descreva o conteúdo trabalhado...")}${textarea("activities","Atividades",record?.activities||"",false,"","Dinâmicas ou exercícios...")}${textarea("homework","Tarefa de casa",record?.homeworkText||"",false,"","Atividade para casa...")}${textarea("notes","Observações",record?.notes||"",false,"","Notas adicionais da turma...")}</div><div class="actions"><button type="button" class="button-secondary modal-cancel">Cancelar</button><button type="submit">Salvar registro</button></div></form>`;
@@ -3266,7 +3580,8 @@ async function diaryPage({embedded=false}={}) {
     : tab==="registro"
     ? recordTable
     : marksBlock;
-  const body=`${tabNav}${notice?`<p class="notice">${esc(notice)}</p>`:""}<section id="diary-workspace" data-closed="${closed}" data-complete="${complete}" data-closed-key="${esc(closedKey)}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-tab="${tab}">${content}</section>${entryDialog}${recordDialog}${occurrenceDialog}${subjectDialog}`;
+  const switchContext=mobileRouteScope()&&teacherDiary?`<a class="mobile-diary-switch" href="#diario?date=${encodeURIComponent(date)}">Trocar turma ou matéria</a>`:"";
+  const body=`${tabNav}${switchContext}${notice?`<p class="notice">${esc(notice)}</p>`:""}<section id="diary-workspace" data-closed="${closed}" data-complete="${complete}" data-closed-key="${esc(closedKey)}" data-class="${classId}" data-subject="${subjectId}" data-date="${date}" data-tab="${tab}">${content}</section>${entryDialog}${recordDialog}${occurrenceDialog}${subjectDialog}`;
   return embedded?{content:body,actions:headingActions}:pageTitle("Diário de classe", headingActions)+body;
 }
 
@@ -3300,8 +3615,15 @@ async function resultsPanel() {
   if(!notesMode)return {content:`<p class="notice">Modalidade: ${esc(mode.join(" e ")||"Não definida")}. Não há relatório disponível para esta matéria.</p>`,actions};
   const numericResults=await request(`/api/v1/units/${currentUnit}/classes/${classId}/results`);
   const visible=numericResults.filter(item=>Number(item.subject)===subjectId);
+  const means = visible.filter(item => item.mean != null && item.mean !== "").map(item => Number(item.mean)).filter(Number.isFinite);
+  const groupMean = means.length
+    ? (means.reduce((total, mean) => total + mean, 0) / means.length).toLocaleString("pt-BR", {minimumFractionDigits:2, maximumFractionDigits:2})
+    : "—";
+  const summary = mobileRouteScope() && visible.length
+    ? `<p class="mobile-class-mean">Média da turma <strong>${groupMean}</strong></p>`
+    : "";
   const rows=visible.map(item=>`<tr><td>${esc(item.student_name)}</td><td>${esc(item.subject_name)}</td><td>${item.mean??"—"}</td><td>${item.attendance==null?"—":item.attendance+"%"}</td><td>${esc(item.status)}</td></tr>`).join("");
-  return {content:`${visible.length?table(["Participante","Matéria","Média","Frequência","Resultado"],rows):'<p class="notice">Não há resultados para esta seleção. Os lançamentos são feitos no diário da matéria.</p>'}`,actions};
+  return {content:`${summary}${visible.length?table(["Participante","Matéria","Média","Frequência","Resultado"],rows):'<p class="notice">Não há resultados para esta seleção. Os lançamentos são feitos no diário da matéria.</p>'}`,actions};
 }
 
 async function resultsPage() {
@@ -3431,6 +3753,7 @@ async function profilePage() {
       <h2>Sessões ativas</h2>
       ${sessions===null?'<p>Não foi possível consultar as sessões. Atualize a página para tentar novamente.</p>':!sessions.length?'<p>Nenhuma sessão registrada.</p>':`<ul>${sessions.map(session=>`<li><div><strong>${esc(deviceLabel(session.userAgent||""))}</strong><small>${session.current?"Este dispositivo":`Última renovação em ${esc(formatDateTime(session.lastSeenAt||session.createdAt))}`}</small></div><button type="button" class="icon-action" data-end-profile-session="${esc(session.id)}" data-session-current="${session.current}" aria-label="Encerrar sessão de ${esc(deviceLabel(session.userAgent||""))}" title="Encerrar sessão">${icons.close}</button></li>`).join("")}</ul>`}
     </section>
+    ${mobileRouteScope() && appVersion ? `<footer class="mobile-profile-version">Versão ${esc(appVersion)}</footer>` : ""}
   </section>`;
 }
 
@@ -3443,14 +3766,39 @@ const localDateTime = value => {
 };
 const galleryMediaUrl = item => item.hasFile ? `${apiBase}/api/v1/units/${currentUnit}/gallery/${item.id}/file` : item.url;
 
+function mobileLessonsAgenda(portal, date) {
+  if (portal?.kind !== "TEACHER") return "";
+  const canReadDiary = canShowRoute("diario", mobileRouteScope());
+  const cards = (portal.agenda || []).filter(lesson => lesson.date === date).map(lesson => {
+    const status = planStatusLabels[lesson.planStatus] || (lesson.planId ? "Com plano" : "Sem plano");
+    const time = [lesson.startsAt, lesson.endsAt].filter(Boolean).map(value => value.slice(0,5)).join(" – ");
+    const context = [lesson.className, lesson.subjectName].filter(Boolean).join(" · ");
+    const linked = (portal.subjects || []).some(subject => subject.id === lesson.subjectId && subject.schoolClass === lesson.classId);
+    const query = new URLSearchParams({class:lesson.classId, subject:lesson.subjectId, date});
+    const link = canReadDiary && linked && lesson.status !== "CANCELADA"
+      ? `<a href="#diario?${esc(query.toString())}">Abrir diário</a>` : "";
+    return `<article class="mobile-lesson-card"><strong>${esc(time)}</strong>
+      <span>${esc(context)}</span><small>${esc(lesson.status === "CANCELADA" ? "Aula cancelada" : status)}</small>${link}</article>`;
+  }).join("");
+  return `<section class="mobile-lessons"><h2>Minhas aulas · ${esc(formatDate(date))}</h2>
+    ${cards || mobileEmptyState("Nenhuma aula agendada para esta data.", "Selecione outra data para consultar a agenda.")}</section><h2>Planejamentos</h2>`;
+}
+
 async function lessonPlansPanel() {
-  const [plans, classes, people, subjectList, materialList] = await Promise.all([
+  const teacherFromSubject = mobileRouteScope()?.has("aulas") && !hasPermission("people.read");
+  const showAgenda = mobileRouteScope()?.has("aulas") && (params().get("tab") || "plans") === "plans" && currentRouteKey() === "aulas";
+  const [plans, allClasses, people, allSubjects, materialList, portal] = await Promise.all([
     request(`/api/v1/units/${currentUnit}/lesson-plans`).catch(()=>[]),
     request(`/api/v1/units/${currentUnit}/academic/classes`).catch(()=>[]),
-    request(`/api/v1/units/${currentUnit}/people`).catch(()=>[]),
+    teacherFromSubject ? [] : request(`/api/v1/units/${currentUnit}/people`).catch(()=>[]),
     request(`/api/v1/units/${currentUnit}/academic/subjects`).catch(()=>[]),
-    request(`/api/v1/units/${currentUnit}/lesson-materials`).catch(()=>[])
+    request(`/api/v1/units/${currentUnit}/lesson-materials`).catch(()=>[]),
+    showAgenda || teacherFromSubject ? request(`/api/v1/units/${currentUnit}/portal`) : null
   ]);
+  const assigned = teacherFromSubject && portal?.kind === "TEACHER"
+    ? new Set((portal.subjects || []).map(subject=>subject.id)) : null;
+  const subjectList = assigned ? allSubjects.filter(subject=>assigned.has(subject.id)) : allSubjects;
+  const classes = assigned ? allClasses.filter(group=>subjectList.some(subject=>subject.schoolClass===group.id)) : allClasses;
   const selected = plans.find(item => String(item.id) === params().get("plan"));
   const dateFilter = params().get("date") || "";
   const visiblePlans = dateFilter ? plans.filter(item => item.scheduledOn === dateFilter) : plans;
@@ -3459,13 +3807,14 @@ async function lessonPlansPanel() {
   const versionList = selected ? await request(`/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/versions`).catch(()=>[]) : [];
   const reviewList = selected ? await request(`/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/reviews`).catch(()=>[]) : [];
   const canManage = hasPermission("lessons.manage");
-  const statusLabels={RASCUNHO:"Rascunho",ENVIADO:"Enviado",EM_ANALISE:"Em análise",APROVADO:"Aprovado",DEVOLVIDO:"Devolvido",ARQUIVADO:"Arquivado"};
-  const levelLabels={ANNUAL:"Anual",PERIOD:"Período",MONTHLY:"Mensal",WEEKLY:"Semanal",LESSON:"Aula"};
   const classOptions = options(classes, selected?.classId, "Selecione a turma");
-  const teacherOptions = options(people.filter(item => ["Professor", "Voluntário", "Outro"].includes(item.category)).map(item => ({id:item.id, name:`${item.name} — ${item.category}`})), selected?.teacherId, "Selecione o educador");
-  const subjectOptions = `<option value="">Selecione a matéria</option>`+subjectList.map(item=>`<option value="${item.id}" data-class="${item.schoolClass}" ${Number(selected?.subjectId)===item.id?"selected":""}>${esc(`${item.className} — ${item.name}`)}</option>`).join("");
-  const parentOptions = options(plans.filter(item=>item.id!==selected?.id).map(item=>({id:item.id,name:`${levelLabels[item.level]||item.level} — ${item.title}`})), selected?.parentId, "Sem planejamento superior");
-  const rows = visiblePlans.map(item => `<tr><td>${esc(item.title)}</td><td>${esc(levelLabels[item.level]||item.level||"Aula")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.section||"—")}</td><td>${esc(item.subjectName||"—")}</td><td>${esc(item.teacherName||"—")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${item.referenceStart||item.referenceEnd?`${item.referenceStart?esc(formatDate(item.referenceStart)):"—"} – ${item.referenceEnd?esc(formatDate(item.referenceEnd)):"—"}`:"—"}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>v${item.currentVersion||1}${item.approvedVersion?` · aprovada v${item.approvedVersion}`:""}</td><td class="plan-objective" title="${esc(item.objective||"")}">${esc(item.objective||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-print-plan="${item.id}" aria-label="Imprimir planejamento ${esc(item.title)}" title="Imprimir">${icons.print}</button><button type="button" class="icon-action" data-edit-plan="${item.id}" aria-label="Editar planejamento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action" data-reuse-plan="${item.id}" aria-label="Reutilizar planejamento ${esc(item.title)}" title="Reutilizar">${icons.swap}</button>${canManage?`<button type="button" class="icon-action danger" data-delete-plan="${item.id}" aria-label="Excluir planejamento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  // O perfil de professor pode consultar a matéria sem consultar o cadastro de pessoas.
+  const teacherOptions = teacherFromSubject
+    ? '<option value="">Selecione a matéria primeiro</option>'
+    : options(people.filter(item => ["Professor", "Voluntário", "Outro"].includes(item.category)).map(item => ({id:item.id, name:`${item.name} — ${item.category}`})), selected?.teacherId, "Selecione o educador");
+  const subjectOptions = `<option value="">Selecione a matéria</option>`+subjectList.map(item=>`<option value="${item.id}" data-class="${item.schoolClass}" ${teacherFromSubject ? `data-teacher="${esc(item.teacher || "")}" data-teacher-name="${esc(item.teacherName || "")}"` : ""} ${Number(selected?.subjectId)===item.id?"selected":""}>${esc(`${item.className} — ${item.name}`)}</option>`).join("");
+  const parentOptions = options(plans.filter(item=>item.id!==selected?.id).map(item=>({id:item.id,name:`${planLevelLabels[item.level]||item.level} — ${item.title}`})), selected?.parentId, "Sem planejamento superior");
+  const rows = visiblePlans.map(item => `<tr><td>${esc(item.title)}</td><td>${esc(planLevelLabels[item.level]||item.level||"Aula")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.section||"—")}</td><td>${esc(item.subjectName||"—")}</td><td>${esc(item.teacherName||"—")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${item.referenceStart||item.referenceEnd?`${item.referenceStart?esc(formatDate(item.referenceStart)):"—"} – ${item.referenceEnd?esc(formatDate(item.referenceEnd)):"—"}`:"—"}</td><td>${esc(planStatusLabels[item.status]||item.status)}</td><td>v${item.currentVersion||1}${item.approvedVersion?` · aprovada v${item.approvedVersion}`:""}</td><td class="plan-objective" title="${esc(item.objective||"")}">${esc(item.objective||"—")}</td><td class="row-actions"><button type="button" class="icon-action" data-print-plan="${item.id}" aria-label="Imprimir planejamento ${esc(item.title)}" title="Imprimir">${icons.print}</button><button type="button" class="icon-action" data-edit-plan="${item.id}" aria-label="Editar planejamento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action" data-reuse-plan="${item.id}" aria-label="Reutilizar planejamento ${esc(item.title)}" title="Reutilizar">${icons.swap}</button>${canManage?`<button type="button" class="icon-action danger" data-delete-plan="${item.id}" aria-label="Excluir planejamento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   const attachmentRows = attachments.map(item=>`<tr><td>${esc(item.fileName)}</td><td>${Math.max(1,Math.round(item.sizeBytes/1024))} KB</td><td class="row-actions"><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/lesson-plans/${selected.id}/attachments/${item.id}/download" aria-label="Baixar ${esc(item.fileName)}" title="Baixar">${icons.download||icons.open}</a>${canManage?`<button type="button" class="icon-action danger" data-delete-plan-attachment="${item.id}" data-plan="${selected.id}" data-name="${esc(item.fileName)}" aria-label="Excluir ${esc(item.fileName)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   const attachmentBlock = `<section class="dashboard-block lesson-attachments">
     <div class="lesson-attachments-head"><h2>Arquivos do planejamento</h2><span class="attachment-counter" data-attachment-counter>${attachments.length}/5</span></div>
@@ -3473,18 +3822,21 @@ async function lessonPlansPanel() {
     ${attachments.length?table(["Arquivo","Tamanho","Ações"],attachmentRows):'<p class="notice">Nenhum arquivo anexado.</p>'}
   </section>`;
   const form = canManage ? `<form class="lesson-plan-editor-form" id="lesson-plan-form" data-plan="${selected?.id||""}" data-attachments="${attachments.length}">
-    <section class="lesson-plan-editor-card" data-lesson-identity><header><strong>Identificação e vínculo</strong><small>Defina o nível, a turma, a matéria e o período de referência.</small></header>${input("title","Título do planejamento","text",false,value(selected?.title))}<div class="form-grid"><label>Nível *<select name="level" required>${Object.entries(levelLabels).map(([key,label])=>`<option value="${key}" ${selected?.level===key?"selected":""}>${label}</option>`).join("")}</select></label><label>Planejamento superior<select name="parentId">${parentOptions}</select></label><label>Turma *<select name="classId" required>${classOptions}</select></label><label>Matéria *<select name="subjectId" required>${subjectOptions}</select></label><label>Educador *<select name="teacherId" required>${teacherOptions}</select></label><label>Data da aula *<input name="scheduledOn" type="date" required value="${esc(selected?.scheduledOn||"")}"></label><label>Início da referência<input name="referenceStart" type="date" value="${esc(selected?.referenceStart||selected?.startsOn||"")}"></label><label>Fim da referência<input name="referenceEnd" type="date" value="${esc(selected?.referenceEnd||selected?.endsOn||"")}"></label></div></section>
+    <section class="lesson-plan-editor-card" data-lesson-identity><header><strong>Identificação e vínculo</strong><small>Defina o nível, a turma, a matéria e o período de referência.</small></header>${input("title","Título do planejamento","text",false,value(selected?.title))}<div class="form-grid"><label>Nível *<select name="level" required>${Object.entries(planLevelLabels).map(([key,label])=>`<option value="${key}" ${selected?.level===key?"selected":""}>${label}</option>`).join("")}</select></label><label>Planejamento superior<select name="parentId">${parentOptions}</select></label><label>Turma *<select name="classId" required>${classOptions}</select></label><label>Matéria *<select name="subjectId" required>${subjectOptions}</select></label><label>Educador *<select name="teacherId" ${teacherFromSubject ? "data-from-subject" : ""} required>${teacherOptions}</select></label><label>Data da aula *<input name="scheduledOn" type="date" required value="${esc(selected?.scheduledOn||"")}"></label><label>Início da referência<input name="referenceStart" type="date" value="${esc(selected?.referenceStart||selected?.startsOn||"")}"></label><label>Fim da referência<input name="referenceEnd" type="date" value="${esc(selected?.referenceEnd||selected?.endsOn||"")}"></label></div></section>
     <section class="lesson-plan-editor-card" data-lesson-pedagogy><header><strong>Estrutura pedagógica</strong><small>Descreva o objetivo central e adicione itens pressionando Enter.</small></header>${textarea("objective","Objetivo da aula",selected?.objective||"",true)}${tagField("bnccSkills","Habilidades",selected?.bnccSkills||[],{required:true,max:15})}${tagField("methodology","Metodologia",selected?.methodology||"",{multiline:true,required:true,max:5})}${tagField("activities","Atividades",selected?.activities||"",{multiline:true,required:true,max:10})}${resourceField(materialList,(selected?.materialIds||[]).map(Number))}${textarea("notes","Observações sobre o recurso",selected?.notes||"",true,"field-full")}</section>
     ${["warmup","creation","sharing","resources","referencesText","provocation","evaluation"].map(name=>`<input type="hidden" name="${name}" value="${esc(selected?.[name]||"")}">`).join("")}${attachmentBlock}<div class="actions lesson-plan-editor-actions">${selected?"":'<button type="button" class="button-secondary modal-cancel mobile-step-cancel">Cancelar</button>'}<button type="submit">${selected?"Salvar alterações":"Criar planejamento"}</button></div>
   </form>` : "";
   const dialog = "";
-  const versionBlock = selected && Array.isArray(versionList) && versionList.length ? `<section class="dashboard-block"><h2>Versões</h2>${table(["Versão","Situação","Criada em"],versionList.map(item=>`<tr><td>v${item.version}</td><td>${esc(statusLabels[item.status]||item.status)}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
+  const versionBlock = selected && Array.isArray(versionList) && versionList.length ? `<section class="dashboard-block"><h2>Versões</h2>${table(["Versão","Situação","Criada em"],versionList.map(item=>`<tr><td>v${item.version}</td><td>${esc(planStatusLabels[item.status]||item.status)}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
   const reviewBlock = selected && Array.isArray(reviewList) && reviewList.length ? `<section class="dashboard-block"><h2>Histórico de revisão</h2>${table(["Ação","Comentário","Quando"],reviewList.map(item=>`<tr><td>${esc(item.action)}</td><td>${esc(item.comment||"—")}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}</section>` : "";
   const editor = canManage&&form&&(params().get("plan")||params().get("new")==="1")?`<nav class="lesson-plan-breadcrumb" aria-label="Navegação"><a href="#aulas">Pedagógico</a><span>/</span><a href="#aulas">Planejamento de aulas</a><span>/</span><span>${selected?"Editar planejamento":"Novo planejamento"}</span></nav>${form}${versionBlock}${reviewBlock}`:"";
   const headingActions=`<div class="actions page-heading-actions" data-heading-actions><form class="heading-year-filter filter-panel" id="lesson-plan-date-filter" data-secondary-action><input type="date" name="date" aria-label="Data da aula" value="${esc(dateFilter)}"></form>${canManage?`<button type="button" class="icon-action" data-open-lesson-plan aria-label="Lançar planejamento de aula" title="Lançar planejamento">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir planejamentos" title="Imprimir">${icons.print}</button></div>`;
-  const emptyContent = `<strong>Nenhum registro encontrado</strong><div class="lesson-plan-empty-details"><p>${dateFilter ? "Ajuste o filtro de data para ver outros planejamentos." : "Ainda não há planejamentos para esta unidade."}</p></div>`;
+  const emptyContent = mobileRouteScope()
+    ? mobileEmptyState("Nenhum registro encontrado.",dateFilter?"Escolha outra data.":"Confira a programação com a coordenação.")
+    : `<strong>Nenhum registro encontrado</strong><div class="lesson-plan-empty-details"><p>${dateFilter ? "Ajuste o filtro de data para ver outros planejamentos." : "Ainda não há planejamentos para esta unidade."}</p></div>`;
   const planTable = table(["Título","Nível","Turma","Classe","Matéria","Educador","Data","Referência","Situação","Versão","Objetivo","Ações"],rows,{emptyContent});
-  return {content:`${canManage?"":attachmentBlock}${versionBlock}${reviewBlock}${planTable}`,actions:headingActions,dialog,editor:selected||params().get("new")==="1"?editor:""};
+  const agenda = mobileLessonsAgenda(portal, dateFilter || localIsoDate());
+  return {content:`${agenda}${canManage?"":attachmentBlock}${versionBlock}${reviewBlock}${planTable}`,actions:headingActions,dialog,editor:selected||params().get("new")==="1"?editor:""};
 }
 
 async function lessonPlansPage(forcedTab) {
@@ -3521,8 +3873,20 @@ async function eventsPanel() {
   const canManage = hasPermission("events.manage");
   const canOpenGallery = hasPermission("gallery.read") && allowsMobileRoute("galeria", mobileRouteScope());
   const statuses = [["PLANEJADO","Planejado"],["EM_ANDAMENTO","Em andamento"],["CONCLUIDO","Concluído"],["CANCELADO","Cancelado"]];
+  const mobile = mobileRouteScope();
+  const eventTitle = item => mobile ? `<details class="mobile-event-details">
+    <summary>${esc(item.title)}</summary>
+    <p>${esc(item.description || "Sem descrição.")}</p>
+    ${item.endsAt ? `<p>Término · ${esc(formatDateTime(item.endsAt))}</p>` : ""}
+  </details>` : esc(item.title);
+  const eventStatus = item => {
+    if (!mobile) return item.status;
+    if (item.status === "CONCLUIDO") return "Realizado";
+    if (item.status === "PLANEJADO" && new Date(item.startsAt).getTime() > Date.now()) return "Próximo";
+    return statuses.find(([code]) => code === item.status)?.[1] || item.status;
+  };
   window.events=events;
-  const rows = events.map(item => `<tr><td>${esc(item.title)}</td><td>${item.startsAt?esc(formatDateTime(item.startsAt)):"—"}</td><td>${esc(item.location||"—")}</td><td>${esc(item.status)}</td><td>${esc(item.checklist||"—")}</td><td class="row-actions">${canOpenGallery?`<a class="icon-action" href="#galeria?eventId=${item.id}" aria-label="Galeria do evento ${esc(item.title)}" title="Galeria">${icons.gallery}</a>`:""}${canManage?`<button type="button" class="icon-action" data-edit-event="${item.id}" aria-label="Editar evento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-event="${item.id}" data-name="${esc(item.title)}" aria-label="Excluir evento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
+  const rows = events.map(item => `<tr><td>${eventTitle(item)}</td><td>${item.startsAt?esc(formatDateTime(item.startsAt)):"—"}</td><td>${esc(item.location||"—")}</td><td>${esc(eventStatus(item))}</td><td>${esc(item.checklist||"—")}</td><td class="row-actions">${canOpenGallery?`<a class="icon-action" href="#galeria?eventId=${item.id}" aria-label="Galeria do evento ${esc(item.title)}" title="Galeria">${icons.gallery}</a>`:""}${canManage?`<button type="button" class="icon-action" data-edit-event="${item.id}" aria-label="Editar evento ${esc(item.title)}" title="Editar">${icons.edit}</button><button type="button" class="icon-action danger" data-delete-event="${item.id}" data-name="${esc(item.title)}" aria-label="Excluir evento ${esc(item.title)}" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
   const form = canManage ? `<form class="stacked-form application-quick-form event-form" id="event-form" data-event="${selected?.id||""}"><section class="event-form-section"><div class="event-form-section-heading"><strong>Informações do evento</strong></div><div class="form-grid event-form-grid event-info-grid">${input("title","Nome do evento","text",true,value(selected?.title))}${textarea("description","Descrição",selected?.description||"")}</div></section><section class="event-form-section"><div class="event-form-section-heading"><strong>Data e local</strong></div><div class="form-grid event-form-grid event-time-grid"><label>Início<input type="datetime-local" name="startsAt" value="${esc(localDateTime(selected?.startsAt))}"></label><label>Fim<input type="datetime-local" name="endsAt" value="${esc(localDateTime(selected?.endsAt))}"></label><label>Local<input name="location" value="${esc(selected?.location||"")}"></label><label>Situação<select name="status">${statuses.map(([status,label])=>`<option value="${status}" ${selected?.status===status?"selected":""}>${label}</option>`).join("")}</select></label></div></section><section class="event-form-section"><div class="event-form-section-heading"><strong>Checklist</strong><small>Inclua um item por linha.</small><small class="event-checklist-count" aria-live="polite">${(selected?.checklist||"").split("\n").filter(item=>item.trim()).length} ${((selected?.checklist||"").split("\n").filter(item=>item.trim()).length)===1?"item":"itens"}</small></div><label class="event-checklist-label">Itens do evento<textarea name="checklist" rows="2" placeholder="Um item por linha">${esc(selected?.checklist||"")}</textarea></label></section><div class="actions event-form-actions"><button type="button" class="button-secondary modal-cancel" data-close-event>Cancelar</button><button type="submit">${selected?"Salvar evento":"Criar evento"}</button></div></form>` : "";
   const dialog = canManage ? `<dialog id="event-dialog" class="settings-dialog event-dialog" aria-labelledby="event-dialog-title"><header class="event-dialog-heading"><div><strong id="event-dialog-title">${selected?"Editar evento":"Criar evento"}</strong><small id="event-dialog-description">${selected?"Atualize as informações do evento.":"Registre a data, o local e os detalhes da atividade."}</small></div><button type="button" class="icon-action" data-close-event aria-label="Fechar">${icons.close}</button></header>${form}</dialog>` : "";
   return {content:table(["Evento","Início","Local","Situação","Checklist","Ações"],rows),actions:`<div class="actions page-heading-actions" data-heading-actions>${canManage?`<button type="button" class="icon-action" data-open-event aria-label="Criar evento" title="Criar evento">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir eventos" title="Imprimir eventos">${icons.print}</button></div>`,dialog};
@@ -3656,8 +4020,6 @@ async function reviewPlanDetailBlock() {
   const plans=await request(`/api/v1/units/${currentUnit}/lesson-plans`).catch(()=>[]);
   const plan=plans.find(item=>item.id===planId);
   if(!plan)return "";
-  const statusLabels={RASCUNHO:"Rascunho",ENVIADO:"Enviado",EM_ANALISE:"Em análise",APROVADO:"Aprovado",DEVOLVIDO:"Devolvido",ARQUIVADO:"Arquivado"};
-  const levelLabels={ANNUAL:"Anual",PERIOD:"Período",MONTHLY:"Mensal",WEEKLY:"Semanal",LESSON:"Aula"};
   const [attachments,reviews]=await Promise.all([
     request(`/api/v1/units/${currentUnit}/lesson-plans/${planId}/attachments`).catch(()=>[]),
     request(`/api/v1/units/${currentUnit}/lesson-plans/${planId}/reviews`).catch(()=>[])
@@ -3666,7 +4028,7 @@ async function reviewPlanDetailBlock() {
   const attachmentRows=attachments.map(item=>`<tr><td>${esc(item.fileName)}</td><td>${Math.max(1,Math.round(item.sizeBytes/1024))} KB</td><td class="row-actions"><a class="icon-action" href="${apiBase}/api/v1/units/${currentUnit}/lesson-plans/${planId}/attachments/${item.id}/download" aria-label="Baixar ${esc(item.fileName)}" title="Baixar">${icons.download||icons.open}</a></td></tr>`).join("");
   const backHref=mobileRouteScope()?"#revisao":"#aulas?tab=revisao";
   return `<section class="dashboard-block lesson-review-detail">
-    <div class="lesson-review-detail-head"><div><strong>${esc(plan.title)}</strong><small>${esc(levelLabels[plan.level]||plan.level||"Aula")} · ${esc(plan.className||"Sem turma")} · ${esc(plan.subjectName||"Sem matéria")} · ${esc(plan.teacherName||"Sem educador")}${plan.scheduledOn?` · ${esc(formatDate(plan.scheduledOn))}`:""} · ${esc(statusLabels[plan.status]||plan.status)} · v${plan.currentVersion||1}</small></div><a class="icon-action" href="${backHref}" aria-label="Voltar à fila de revisão" title="Voltar à fila">${icons.back}</a></div>
+    <div class="lesson-review-detail-head"><div><strong>${esc(plan.title)}</strong><small>${esc(planLevelLabels[plan.level]||plan.level||"Aula")} · ${esc(plan.className||"Sem turma")} · ${esc(plan.subjectName||"Sem matéria")} · ${esc(plan.teacherName||"Sem educador")}${plan.scheduledOn?` · ${esc(formatDate(plan.scheduledOn))}`:""} · ${esc(planStatusLabels[plan.status]||plan.status)} · v${plan.currentVersion||1}</small></div><a class="icon-action" href="${backHref}" aria-label="Voltar à fila de revisão" title="Voltar à fila">${icons.back}</a></div>
     <div class="form-grid lesson-review-detail-grid"><div><h3>Objetivo</h3><p>${esc(plan.objective||"—")}</p></div><div><h3>Habilidades (BNCC)</h3>${list(plan.bnccSkills)}</div><div><h3>Metodologia</h3>${list(plan.methodology)}</div><div><h3>Atividades</h3>${list(plan.activities)}</div>${plan.notes?`<div><h3>Observações</h3><p>${esc(plan.notes)}</p></div>`:""}</div>
     <h3>Arquivos do planejamento</h3>${attachments.length?table(["Arquivo","Tamanho","Ações"],attachmentRows):'<p class="notice">Nenhum arquivo anexado.</p>'}
     ${Array.isArray(reviews)&&reviews.length?`<h3>Histórico de revisão</h3>${table(["Ação","Comentário","Quando"],reviews.map(item=>`<tr><td>${esc(item.action)}</td><td>${esc(item.comment||"—")}</td><td>${item.createdAt?esc(formatDateTime(item.createdAt)):"—"}</td></tr>`).join(""))}`:""}
@@ -3679,7 +4041,7 @@ async function reviewQueuePanel() {
   const canReview=hasPermission("lessons.review");
   const scope=mobileRouteScope();
   const detailHref=item=>scope?`#revisao?plan=${item.id}`:`#aulas?tab=plans&plan=${item.id}`;
-  const rows=queue.map(item=>`<tr><td><a href="${detailHref(item)}">${esc(item.title)}</a></td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.className||"—")}</td><td>${esc(item.level||"LESSON")}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${esc(item.status)}</td><td>v${item.currentVersion||1}</td><td class="row-actions">${canReview?`${item.status==="ENVIADO"?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.review}</button>`:""}<button type="button" class="icon-action" data-comment-plan="${item.id}" aria-label="Comentar" title="Comentar">${icons.profile}</button>`:""}${canApprove?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}</td></tr>`).join("");
+  const rows=queue.map(item=>`<tr><td><a href="${detailHref(item)}">${esc(item.title)}</a></td><td>${esc(item.teacherName||"—")}</td><td>${esc(item.className||"—")}</td><td>${esc(planLevelLabels[item.level||"LESSON"]||item.level)}</td><td>${item.scheduledOn?esc(formatDate(item.scheduledOn)):"—"}</td><td>${esc(planStatusLabels[item.status]||item.status)}</td><td>v${item.currentVersion||1}</td><td class="row-actions">${canReview?`${item.status==="ENVIADO"?`<button type="button" class="icon-action" data-start-review="${item.id}" aria-label="Iniciar análise" title="Iniciar análise">${icons.review}</button>`:""}<button type="button" class="icon-action" data-comment-plan="${item.id}" aria-label="Comentar" title="Comentar">${icons.profile}</button>`:""}${canApprove?`<button type="button" class="icon-action" data-approve-plan="${item.id}" aria-label="Aprovar" title="Aprovar">${icons.check||icons.open}</button><button type="button" class="icon-action danger" data-return-plan="${item.id}" aria-label="Devolver" title="Devolver">${icons.close}</button>`:""}</td></tr>`).join("");
   const actions=`<div class="actions page-heading-actions" data-heading-actions><button type="button" class="icon-action" data-print-report aria-label="Imprimir revisão pedagógica" title="Imprimir">${icons.print}</button></div>`;
   const detail=await reviewPlanDetailBlock();
   return {content:detail+table(["Planejamento","Educador","Turma","Nível","Data","Situação","Versão","Ações"],rows,{emptyContent:`<strong>Nenhum planejamento aguardando revisão.</strong><p class="review-empty-description">Os planejamentos enviados pelos educadores aparecem aqui para aprovação ou solicitação de ajustes.</p>`}),actions};
@@ -3701,12 +4063,24 @@ async function lessonRecordsPanel() {
   const canManage=hasPermission("records.manage");
   window.lessonRecords=records;
   const dateFilter=params().get("date")||"";
-  const visible=dateFilter?records.filter(item=>item.date===dateFilter):records;
-  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><form class="heading-year-filter filter-panel" id="lesson-record-date-filter" data-secondary-action><input type="date" name="date" aria-label="Data da aula" value="${esc(dateFilter)}"></form>${canManage?`<button type="button" class="icon-action" data-open-record aria-label="Registrar aula realizada" title="Registrar aula realizada">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir diário realizado" title="Imprimir">${icons.print}</button></div>`;
+  const mobile = mobileRouteScope();
+  const subjectFilter = mobile ? Number(params().get("subject")) : 0;
+  const visible = records.filter(item => (!dateFilter || item.date === dateFilter) && (!subjectFilter || Number(item.subjectId) === subjectFilter));
+  const subjects = new Map();
+  for (const item of records) {
+    if (item.subjectId) subjects.set(Number(item.subjectId), [item.className, item.subjectName].filter(Boolean).join(" · "));
+  }
+  if (subjectFilter && !subjects.has(subjectFilter)) {
+    const subject = subjectList.find(item => Number(item.id) === subjectFilter);
+    subjects.set(subjectFilter, subject?.name || "Matéria sem registros");
+  }
+  const subjectSelect = mobile ? `<label>Matéria<select name="subject"><option value="">Todas</option>${[...subjects].map(([id,label])=>`<option value="${id}" ${subjectFilter===id?"selected":""}>${esc(label)}</option>`).join("")}</select></label>` : "";
+  const headingActions=`<div class="actions page-heading-actions" data-heading-actions><form class="heading-year-filter filter-panel ${mobile?"heading-filters":""}" id="lesson-record-date-filter" data-secondary-action><input type="date" name="date" aria-label="Data da aula" value="${esc(dateFilter)}">${subjectSelect}</form>${canManage?`<button type="button" class="icon-action" data-open-record aria-label="Registrar aula realizada" title="Registrar aula realizada">${icons.plus}</button>`:""}<button type="button" class="icon-action" data-print-report aria-label="Imprimir diário realizado" title="Imprimir">${icons.print}</button></div>`;
   const form=canManage?`<form class="panel" id="lesson-record-form" data-edit=""><div class="form-grid"><label>Planejamento<select name="planId"><option value="">Sem planejamento</option>${plans.map(item=>`<option value="${item.id}">${esc(item.title)}</option>`).join("")}</select></label><label>Turma<select name="classId">${classes.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Matéria<select name="subjectId"><option value="">Sem matéria</option>${subjectList.map(item=>`<option value="${item.id}">${esc(item.className)} — ${esc(item.name)}</option>`).join("")}</select></label><label>Educador<select name="teacherId"><option value="">Sem educador</option>${people.map(item=>`<option value="${item.id}">${esc(item.name)}</option>`).join("")}</select></label><label>Data<input type="date" name="date" required value="${esc(dateFilter)}"></label></div>${textarea("content","Conteúdo realizado")}${textarea("activities","Atividades")}${textarea("homework","Tarefa de casa (texto)")}<div class="actions"><button type="submit">Registrar aula</button><button type="button" class="button-secondary modal-cancel">Cancelar</button></div></form>`:"";
   const dialog=canManage?`<dialog id="lesson-record-dialog" class="settings-dialog" aria-labelledby="lesson-record-title"><div class="enrollment-action-head"><div><strong id="lesson-record-title">Registrar aula realizada</strong><small>Preencha os dados da aula realizada.</small></div></div>${form}</dialog>`:"";
   const rows=visible.map(item=>`<tr><td>${item.date?esc(formatDate(item.date)):"—"}</td><td>${esc(item.className)}</td><td>${esc(item.subjectName||"—")}</td><td>${esc(item.planTitle||"—")}</td><td>${esc(item.content||"—")}</td><td>${(item.homework||[]).length}</td><td>${(item.occurrences||[]).length}</td><td class="row-actions">${canManage?`<button type="button" class="icon-action" data-edit-record="${item.id}" aria-label="Editar registro" title="Editar">${icons.edit}</button><button type="button" class="icon-action" data-add-homework="${item.id}" aria-label="Adicionar tarefa" title="Adicionar tarefa">${icons.plus}</button><button type="button" class="icon-action" data-add-occurrence="${item.id}" aria-label="Adicionar ocorrência" title="Adicionar ocorrência">${icons.profile}</button><button type="button" class="icon-action danger" data-delete-record="${item.id}" aria-label="Excluir registro" title="Excluir">${icons.trash}</button>`:""}</td></tr>`).join("");
-  const content=table(["Data","Turma","Matéria","Planejamento","Conteúdo","Tarefas","Ocorrências","Ações"],rows||`<tr><td colspan="8">Nenhuma aula registrada.</td></tr>`);
+  const content=table(["Data","Turma","Matéria","Planejamento","Conteúdo","Tarefas","Ocorrências","Ações"],rows,
+    {emptyContent:mobileEmptyState("Nenhuma aula registrada.", "Confira a data e a matéria selecionadas.")});
   return {content,actions:headingActions,dialog};
 }
 
@@ -4014,7 +4388,13 @@ async function bind(route) {
   const lessonRecordDialog=$("#lesson-record-dialog");
   const lessonRecordForm=$("#lesson-record-form");
   const lessonRecordDateFilter=$("#lesson-record-date-filter");
-  if(lessonRecordDateFilter)lessonRecordDateFilter.onchange=()=>{const query=new URLSearchParams();query.set("tab","registros");const date=lessonRecordDateFilter.elements.date.value;if(date)query.set("date",date);location.hash=`aulas?${query.toString()}`;};
+  if (lessonRecordDateFilter) lessonRecordDateFilter.onchange = () => {
+    const query = new URLSearchParams();
+    const mobile = mobileRouteScope();
+    if (!mobile) query.set("tab","registros");
+    for (const [key, value] of new FormData(lessonRecordDateFilter)) if (value) query.set(key, value);
+    location.hash = (mobile ? "registros" : "aulas") + (query.size ? `?${query}` : "");
+  };
   const openLessonRecord=(record=null)=>{
     if(!lessonRecordDialog||!lessonRecordForm)return;
     lessonRecordForm.reset();
@@ -4148,6 +4528,8 @@ async function bind(route) {
   const setStudentAutosaveStatus=(message,state="saved")=>{
     if(!studentAutosaveStatus)return;
     studentAutosaveStatus.dataset.state=state;
+    const save=studentForm.querySelector("[data-save-participant]");
+    if(save)save.disabled=state==="saved"||state==="saving";
     const label=studentAutosaveStatus.querySelector("span");
     if(label)label.textContent=message;
   };
@@ -4222,6 +4604,14 @@ async function bind(route) {
   };
   if(studentForm){
     if(editingStudentForm){
+      if(mobileRouteScope()){
+        const actions=document.createElement("div");
+        actions.className="actions participant-save-actions";
+        actions.innerHTML='<button type="button" data-save-participant disabled>Salvar</button>';
+        actions.prepend(studentAutosaveStatus);
+        studentForm.append(actions);
+        actions.querySelector("button").onclick=flushStudentAutosave;
+      }
       studentForm.addEventListener("input",scheduleStudentAutosave);
       studentForm.addEventListener("change",scheduleStudentAutosave);
     }
@@ -4409,11 +4799,24 @@ async function bind(route) {
   if(subjectFilter)subjectFilter.onchange=()=>subjectFilter.requestSubmit();
   routeForm("#student-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `alunos${query?`?${query}`:""}`;});
   const studentFilter=$("#student-filter");
-  if(studentFilter){let timer;studentFilter.onchange=()=>studentFilter.requestSubmit();studentFilter.oninput=event=>{if(event.target.matches("select"))return;clearTimeout(timer);timer=setTimeout(()=>studentFilter.requestSubmit(),250);};}
-  routeForm("#application-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `prematriculas${query?`?${query}`:""}`;});
+  if(studentFilter&&!mobileRouteScope()){let timer;studentFilter.onchange=()=>studentFilter.requestSubmit();studentFilter.oninput=event=>{if(event.target.matches("select"))return;clearTimeout(timer);timer=setTimeout(()=>studentFilter.requestSubmit(),250);};}
+  routeForm("#application-filter",form=>{
+    const raw=Object.fromEntries(form);
+    if(raw.status==="review"){delete raw.status;raw.fila="pendentes";}
+    const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();
+    return `prematriculas${query?`?${query}`:""}`;
+  });
   routeForm("#people-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `pessoas${query?`?${query}`:""}`;});
   const peopleFilter=$("#people-filter");
-  for(const form of [peopleFilter,$("#application-filter"),$("#history-filter"),$("#enrollment-history-filter")])if(form)form.onchange=()=>form.requestSubmit();
+  for(const form of [peopleFilter,$("#application-filter"),$("#enrollment-history-filter")])if(form)form.onchange=()=>form.requestSubmit();
+  const historyFilter = $("#history-filter");
+  if (historyFilter) historyFilter.onchange = event => {
+    if (event.target.name === "year") {
+      historyFilter.elements.group.value = "";
+      historyFilter.elements.section.value = "";
+    }
+    historyFilter.requestSubmit();
+  };
   routeForm("#history-filter",form=>{const raw=Object.fromEntries(form);const query=new URLSearchParams(Object.entries(raw).filter(([,value])=>value)).toString();return `historico-unidade${query?`?${query}`:""}`;});
   routeForm("#history-year-filter",form=>{const query=new URLSearchParams({year:String(form.get("year"))});for(const key of ["group","section"]){const value=params().get(key);if(value)query.set(key,value);}return `historico-unidade?${query}`;});
   const historyYearFilter=$("#history-year-filter");
@@ -4459,6 +4862,22 @@ async function bind(route) {
   const marksForm=$("#marks-form");
   const diaryHadClass=$("#diary-had-class");
   const diaryWorkspace=$("#diary-workspace");
+  if (mobileRouteScope()) {
+    // Reposiciona só a faixa, sem deslocar a página nem tirar o foco do campo de nota.
+    for (const active of app.querySelectorAll('.diary-tabs .diary-tab[aria-current="page"]')) {
+      const tabs = active.parentElement;
+      const frame = tabs.getBoundingClientRect();
+      const bounds = active.getBoundingClientRect();
+      if (bounds.left < frame.left || bounds.right > frame.right) {
+        tabs.scrollLeft += bounds.left - frame.left - (frame.width - bounds.width) / 2;
+      }
+    }
+  }
+  const contextDate = $("#diary-context-date");
+  if (contextDate) contextDate.onchange = () => {
+    const query = new URLSearchParams({date:contextDate.value || localIsoDate()});
+    navigateRoute("diario", query, [], {replace:true});
+  };
   const diaryRecordForm=$("#diary-record-form");
   const showDiarySaved=()=>{
     const indicator=$("#diary-autosave");
@@ -4477,7 +4896,7 @@ async function bind(route) {
       const rawGrade=row.querySelector("[data-diary-grade]")?.value??"";
       const grade=Number(rawGrade);
       const attendance=row.querySelector("[data-diary-p]")?.checked?"P":row.querySelector("[data-diary-f]")?.checked?"F":null;
-      if(!attendance)return null;
+      if(!attendance || !row.querySelector("[data-diary-grade]").validity.valid)return null;
       if(attendance==="P"&&(rawGrade.trim()===""||!Number.isFinite(grade)||grade<0||grade>10))return null;
       if(attendance==="F"&&rawGrade.trim()!==""&&(!Number.isFinite(grade)||grade<0||grade>10))return null;
       entries.push({enrollment:Number(row.dataset.enrollment),grade:attendance==="F"&&rawGrade.trim()===""?null:grade,attendance});
@@ -4489,24 +4908,56 @@ async function bind(route) {
     const entries=diaryEntries();
     return entries!=null&&entries.length===marksForm.querySelectorAll("tbody tr[data-enrollment]").length;
   };
+  const saveMarks=marksForm?.querySelector("[data-save-marks]");
   let diaryTimer=null;
-  const scheduleDiarySave=()=>{
-    if(!marksForm||!marksForm.querySelector("tbody tr[data-enrollment]"))return;
+  let savingMarks=false;
+  let diaryRevision=0;
+  // O botão e a gravação automática compartilham a fila. Só a última revisão
+  // pode indicar que todos os valores exibidos já foram salvos.
+  const persistMarks=async()=>{
     clearTimeout(diaryTimer);
-    diaryTimer=setTimeout(async()=>{
-      const entries=diaryEntries();
-      if(entries==null)return;
-      try{
-        await request(`/api/v1/units/${currentUnit}/classes/${marksForm.dataset.class}/diary`,{method:"PUT",body:JSON.stringify({subject:Number(marksForm.dataset.subject),date:marksForm.dataset.date,hadClass:diaryHadClass?.value==="true",entries})});
-        const key=lastDiaryKey();
-        if(key&&entries.length){try{localStorage.setItem(key,JSON.stringify({classId:Number(marksForm.dataset.class),subjectId:Number(marksForm.dataset.subject)}));}catch{}}
+    const entries=diaryEntries();
+    if(entries==null || savingMarks)return;
+    const revision=diaryRevision;
+    savingMarks=true;
+    if(saveMarks)saveMarks.disabled=true;
+    try{
+      await request(`/api/v1/units/${currentUnit}/classes/${marksForm.dataset.class}/diary`,{method:"PUT",body:JSON.stringify({subject:Number(marksForm.dataset.subject),date:marksForm.dataset.date,hadClass:diaryHadClass?.value==="true",entries})});
+      const key=lastDiaryKey();
+      if(key&&entries.length){try{localStorage.setItem(key,JSON.stringify({classId:Number(marksForm.dataset.class),subjectId:Number(marksForm.dataset.subject)}));}catch{}}
+      if(revision===diaryRevision){
         saved(marksForm);
         diaryComplete=diaryCanComplete();
         if(diaryWorkspace)diaryWorkspace.dataset.complete=String(diaryComplete);
+        if(saveMarks)saveMarks.previousElementSibling.textContent="Salvo";
         showDiarySaved();
-      }catch(error){reportError(error);}
-    },650);
+      }
+    }catch(error){
+      if(saveMarks){
+        saveMarks.disabled=false;
+        saveMarks.previousElementSibling.textContent="Falha ao salvar. Tente novamente.";
+      }
+      reportError(error);
+    }finally{
+      savingMarks=false;
+      if(revision!==diaryRevision){
+        clearTimeout(diaryTimer);
+        diaryTimer=setTimeout(persistMarks,250);
+      }
+    }
   };
+  const scheduleDiarySave=()=>{
+    if(!marksForm||!marksForm.querySelector("tbody tr[data-enrollment]"))return;
+    diaryRevision++;
+    clearTimeout(diaryTimer);
+    if(saveMarks){
+      const valid=diaryEntries()!==null;
+      saveMarks.disabled=!valid || savingMarks;
+      saveMarks.previousElementSibling.textContent=valid?"Alterações pendentes":"Confira as notas e a presença.";
+    }
+    diaryTimer=setTimeout(persistMarks,650);
+  };
+  if(saveMarks)saveMarks.onclick=persistMarks;
   if(marksForm&&diaryHadClass){
     const rows=[...marksForm.querySelectorAll("tbody tr[data-enrollment]")];
     const sync=()=>{const active=diaryHadClass.value==="true";rows.forEach(row=>{row.querySelectorAll("input").forEach(input=>{input.disabled=!active;input.hidden=!active;});row.querySelectorAll(".attendance-option").forEach(label=>{label.hidden=!active;});row.querySelectorAll("[data-diary-dash]").forEach(span=>{span.hidden=active;});});};
@@ -4518,6 +4969,21 @@ async function bind(route) {
       history.replaceState(null,"",routePath(state.route,query,state.nested));
       activeUrl=currentUrl();
     };
+    if(saveMarks) {
+      for (const field of marksForm.querySelectorAll("[data-diary-grade]")) {
+        const hint=document.createElement("small");
+        hint.className="mobile-grade-error";
+        hint.id=field.name+"-error";
+        hint.textContent="Informe uma nota de 0 a 10 com até uma casa decimal.";
+        hint.hidden=true;
+        field.setAttribute("aria-describedby",hint.id);
+        field.after(hint);
+        field.addEventListener("input",()=>{
+          hint.hidden=field.validity.valid;
+          field.setAttribute("aria-invalid",String(!hint.hidden));
+        });
+      }
+    }
     const allPresent = marksForm.querySelector("[data-diary-all-present]");
     const counts = marksForm.querySelector("[data-diary-counts]");
     const updateDiaryCounts = () => {
@@ -4848,7 +5314,7 @@ function loginPage() {
             </span>
           </div>
         </div>
-        <button type="submit" class="auth-submit">Continuar</button>
+        <button type="submit" class="auth-submit">${isMobileSurface() ? "Entrar" : "Continuar"}</button>
         <p id="login-error" class="notice" role="alert" hidden></p>
       </form>
       <div class="auth-card-footer">
@@ -4875,11 +5341,14 @@ function verifyPage() {
       <form id="verify-form" class="panel auth-form">
         <label class="auth-field">
           <span class="auth-label-row"><span>Código de verificação</span></span>
-          <input class="auth-otp-input" name="code" placeholder="0 0 0 0 0 0" inputmode="numeric" pattern="[0-9 ]{6,15}" minlength="6" maxlength="14" autocomplete="one-time-code" required>
+          <span class="auth-code">
+            <input class="auth-otp-input" name="code" placeholder="0 0 0 0 0 0" inputmode="numeric" pattern="[0-9]{6,14}" minlength="6" maxlength="14" autocomplete="one-time-code" required>
+            ${isMobileSurface() ? `<span class="auth-code-cells" aria-hidden="true">${"<span></span>".repeat(6)}</span>` : ""}
+          </span>
         </label>
         <div class="auth-button-stack">
           <button type="submit" class="auth-submit">Entrar com código</button>
-          <button type="button" class="button-secondary auth-secondary-btn" id="resend-code">Reenviar link</button>
+          <button type="button" class="button-secondary auth-secondary-btn" id="resend-code">${isMobileSurface() ? "Reenviar código" : "Reenviar link"}</button>
         </div>
         <p id="verify-error" class="notice" role="alert" hidden></p>
       </form>
@@ -4889,6 +5358,27 @@ function verifyPage() {
     </div>
     <div class="auth-shortcuts" aria-hidden="true"><kbd>Enter</kbd><span>confirmar</span><span class="auth-dot">·</span><kbd>Esc</kbd><span>limpar</span></div>
   </div>`;
+}
+
+// Mantém um campo nativo para o preenchimento automático, a colagem e leitores de tela.
+function bindVerificationCode(form) {
+  const input = form.elements.code;
+  const cells = form.querySelector(".auth-code-cells");
+  const update = () => {
+    if (!cells) return;
+    // Algumas instalações enviam códigos maiores. Nesse caso, exiba o campo inteiro.
+    input.parentElement.classList.toggle("segmented", input.value.length <= cells.childElementCount);
+    const position = Math.min(input.selectionStart, cells.childElementCount - 1);
+    Array.from(cells.children).forEach((cell, index) => cell.classList.toggle("current", index === position));
+  };
+  input.oninput = () => {
+    const numbers = input.value.replace(/\D/g, "");
+    if (input.value !== numbers) input.value = numbers;
+    update();
+  };
+  input.addEventListener("selectionchange", update);
+  input.onfocus = update;
+  update();
 }
 
 function startVerifyCountdown() {
@@ -5150,7 +5640,10 @@ function bindAuth(route) {
     }
   };
   const verifyForm=$("#verify-form");
-  if(verifyForm) startVerifyCountdown();
+  if (verifyForm) {
+    bindVerificationCode(verifyForm);
+    startVerifyCountdown();
+  }
   if(verifyForm)verifyForm.onsubmit=async event=>{
     event.preventDefault();
     if(verifyForm.dataset.busy)return;
@@ -5179,6 +5672,9 @@ function bindAuth(route) {
     try{
       const updated=await request("/api/v1/auth/resend",{method:"POST",body:JSON.stringify({challengeId:loginChallenge.challengeId})});
       if(updated?.challengeId) saveLoginChallenge(updated);
+      verifyForm.reset();
+      verifyForm.elements.code.focus();
+      $("#verify-error").hidden = true;
       startVerifyCountdown();
       toast("Novo código enviado.");
     }
@@ -5203,7 +5699,7 @@ function bindAuth(route) {
     if(event.key==="Escape"){
       if(verifyForm){
         const codeInput=verifyForm.querySelector('[name="code"]');
-        if(codeInput){event.preventDefault();codeInput.value="";codeInput.focus();}
+        if(codeInput){event.preventDefault();codeInput.value="";codeInput.focus();codeInput.dispatchEvent(new Event("input"));}
       } else if(isUnitScreen && unitLogout){
         event.preventDefault();unitLogout.click();
       } else if(requestForm){
@@ -5441,6 +5937,11 @@ function syncHeadingActions() {
   document.querySelectorAll("[data-heading-actions]").forEach(group=>{
     const heading=group.closest(".page-heading");
     if(!heading)return;
+    if(document.body.classList.contains("mobile-shell-active")){
+      heading.classList.remove("heading-actions-condensed");
+      delete group.dataset.fullWidth;
+      return;
+    }
     const title=heading.firstElementChild;
     if(!group.dataset.fullWidth){
       const gap=parseFloat(getComputedStyle(group).columnGap)||0;
@@ -5573,7 +6074,11 @@ async function render() {
       return;
     }
     const unavailable=!error.status || error.status>=500;
-    app.innerHTML=pageTitle(unavailable?"Não foi possível carregar":"Não foi possível concluir")+`<p class="notice" role="alert">${esc(error.message)}</p><p><a class="button-secondary" href="#${unavailable?"conexao":route}">${unavailable?"Verificar conexão":"Voltar à consulta"}</a></p>`;
+    const recovery = unavailable
+      ? '<button type="button" id="retry-load">Tentar novamente</button>'
+      : `<a class="button-secondary" href="#${route}">Voltar à consulta</a>`;
+    app.innerHTML=pageTitle(unavailable?"Não foi possível carregar":"Não foi possível concluir")+`<p class="notice" role="alert">${esc(error.message)}</p><p>${recovery}</p>`;
+    if (unavailable) $("#retry-load").onclick = retryConnection;
     connectionState(unavailable?"Conexão indisponível":"Conexão disponível; verifique a solicitação",!unavailable);
   } finally {
     if(version===renderVersion){
@@ -5704,7 +6209,19 @@ function enhanceSubjectPicker(root = document) {
     id: option.value,
     classId: String(option.dataset.class || ""),
     label: option.textContent,
+    teacher: option.dataset.teacher,
+    teacherName: option.dataset.teacherName,
   }));
+  const teacherSelect = subjectSelect.form?.querySelector("select[data-from-subject]");
+  const applyTeacher = () => {
+    if (!teacherSelect) return;
+    const subject = subjects.find(item => item.id === subjectSelect.value);
+    const message = subject ? "Matéria sem educador vinculado" : "Selecione a matéria primeiro";
+    teacherSelect.replaceChildren(subject?.teacher && subject.teacherName
+      ? new Option(subject.teacherName, subject.teacher)
+      : new Option(message, ""));
+  };
+  subjectSelect.addEventListener("change", applyTeacher);
   const apply = () => {
     const classId = classSelect.value;
     const current = subjectSelect.value;
@@ -5712,6 +6229,7 @@ function enhanceSubjectPicker(root = document) {
     subjectSelect.innerHTML = `<option value="">${esc(placeholder)}</option>` + linked.map(item =>
       `<option value="${item.id}" ${item.id === current ? "selected" : ""}>${esc(item.label)}</option>`).join("");
     if (!linked.some(item => item.id === current)) subjectSelect.value = "";
+    applyTeacher();
   };
   classSelect.addEventListener("change", apply);
   apply();
@@ -5865,11 +6383,39 @@ function enhanceResourceFields(root) {
 const mobileModuleRoutes = new Set(["alunos","pessoas","prematriculas","matriculas","historico-unidade",
   "diario","aulas","registros","revisao","resultados","almoxarifado","materiais","uniformes","documentos-aluno"]);
 
+// O controle nativo usa o idioma do sistema. A legenda por extenso mantém
+// o dia inequívoco em aparelhos configurados para mês/dia/ano.
+function showMobileDates(app) {
+  const calendar = new Intl.DateTimeFormat("pt-BR", {day:"numeric", month:"long", year:"numeric", timeZone:"UTC"});
+  for (const input of app.querySelectorAll('input[type="date"]')) {
+    const label = document.createElement("span");
+    label.className = "mobile-date-field";
+    const caption = document.createElement("time");
+    caption.setAttribute("aria-hidden", "true");
+    input.before(label);
+    label.append(input, caption);
+    const update = () => {
+      if (input.value) {
+        caption.dateTime = input.value;
+        caption.textContent = input.name === "birth" && ageFromBirth(input.value) == null
+          ? "Revisar nascimento" : calendar.format(input.valueAsDate);
+      } else {
+        caption.removeAttribute("datetime");
+        caption.textContent = "Selecionar data";
+      }
+    };
+    input.addEventListener("input", update);
+    input.form?.addEventListener("reset", () => queueMicrotask(update));
+    update();
+  }
+}
+
 function enhanceMobileModule(app, route) {
   app.classList.toggle("mobile-module", mobileModuleRoutes.has(route));
   if (!mobileRouteScope()) return;
-  if (["almoxarifado","materiais","uniformes","documentos-aluno","matriculas","alunos"].includes(route)) {
-    for (const action of app.querySelectorAll('.row-actions .icon-action[title]')) {
+  if (["diario", "registros", "aulas", "historico-unidade", "alunos"].includes(route)) showMobileDates(app);
+  if (["almoxarifado","materiais","uniformes","documentos-aluno","matriculas","prematriculas","alunos","diario","revisao"].includes(route)) {
+    for (const action of app.querySelectorAll('.table-wrap .row-actions .icon-action[title]')) {
       const label = document.createElement("span");
       label.className = "mobile-action-caption";
       label.setAttribute("aria-hidden","true");
@@ -5884,10 +6430,20 @@ function enhanceMobileModule(app, route) {
     search.className = "mobile-participant-search";
     search.innerHTML = '<label>Buscar participante<input type="search" placeholder="Nome" autocomplete="off"></label><p role="status" hidden>Nenhum participante encontrado.</p>';
     filters.before(search);
-    search.querySelector("input").oninput = () => {
+    const apply = () => {
       const globalInput = $("#mobile-search-sheet[open] #page-search-input");
-      filterParticipantCards(normalizeName(globalInput?.value.trim() || ""));
+      filterParticipantCards(normalizeName(globalInput?.value));
     };
+    search.querySelector("input").oninput = apply;
+    filters.oninput = apply;
+    filters.onsubmit = event => event.preventDefault();
+    filters.onchange = () => {
+      const query = new URLSearchParams([...new FormData(filters)].filter(([,value])=>value));
+      activeUrl = routePath("alunos",query);
+      history.replaceState(history.state,"",activeUrl);
+      apply();
+    };
+    apply();
   }
 }
 
@@ -5981,6 +6537,7 @@ function enhancePage(route) {
   app.oninput=trackDirtyForm;
   app.onchange=trackDirtyForm;
   if(route==="matriculas"){
+    if (mobileRouteScope()) bindMobileEnrollmentFilter();
     const {active,classes,allDestinationClasses}=window.enrollmentContext;
     for(const id of ["class-transfer-form","reenrollment-form","unit-transfer-form","invitation-form"]){
       const form=$("#"+id);if(!form)continue;
@@ -6108,6 +6665,7 @@ function enhancePage(route) {
     if(form.classList.contains("filter-panel"))continue;
     if(form.id==="educator-form")continue;
     for(const select of form.querySelectorAll("select[required]")) {
+      if(select.hasAttribute("data-from-subject"))continue;
       if(select.name==="subjectId"&&["lesson-plan-form","schedule-form"].includes(form.id))continue;
       if(![...select.options].some(option=>option.value)) {
         const notice=document.createElement("p");notice.className="notice";notice.textContent=`Não há opções disponíveis em ${select.closest("label")?.firstChild.textContent.trim() || "este campo"}. Cadastre o vínculo necessário antes de continuar.`;
@@ -6255,8 +6813,8 @@ async function bootstrap() {
 
 async function registerServiceWorker() {
   if (!("serviceWorker" in navigator) || githubPages) return;
-  const versions = [document.currentScript.src, $('link[href^="/style.css?v="]').href,
-    $('script[src^="/preview-api.js?v="]').src].map(url => new URL(url).searchParams.get("v"));
+  const versions = [appVersion, ...[$('link[href^="/style.css?v="]').href,
+    $('script[src^="/preview-api.js?v="]').src].map(url => new URL(url).searchParams.get("v"))];
   try {
     const registration = await navigator.serviceWorker.register(`/sw.js?${new URLSearchParams({v:versions.join(".")})}`);
     if (!registration || navigator.serviceWorker.controller) return;

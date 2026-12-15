@@ -32,6 +32,7 @@ import { create as createRecord, list as listRecords, addHomework, addOccurrence
 import { contextFor, permissionsFor, profileCodesFor, profiles, updateAccess } from '../src/auth/access-service';
 import { scopeFor, canAccessResource } from '../src/auth/authorization';
 import { portal } from '../src/services/portal';
+import { insights } from '../src/services/intelligence';
 import type { AuthContext } from '../src/auth/context';
 
 const root = path.join(import.meta.dirname, '..');
@@ -152,6 +153,19 @@ test('estrutura acadêmica: calendário, horários e aulas programadas', async (
   assert.equal(agenda.length, 2);
 });
 
+test('secretaria e direção contam as matrículas ativas e as pendências da mesma unidade', async () => {
+  const secretary = await portal(db, await accessUser('Secretaria Contadores', 'SECRETARY', unitA), unitA);
+  const director = await portal(db, await accessUser('Direção Contadores', 'UNIT_DIRECTOR', unitA), unitA);
+  const noEnrollment = await portal(db, await accessUser('Secretaria Unidade B', 'SECRETARY', unitB), unitB);
+  assert.equal(secretary.counts?.activeEnrollments, 1);
+  assert.equal(director.counts?.activeEnrollments, 1);
+  assert.equal(director.counts?.students, 1);
+  assert.equal(secretary.counts?.pendingDocuments, 1);
+  assert.equal((await insights(db, unitA)).find(item => item.key === 'documents')?.count, secretary.counts?.pendingDocuments);
+  assert.equal(noEnrollment.counts?.activeEnrollments, 0);
+  assert.equal(noEnrollment.counts?.pendingDocuments, 0);
+});
+
 test('planejamento multinível, versões e fluxo de aprovação', async () => {
   const basePlan = { ...planTexts, classId: classA, subjectId: subjectA, teacherId: teacher, scheduledOn: '2026-03-02' };
   const annual = await createPlan(db, unitA, {
@@ -200,7 +214,12 @@ test('planejamento multinível, versões e fluxo de aprovação', async () => {
 
   assert.equal((await submit(db, unitA, lesson.id)).status, 'ENVIADO');
   assert.equal((await startReview(db, unitA, lesson.id)).status, 'EM_ANALISE');
+  const director = await accessUser('Direção Revisão', 'UNIT_DIRECTOR', unitA);
+  const pending = await portal(db, director, unitA);
+  assert.equal(pending.counts?.pendingPlans, 1);
+  assert.equal(pending.pendingPlans?.length, 1);
   const approved = await approve(db, unitA, lesson.id, 'Planejamento adequado.');
+  assert.equal((await portal(db, director, unitA)).counts?.approvedPlans, 1);
   assert.equal(approved.status, 'APROVADO');
   assert.equal(approved.approvedVersion, 1);
   assert.equal((await planVersions(db, unitA, lesson.id)).length, 1);
@@ -224,6 +243,9 @@ test('planejamento multinível, versões e fluxo de aprovação', async () => {
   await startReview(db, unitA, lesson.id);
   const returned = await returnForChanges(db, unitA, lesson.id, 'Ajuste os objetivos.');
   assert.equal(returned.status, 'DEVOLVIDO');
+  const afterReturn = await portal(db, director, unitA);
+  assert.equal(afterReturn.counts?.pendingPlans, 0);
+  assert.equal(afterReturn.pendingPlans?.length, 0);
   assert.equal((await planReviews(db, unitA, lesson.id)).at(-1)?.comment, 'Ajuste os objetivos.');
   await commentPlan(db, unitA, lesson.id, 'Comentário da coordenação.');
   assert.equal((await planReviews(db, unitA, lesson.id)).at(-1)?.action, 'COMMENT');
@@ -357,6 +379,7 @@ test('portais por categoria entregam apenas o contexto autorizado', async () => 
   const teacherView = await portal(db, teacherCtx, unitA);
   assert.equal(teacherView.kind, 'TEACHER');
   assert.ok(teacherView.agenda.length >= 2);
+  assert.ok(teacherView.agenda.some((item: any) => item.classId === classA && item.subjectId === subjectA));
   assert.ok(teacherView.classes.some((item: any) => item.id === classA));
 });
 

@@ -17,6 +17,7 @@ const doc={id:40,student:2,documentType:'Identificação',displayName:'Documento
 before(async()=>{
   server=http.createServer((req,res)=>{
     const url=new URL(req.url,'http://localhost');
+    if(pwaApi && url.pathname==='/index.html'){res.writeHead(301,{Location:'/'}).end();return;}
     if(pwaApi){
       pwaRequests.push({method:req.method,url:req.url});
       if(url.pathname.startsWith('/api/v1/')){
@@ -2043,7 +2044,8 @@ test('home mobile da secretaria mostra a fila e abre formulários em folha infer
   await page.getByRole('button',{name:'Nova matrícula'}).tap();
   const sheet=page.locator('#enrollment-create-card[open]');
   const bounds=await sheet.boundingBox();
-  assert.ok(bounds && bounds.width>=374 && bounds.y+bounds.height>=666);
+  assert.ok(bounds && Math.abs(bounds.width-375*.9)<1 && Math.abs(bounds.x-375*.05)<1);
+  assert.ok(bounds.height<=667*.9+1 && Math.abs(bounds.y+bounds.height-667)<1);
 });
 
 for(const code of ['STUDENT','GUARDIAN']){
@@ -3067,4 +3069,560 @@ test('RESETE fica indisponível para perfis que não são administradores da red
   await page.locator('#nav-flyout').waitFor({state:'visible'});
   assert.doesNotMatch(await page.locator('#nav-flyout').innerText(),/RESETE/);
   assert.match(await page.locator('#app').innerText(),/Acesso não autorizado/);
+});
+
+// Regressões da auditoria mobile.
+test('início mobile da secretaria abre filas com o mesmo escopo dos contadores',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{
+    kind:'SECRETARY',unit:{id:1,name:'Unidade A'},counts:{pendingDocuments:1,applications:3,activeEnrollments:10}
+  }}));
+  await open('inicio');
+  const home=page.locator('.mobile-home');
+  assert.equal(await home.getByRole('link',{name:/Ver fila/}).getAttribute('href'),'/documentos-aluno?fila=pendentes');
+  const group=home.locator('.mobile-home-group');
+  assert.equal(await group.getByRole('link',{name:/Matrículas ativas/}).getAttribute('href'),'/matriculas?status=Ativa');
+  assert.equal(await group.getByRole('link',{name:/Revisar/}).getAttribute('href'),'/prematriculas?fila=pendentes');
+  assert.match(await group.innerText(),/10[\s\S]*3/);
+  assert.ok(await home.evaluate(el=>el.scrollWidth<=el.clientWidth));
+});
+
+test('início mobile da direção limita alertas, liga o plano à revisão e resume a unidade',async()=>{
+  authProfiles=[{...teacherProfile,code:'UNIT_DIRECTOR'}];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{
+    kind:'UNIT_DIRECTOR',counts:{pendingPlans:1,classes:2,students:18,activeEnrollments:15},
+    pendingPlans:[{id:91,title:'Oficina em revisão'}]
+  }}));
+  await page.route('**/api/v1/units/1/intelligence/insights',route=>route.fulfill({json:[
+    {key:'photos',title:'Fotos',severity:'info',count:4},
+    {key:'documents',title:'Documentos',severity:'warning',count:2},
+    {key:'attendance',title:'Frequência',severity:'critical',count:1}
+  ]}));
+  await open('inicio');
+  const home=page.locator('.mobile-home');
+  assert.deepEqual(await home.locator('h2').allTextContents(),['Pontos de atenção','Revisão pedagógica','Resumo da unidade']);
+  assert.deepEqual(await home.locator('.mobile-insight span').allTextContents(),['Frequência','Documentos']);
+  assert.equal(await home.getByRole('link',{name:'Oficina em revisão'}).getAttribute('href'),'/revisao?plan=91');
+  assert.deepEqual(await home.locator('.mobile-home-indicators strong').allTextContents(),['18','2','15']);
+});
+
+test('notas mobile explicam o filtro sem matérias vinculadas sem liberar rotas restritas',async()=>{
+  authProfiles=[{...teacherProfile,code:'STUDENT'}];
+  authPermissions=[];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{kind:'STUDENT',subjects:[],marks:[]}}));
+  await open('inicio?view=notas');
+  const subject=page.locator('#mobile-notes-subject');
+  assert.equal(await subject.isDisabled(),true);
+  assert.equal(await subject.locator('option').innerText(),'Nenhuma matéria vinculada');
+  assert.deepEqual(await page.locator('#mobile-bottom-nav a').allTextContents(),['Início','Notas','Perfil']);
+});
+
+test('agenda mobile abre o diário da aula e mantém a aba atual dentro da faixa',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{
+    kind:'TEACHER',classes:[classes[0]],subjects:[{id:50,schoolClass:20,name:'Matemática'}],
+    agenda:[{date:'2026-03-01',startsAt:'08:00',className:'Grupo A',classId:20,subjectName:'Matemática',subjectId:50,planStatus:'APROVADO'}]
+  }}));
+  await open('aulas?date=2026-03-01');
+  const card=page.locator('.mobile-lesson-card');
+  assert.match(await card.innerText(),/08:00[\s\S]*Aprovado/);
+  await card.getByRole('link',{name:'Abrir diário'}).tap();
+  await page.locator('#diary-workspace[data-date="2026-03-01"][data-subject="50"][data-class="20"]').waitFor({state:'attached'});
+  await page.getByRole('link',{name:'Trocar turma ou matéria'}).tap();
+  await page.locator('#diary-context-date').fill('2026-03-02');
+  await page.locator('.mobile-lesson-card[href*="2026-03-02"]').tap();
+  await page.locator('#diary-workspace[data-date="2026-03-02"]').waitFor({state:'attached'});
+  const recordTab=page.getByRole('link',{name:'Registro (aula)'});
+  await recordTab.tap();
+  await page.getByRole('heading',{name:'Registros da aula'}).waitFor();
+  assert.ok(await recordTab.evaluate(tab=>{
+    const bounds=tab.getBoundingClientRect(),frame=tab.parentElement.getBoundingClientRect();
+    return bounds.left>=frame.left && bounds.right<=frame.right;
+  }));
+  assert.deepEqual(errors,[]);
+});
+
+test('consulta mobile combina matéria e data sem sair de Diário realizado',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/lesson-records',route=>route.fulfill({json:[
+    {id:7,subjectId:50,subjectName:'Matemática',className:'Grupo A',date:'2026-03-01',content:'Frações'},
+    {id:8,subjectId:51,subjectName:'Música',className:'Grupo A',date:'2026-03-01',content:'Ritmo'},
+    {id:9,subjectId:50,subjectName:'Matemática',className:'Grupo A',date:'2026-03-02',content:'Porcentagens'}
+  ]}));
+  await open('registros?date=2026-03-01');
+  await page.locator('#lesson-record-date-filter select').selectOption('50');
+  await page.waitForURL('**/registros?date=2026-03-01&subject=50');
+  await page.getByText('Ritmo',{exact:true}).waitFor({state:'detached'});
+  assert.equal(await page.getByText('Frações',{exact:true}).count(),1);
+  assert.equal(await page.getByText('Porcentagens',{exact:true}).count(),0);
+  assert.deepEqual(errors,[]);
+});
+
+test('resultados e evento no celular mostram média válida e detalhe sem habilitar galeria da direção',async()=>{
+  authProfiles=[{...teacherProfile,code:'UNIT_DIRECTOR'}];
+  await createPage(mobileGatingViewport);
+  await page.route('**/api/v1/units/1/classes/20/results',route=>route.fulfill({json:[
+    {subject:50,mean:'8.50'},{subject:50,mean:0},{subject:50,mean:null},{subject:51,mean:10}
+  ]}));
+  await open('resultados');
+  assert.match(await page.locator('.mobile-class-mean').textContent(),/4,25/);
+  await page.route('**/api/v1/units/1/events',route=>route.fulfill({json:[
+    {id:5,title:'Encontro cultural',status:'CONCLUIDO',description:'Apresentação de teatro'}
+  ]}));
+  await open('eventos');
+  await page.locator('.mobile-event-details summary').tap();
+  await page.getByText('Apresentação de teatro').waitFor();
+  assert.match(await page.locator('#app').innerText(),/Realizado/);
+  assert.equal(await page.getByRole('link',{name:/Galeria do evento/}).count(),0);
+  assert.deepEqual(errors,[]);
+});
+
+test('impressão móvel de resultados permite conferir registros e configurar a saída antes de imprimir',async()=>{
+  authProfiles=[{...teacherProfile,code:'UNIT_DIRECTOR'}];
+  authPermissions=['grades.read'];
+  await createPage({...mobileGatingViewport,isMobile:true});
+  await page.route('**/api/v1/units/1/classes/20/results*',route=>route.fulfill({json:[
+    {student_name:'Pessoa A',subject:50,subject_name:'Matemática',mean:8,attendance:92,status:'Aprovado'},
+    {student_name:'Pessoa B',subject:50,subject_name:'Matemática',mean:9,attendance:98,status:'Aprovado'}
+  ]}));
+  await open('resultados');
+  await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed++}});
+  const trigger=page.getByRole('button',{name:'Imprimir resultados',exact:true});
+  const print=page.locator('dialog.print-dialog[open]');
+  await trigger.tap();
+  await print.waitFor();
+  assert.match(await print.locator('.print-preview').innerText(),/Pessoa A.*92%/s);
+  assert.match(await print.innerText(),/Salvar como PDF/);
+  assert.equal(await print.locator('[name="title"]').evaluate(el=>document.activeElement===el),false);
+  const footer=print.locator('.print-config-actions');
+  for(const width of [320,375,412]){
+    await page.setViewportSize({width,height:667});
+    const box=await print.boundingBox(),actions=await footer.boundingBox();
+    assert.ok(Math.abs(box.width-width*.9)<1&&Math.abs(box.x-width*.05)<1);
+    assert.ok(actions.y+actions.height<=667.5 && actions.y>box.y);
+    assert.ok(await print.evaluate(el=>[el,el.querySelector('.print-mobile-content'),el.querySelector('.print-sheet')].every(item=>item.scrollWidth<=item.clientWidth+1 && item.clientHeight>0)));
+    assert.ok((await print.getByRole('button',{name:'Imprimir',exact:true}).boundingBox()).height>=44);
+  }
+  await print.locator('[name=orientation]').selectOption('landscape');
+  assert.equal(await print.locator('.print-sheet').getAttribute('data-orientation'),'landscape');
+  const fixedY=(await footer.boundingBox()).y;
+  await print.getByRole('button',{name:'Próximo'}).tap();
+  assert.match(await print.locator('.print-preview').innerText(),/Pessoa B.*98%/s);
+  await print.locator('summary').tap();
+  await print.locator('[name=title]').fill('Relatório da turma');
+  await print.locator('[name=columns]').first().uncheck();
+  assert.doesNotMatch(await print.locator('.print-preview').innerText(),/Pessoa B/);
+  assert.equal((await footer.boundingBox()).y,fixedY);
+  assert.equal(await page.evaluate(()=>window.__printed),0);
+  await print.getByRole('button',{name:'Imprimir',exact:true}).tap();
+  await print.waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>window.__printed),1);
+  assert.match(await page.locator('#print-style').textContent(),/landscape/);
+  assert.match(await page.locator('#print-meta').textContent(),/Relatório da turma/);
+  await trigger.tap();
+  await print.getByRole('button',{name:'Cancelar'}).tap();
+  await print.waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>window.__printed),1);
+  assert.deepEqual(errors,[]);
+});
+
+test('compartilhamento móvel gera PDF apenas com as colunas escolhidas e o formato da prévia',async()=>{
+  authProfiles=[{...teacherProfile,code:'UNIT_DIRECTOR'}];
+  authPermissions=['grades.read'];
+  await createPage({...mobileGatingViewport,isMobile:true});
+  await page.addInitScript(()=>{
+    window.sharedFiles=[];
+    navigator.canShare=({files})=>files?.[0]?.type==='application/pdf';
+    navigator.share=async({files})=>window.sharedFiles.push(new TextDecoder('windows-1252').decode(await files[0].arrayBuffer()));
+  });
+  await page.route('**/api/v1/units/1/classes/20/results*',route=>route.fulfill({json:[
+    {student_name:'João Exemplo',subject:50,subject_name:'Matemática',mean:8,attendance:92,status:'Aprovado'},
+    {student_name:'Maria Exemplo',subject:50,subject_name:'Matemática',mean:9,attendance:98,status:'Aprovado'}
+  ]}));
+  await open('resultados');
+  await page.getByRole('button',{name:'Imprimir resultados'}).tap();
+  const print=page.locator('dialog.print-dialog[open]');
+  const share=print.getByRole('button',{name:'Compartilhar PDF'});
+  await share.waitFor();
+  await print.locator('[name=orientation]').selectOption('landscape');
+  await print.locator('summary').tap();
+  await print.locator('[name=columns][value="1"]').uncheck();
+  assert.deepEqual(await page.evaluate(()=>window.sharedFiles),[]);
+  await share.tap();
+  await page.waitForFunction(()=>window.sharedFiles.length===1);
+  const file=await page.evaluate(()=>window.sharedFiles[0]);
+  assert.match(file,/^%PDF-1\.4/);
+  assert.match(file,/MediaBox \[0 0 842 595\]/);
+  assert.match(file,/João Exemplo/);
+  assert.match(file,/Maria Exemplo/);
+  assert.doesNotMatch(file,/Matemática/);
+  assert.deepEqual(writes,[]);
+});
+
+const phoneViewport = {
+  ...require('playwright').devices['Pixel 5'],
+  viewport:{width:375,height:667},screen:{width:375,height:667},deviceScaleFactor:1,locale:'pt-BR'
+};
+
+async function checkMobileLayout(route) {
+  const issues = await page.evaluate(() => {
+    const outside = [];
+    if (document.documentElement.scrollWidth > innerWidth) outside.push('rolagem lateral');
+    const heading = document.querySelector('#app .page-heading h1')?.getBoundingClientRect();
+    for (const el of document.querySelectorAll('#app .page-heading input, #app .page-heading select, #app .page-heading button, #app .page-heading a, #mobile-bottom-nav > *')) {
+      const box = el.getBoundingClientRect();
+      if (!box.width) continue;
+      if (box.left < -1 || box.right > innerWidth+1 ||
+          (el.closest('#mobile-bottom-nav') && (box.bottom > innerHeight+1 || box.top < 0))) outside.push(el.name||el.textContent);
+      if (heading && box.left < heading.right && box.right > heading.left && box.top < heading.bottom && box.bottom > heading.top) outside.push('título sobreposto a '+el.name);
+    }
+    return outside;
+  });
+  assert.deepEqual(issues, [], route);
+}
+
+async function checkMobileSheet(dialog) {
+  await dialog.waitFor();
+  const {width,height} = page.viewportSize();
+  const box=await dialog.boundingBox();
+  assert.ok(Math.abs(box.width-width*.9)<1 && Math.abs(box.x-width*.05)<1,JSON.stringify(box));
+  assert.ok(box.height<=height*.9+1 && Math.abs(box.y+box.height-height)<1);
+  assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  for(const button of await dialog.locator('.actions button:visible').all()){
+    const bounds=await button.boundingBox();
+    assert.ok(bounds.x>=box.x-1 && bounds.x+bounds.width<=box.x+box.width+1 && bounds.y>=box.y && bounds.y+bounds.height<=height+1,await button.innerText());
+  }
+}
+
+test('auditoria mobile mantém os filtros, o título e a barra inferior no quadro',async()=>{
+  for(const [profile,paths] of [[secretaryProfile,['matriculas','historico-unidade','alunos','prematriculas','documentos-aluno']],
+    [teacherProfile,['diario','aulas','registros']],[{...teacherProfile,code:'UNIT_DIRECTOR'},['resultados']]]){
+    authProfiles=[profile];
+    await createPage(phoneViewport);
+    for(const path of paths){
+      await open(path);
+      for(const width of [320,375,412,800]){
+        await page.setViewportSize({width,height:667});
+        await checkMobileLayout(path+' '+width);
+      }
+      await page.setViewportSize(phoneViewport.viewport);
+    }
+  }
+});
+
+test('auditoria mobile abre a matrícula pela lista, por vínculo e pela busca, sem perder o recorte',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(phoneViewport);
+  await open('matriculas');
+  const sheet=page.locator('#enrollment-create-card[open]');
+  const cancel=sheet.getByRole('button',{name:'Cancelar',exact:true});
+  const trigger=page.getByRole('button',{name:'Nova matrícula'});
+  for(const width of [320,375,412,800]){
+    await page.setViewportSize({width,height:667});
+    await trigger.tap();
+    await checkMobileSheet(sheet);
+    assert.match(await sheet.locator('.mobile-step-heading').innerText(),/Etapa 1 de 3/);
+    assert.ok(await sheet.locator('.mobile-step-heading').evaluate(el=>parseFloat(getComputedStyle(el,'::after').height)>0));
+    await cancel.tap();
+    await sheet.waitFor({state:'detached'});
+  }
+  await page.setViewportSize(phoneViewport.viewport);
+  const filter=page.locator('#enrollment-history-filter');
+  await filter.locator('[name=year]').selectOption('2026');
+  await filter.locator('[name=link]').selectOption('sem');
+  await page.getByRole('heading',{name:/Cadastros sem matrícula ativa/}).waitFor();
+  await trigger.tap();
+  await checkMobileSheet(sheet);
+  await cancel.tap();
+  await sheet.waitFor({state:'detached'});
+  assert.equal(await filter.locator('[name=link]').inputValue(),'sem');
+  await open('inicio');
+  await page.locator('#mobile-topbar-search').tap();
+  await checkMobileSheet(page.locator('#mobile-search-sheet[open]'));
+  await page.locator('#page-search-input').fill('matr');
+  await page.locator('#page-search-results a').filter({hasText:'Cadastrar matrícula'}).tap();
+  await checkMobileSheet(sheet);
+  await sheet.getByRole('searchbox').fill('ninguém');
+  await sheet.getByText('Nenhum participante encontrado.').waitFor();
+  await sheet.getByRole('searchbox').fill('Nome');
+  await sheet.locator('[name=student]').selectOption('2');
+  await sheet.getByRole('button',{name:'Avançar'}).tap();
+  await checkMobileSheet(sheet);
+  await sheet.locator('[name=schoolClass]').selectOption('20');
+  await sheet.getByRole('button',{name:'Avançar'}).tap();
+  await checkMobileSheet(sheet);
+  await cancel.tap();
+  await page.getByRole('button',{name:'Descartar alterações'}).tap();
+  assert.ok(!writes.some(record=>record.path.endsWith('/enrollments')));
+});
+
+test('auditoria mobile aplica mudanças rápidas, limpa filtros e mantém operações acessíveis',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(phoneViewport);
+  await page.route('**/api/v1/units/1/academic/classes',route=>route.fulfill({json:[...classes,{...classes[0],id:21,section:'B',name:'Grupo B'}]}));
+  await open('matriculas');
+  const filter=page.locator('#enrollment-history-filter');
+  await filter.evaluate(form=>{
+    for(const [key,value] of [['status','Cancelada'],['status','Ativa'],['section','B'],['section','A']]){
+      form.elements[key].value=value;
+      form.elements[key].dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  });
+  assert.equal(new URL(page.url()).searchParams.get('status'),'Ativa');
+  assert.equal(new URL(page.url()).searchParams.get('section'),'A');
+  await page.reload();
+  await page.locator('.enrollments-list .enrollment-status.is-success').waitFor();
+  const row=page.locator('.enrollments-list tbody tr').first();
+  for(const btn of await row.getByRole('button').all()){
+    const box=await btn.boundingBox();
+    assert.ok(box.height>=44 && box.width>150);
+  }
+  await row.getByRole('button',{name:'Operações desta inscrição'}).tap();
+  const sheet=page.locator('dialog.enrollment-action-card[open]');
+  await checkMobileSheet(sheet);
+  assert.equal(await sheet.locator('[data-save-enrollment]').evaluate(el=>getComputedStyle(el,'::after').content),'"Salvar alteração"');
+  assert.equal(await sheet.locator('[data-enrollment-operation]').count(),4);
+  await sheet.getByRole('button',{name:'Fechar'}).tap();
+  await filter.locator('[name=status]').selectOption('Cancelada');
+  await page.getByRole('button',{name:'Limpar filtros'}).tap();
+  assert.equal(await filter.locator('[name=status]').inputValue(),'');
+  await row.getByRole('button',{name:'Operações desta inscrição'}).waitFor();
+  assert.deepEqual(writes,[]);
+});
+
+test('auditoria mobile mantém histórico no celular e explica o limite quando não há turma',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(phoneViewport);
+  await open('historico-unidade');
+  const trigger=page.locator('[data-open-history-bulk]');
+  await trigger.tap();
+  const sheet=page.locator('#history-bulk-dialog[open]');
+  await checkMobileSheet(sheet);
+  await sheet.getByRole('button',{name:'Cancelar'}).tap();
+  await open('historico-unidade?year=11');
+  await trigger.tap();
+  await checkMobileSheet(sheet);
+  assert.match(await sheet.innerText(),/apenas no desktop/);
+  assert.equal(await sheet.locator('a[href*="turmas"]').count(),0);
+  await sheet.getByRole('button',{name:'Fechar'}).tap();
+  assert.deepEqual(writes,[]);
+});
+
+test('auditoria mobile diferencia dispensa, documento entregue e falta na lista e na ficha',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(phoneViewport);
+  await page.route('**/api/v1/units/1/required-documents',route=>route.fulfill({json:[
+    {id:1,name:'Identificação',active:true,required:true,appliesTo:'Aluno'},
+    {id:2,name:'Certidão',active:true,required:true,appliesTo:'Aluno'},
+    {id:3,name:'Declaração',active:true,required:false,appliesTo:'Aluno'}
+  ]}));
+  await page.route('**/api/v1/units/1/document-expectations',route=>route.fulfill({json:[{student:2,requirement:2,status:'Dispensado'}]}));
+  await page.route('**/api/v1/units/1/students/2/document-expectations',route=>route.fulfill({json:[{requirement:2,status:'Dispensado'}]}));
+  await open('documentos-aluno?fila=pendentes');
+  const states=page.locator('#app .table-wrap').first().locator('.enrollment-status');
+  assert.deepEqual(await states.allTextContents(),['Entregue','Dispensado','Não entregue']);
+  await page.getByRole('link',{name:/Abrir documentos/}).tap();
+  const change=page.getByRole('link',{name:'Trocar aluno'});
+  await change.waitFor();
+  assert.deepEqual(await states.allTextContents(),['Entregue','Dispensado','Não entregue']);
+  await page.locator('[data-open-document]').tap();
+  await checkMobileSheet(page.locator('#document-dialog[open]'));
+  await page.locator('#document-dialog .modal-cancel').tap();
+  await change.tap();
+  await page.getByText(/Matrículas ativas com documentação/).waitFor();
+  assert.deepEqual(writes,[]);
+});
+
+test('auditoria mobile combina origem e situação na fila de pré-matrículas',async()=>{
+  authProfiles=[secretaryProfile];
+  preEnrollmentsFixture=['Recebida','Em análise','Convertida'].map((status,index)=>({
+    id:index+1,status,origin:index?'Portal':'Presencial',studentName:'Participante '+index,kind:'Nova matrícula',yearName:'2026'
+  }));
+  await createPage(phoneViewport);
+  await open('prematriculas?fila=pendentes');
+  const rows=page.locator('#app tbody tr');
+  assert.equal(await rows.count(),2);
+  assert.match(await page.locator('.application-totals').innerText(),/Recebida\s*1/);
+  await page.locator('#application-filter [name=origin]').selectOption('Portal');
+  await page.waitForURL(/origin=Portal/);
+  await page.getByText('Participante 0',{exact:true}).waitFor({state:'detached'});
+  assert.equal(await rows.count(),1);
+  assert.match(await rows.innerText(),/Em análise/);
+  await page.getByRole('button',{name:'Nova inscrição'}).tap();
+  await checkMobileSheet(page.locator('#application-dialog[open]'));
+  assert.deepEqual(writes,[]);
+});
+
+test('auditoria mobile preserva a idade incerta, os filtros, o total e a busca durante a rolagem',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(phoneViewport);
+  await page.route('**/api/v1/units/1/students',route=>route.fulfill({json:[
+    {...people[0],name:'Registro legado',birth:'0001-01-02',age:2025},
+    {...people[1],name:'Pessoa adulta',birth:'1989-04-30',phone:'11911111111',hasPhoto:true}
+  ]}));
+  await open('alunos');
+  const first=page.locator('tr[data-category]').first();
+  assert.match(await first.innerText(),/Revisar nascimento/);
+  const count=page.locator('.page-heading-count');
+  const filter=page.locator('#student-filter');
+  await filter.locator('[name=age]').selectOption('18-');
+  assert.equal(await first.isVisible(),false);
+  assert.equal(await count.innerText(),'1 de 2');
+  await filter.getByText('Sem foto').tap();
+  assert.equal(await count.innerText(),'0 de 2');
+  await filter.getByText('Sem foto').tap();
+  await filter.getByText('Com contato').tap();
+  const row=page.locator('tr[data-category]:visible');
+  assert.match(await row.innerText(),/Grupo A · Ativa/);
+  await row.scrollIntoViewIfNeeded();
+  const search=page.getByRole('searchbox',{name:'Buscar participante'});
+  const box=await search.boundingBox();
+  assert.ok(box.y>0 && box.y+box.height<667);
+  await search.fill('inexistente');
+  assert.equal(await count.innerText(),'0 de 2');
+  await open('alunos?student=2');
+  assert.match(await page.locator('.student-profile-header').innerText(),/Grupo A · Ativa/);
+  await page.getByRole('link',{name:'Editar ficha'}).tap();
+  const save=page.locator('[data-save-participant]');
+  await save.waitFor();
+  const birth=page.locator('#student-form [name=birth]');
+  assert.equal(await birth.inputValue(),'2011-03-04');
+  assert.equal(await page.locator('#student-form [name=birth] + time').innerText(),'4 de março de 2011');
+  assert.ok(await save.isDisabled());
+  assert.ok((await save.boundingBox()).y+44<=612);
+  await page.locator('#student-form > details > summary').filter({hasText:'Endereço'}).tap();
+  await page.locator('#student-form [name=street]').waitFor();
+  await page.locator('#student-form [name=name]').waitFor({state:'hidden'});
+  assert.match(await page.locator('#student-form .mobile-step-heading').innerText(),/Etapa 2 de/);
+  assert.deepEqual(writes,[]);
+});
+
+test('auditoria mobile usa o educador vinculado à matéria sem acesso ao cadastro de pessoas',async()=>{
+  authProfiles=[teacherProfile];
+  authPermissions=['academic.read','lessons.read','lessons.manage','grades.read'];
+  await createPage(phoneViewport);
+  await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{kind:'TEACHER',subjects:[{id:50,schoolClass:20}]}}));
+  let requests=0;
+  await page.route('**/api/v1/units/1/people',route=>{requests++;return route.fulfill({status:403,json:{}});});
+  await page.route('**/api/v1/units/1/academic/subjects',route=>route.fulfill({json:[
+    {id:50,schoolClass:20,className:'Grupo A',name:'Matemática',teacher:70,teacherName:'Pessoa docente'},
+    {id:51,schoolClass:20,className:'Grupo A',name:'Outra matéria',teacher:71,teacherName:'Outra pessoa'}
+  ]}));
+  await open('aulas?new=1');
+  const dialog=page.locator('#lesson-plan-dialog[open]');
+  await checkMobileSheet(dialog);
+  assert.doesNotMatch(await dialog.innerText(),/Não há opções disponíveis em Educador/);
+  const form=dialog.locator('#lesson-plan-form');
+  await form.locator('[name=classId]').selectOption('20');
+  await form.locator('[name=subjectId]').selectOption('50');
+  assert.equal(await form.locator('[name=teacherId]').inputValue(),'70');
+  assert.equal(await form.locator('[name=subjectId] option[value="51"]').count(),0);
+  await form.locator('[name=scheduledOn]').fill('2026-12-14');
+  await dialog.evaluate(el=>el.scrollTop=el.scrollHeight);
+  const bottom=await form.locator('[name=referenceEnd]').boundingBox();
+  assert.ok(bottom.y+bottom.height<=(await form.locator('.actions').boundingBox()).y);
+  await checkMobileSheet(dialog);
+  assert.equal(await form.locator('time[datetime="2026-12-14"]').textContent(),'14 de dezembro de 2026');
+  await form.getByRole('button',{name:'Avançar'}).tap();
+  assert.match(await form.locator('.mobile-step-heading').textContent(),/Etapa 2 de 4/);
+  assert.equal(requests,0);
+  assert.deepEqual(writes,[]);
+});
+
+test('auditoria mobile permite antecipar a gravação das notas válidas uma única vez',async()=>{
+  authProfiles=[teacherProfile];
+  await createPage(phoneViewport);
+  await page.route('**/api/v1/units/1/portal',route=>route.fulfill({json:{kind:'TEACHER',classes:[classes[0]],subjects:[{id:50}]}}));
+  const saved=[];
+  await page.route('**/api/v1/units/1/classes/20/diary*',route=>{
+    if(route.request().method()==='PUT')saved.push(route.request().postDataJSON());
+    return route.fulfill({json:{date:'2026-03-01',subject:50,hadClass:true,students:[{enrollment:30,studentName:'Pessoa',grade:null,attendance:null}]}});
+  });
+  await open('diario?class=20&subject=50&date=2026-03-01');
+  await page.locator('[data-diary-all-present]').tap();
+  const grade=page.locator('[data-diary-grade]');
+  await grade.fill('12');
+  const save=page.locator('[data-save-marks]');
+  assert.ok(await save.isDisabled());
+  assert.ok(await page.locator('.mobile-grade-error').isVisible());
+  await grade.fill('8.5');
+  await save.tap();
+  await page.locator('.mobile-diary-save').getByText('Salvo',{exact:true}).waitFor();
+  await page.waitForTimeout(800);
+  assert.equal(saved.length,1);
+  assert.deepEqual(saved[0].entries,[{enrollment:30,grade:8.5,attendance:'P'}]);
+});
+
+test('auditoria mobile exibe o código em seis posições e mantém a colagem de códigos maiores',async()=>{
+  requireLogin=true;
+  await createPage(phoneViewport);
+  await open('entrar');
+  assert.equal(await page.locator('.auth-shortcuts').isVisible(),false);
+  await page.locator('#login-form [name=email]').fill('teste@asu.local');
+  await page.locator('#login-form [name=password]').fill('senha');
+  await page.getByRole('button',{name:'Entrar',exact:true}).tap();
+  const input=page.locator('#verify-form [name=code]');
+  await input.fill('123456');
+  assert.equal(await page.locator('.auth-code-cells > span:visible').count(),6);
+  assert.equal(await input.inputValue(),'123456');
+  assert.ok(await page.getByRole('button',{name:'Reenviar código'}).isVisible());
+  await input.fill('12345678');
+  assert.equal(await page.locator('.auth-code-cells').isVisible(),false);
+  assert.equal(await input.inputValue(),'12345678');
+});
+
+test('auditoria mobile recupera Notas após recarga offline sem expor a sessão antes de continuar',async()=>{
+  await openPwa('inicio?view=notas',(req,url)=>{
+    if(url.pathname==='/api/v1/auth/me')return {body:{...authFixture,profiles:[{...teacherProfile,code:'STUDENT'}]}};
+    if(url.pathname.endsWith('/portal'))return {body:{kind:'STUDENT',subjects:[{id:50,name:'Música'}],marks:[{subjectId:50,subjectName:'Música',grade:8,attendance:'P'}]}};
+    return pwaResponse(req,url);
+  });
+  await waitForPwaData('/api/v1/units/1/portal','Música');
+  await page.context().setOffline(true);
+  assert.ok((await page.reload()).fromServiceWorker());
+  await page.getByRole('heading',{name:'Sem conexão agora'}).waitFor();
+  assert.doesNotMatch(await page.locator('#app').innerText(),/Música/);
+  await page.getByRole('button',{name:'Continuar offline'}).tap();
+  await page.getByRole('heading',{name:'Notas e frequência'}).waitFor();
+  assert.match(await page.locator('.mobile-home').innerText(),/Nota 8/);
+  assert.deepEqual(errors,[]);
+});
+
+test('auditoria mobile permite tentar novamente ao falhar o carregamento da lista',async()=>{
+  authProfiles=[secretaryProfile];
+  await createPage(phoneViewport);
+  await page.route('**/api/v1/units/1/enrollments',route=>route.fulfill({status:500,json:{message:'Erro de teste'}}));
+  await open('matriculas');
+  await page.unroute('**/api/v1/units/1/enrollments');
+  await page.getByRole('button',{name:'Tentar novamente'}).tap();
+  await page.locator('#enrollment-history-filter').waitFor();
+  assert.deepEqual(writes,[]);
+});
+
+test('auditoria mobile exibe o formulário de documentos da inscrição em uma coluna',async()=>{
+  authProfiles=[secretaryProfile];
+  preEnrollmentsFixture=[{id:51,year:10,status:'Recebida',studentName:'Exemplo',origin:'Portal',kind:'Nova matrícula'}];
+  await createPage(phoneViewport);
+  await open('prematriculas');
+  await page.locator('[data-application-documents]').tap();
+  const sheet=page.locator('.application-document-dialog[open]');
+  await checkMobileSheet(sheet);
+  assert.equal(await sheet.locator('.application-document-hints').isVisible(),false);
+  const fields=await sheet.locator('.application-document-fields > label').evaluateAll(labels=>labels.map(item=>item.getBoundingClientRect().x));
+  assert.ok(fields.length>=4 && new Set(fields).size===1);
+  await sheet.locator('[data-cancel]').tap();
+  assert.deepEqual(writes,[]);
+});
+
+test('auditoria mobile mostra a versão do aplicativo no perfil',async()=>{
+  authProfiles=[{...teacherProfile,code:'STUDENT'}];
+  await createPage(phoneViewport);
+  await open('perfil');
+  const version=await page.locator('script[src*="app.js?v="]').evaluate(el=>new URL(el.src).searchParams.get('v'));
+  assert.equal(await page.locator('.mobile-profile-version').innerText(),'Versão '+version);
 });

@@ -22,11 +22,11 @@
       } catch {}
     })();
   </script>
-  <link rel="stylesheet" href="/style.css?v=now-20261214-01">
-  <script src="/preview-api.js?v=now-20261208-01" defer></script>
-  <script src="/app.js?v=now-20261214-02" defer></script>
+  <link rel="stylesheet" href="/style.css?v=now-20261214-03">
+  <script src="/preview-api.js?v=now-20261214-03" defer></script>
+  <script src="/app.js?v=now-20261214-03" defer></script>
 </head>
-<body>
+<body class="auth-mode">
   <a class="skip-link" href="#app">Pular para o conteúdo</a>
 
   <div class="premium-shell app-shell">
@@ -131,7 +131,13 @@
       </header>
 
       <p id="offline-shell-notice" role="status" hidden></p>
-      <main class="content-frame" id="app" tabindex="-1"></main>
+      <main class="content-frame" id="app" tabindex="-1" aria-busy="true">
+        <div class="loading-state" role="status" aria-label="Carregando">
+          <span class="skeleton skeleton-eyebrow"></span>
+          <span class="skeleton skeleton-title"></span>
+          <span class="skeleton skeleton-card"></span>
+        </div>
+      </main>
       <aside id="now-install-banner" aria-label="Instalar o Now no celular" hidden>
         <div>
           <strong>Instalar o Now no celular</strong>

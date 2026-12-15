@@ -5,6 +5,7 @@ const apiCachePrefix = "now-api-";
 const shellPath = "/index.html";
 const assetTypes = new Map([
   ["/app.js", /javascript/],
+  ["/pdf-document.js", /javascript/],
   ["/style.css", /text\/css/],
   ["/preview-api.js", /javascript/],
   ["/favicon.svg", /image\/svg/],
@@ -114,7 +115,17 @@ self.addEventListener("fetch", event => {
       if (!navigation && hasType(response, assetType)) await cache.put(key, response.clone()).catch(() => {});
       return response;
     } catch {
-      return (await cache.match(key)) || Response.error();
+      const saved = await cache.match(key);
+      if (!saved) return Response.error();
+      // O servidor pode redirecionar /index.html para /. Em uma navegação
+      // offline, respondWith rejeita respostas com histórico de redirect.
+      if (navigation && saved.redirected) {
+        const headers = new Headers(saved.headers);
+        headers.delete("Content-Encoding");
+        headers.delete("Content-Length");
+        return new Response(saved.body, {status: saved.status, headers});
+      }
+      return saved;
     }
   })());
 });

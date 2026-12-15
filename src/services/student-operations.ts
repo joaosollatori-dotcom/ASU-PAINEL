@@ -133,6 +133,17 @@ export interface Expectation {
   notes: string;
 }
 
+export async function expectationsOverview(db: Database, unit: number) {
+  const rows = await query<Record<string, unknown>>(db, sql`
+    SELECT student, requirement, status FROM student_document_expectations WHERE unit = ${unit}
+  `);
+  return rows.map((entry) => ({
+    student: Number(entry.student),
+    requirement: Number(entry.requirement),
+    status: String(entry.status),
+  }));
+}
+
 export async function expectations(db: Database, unit: number, student: number): Promise<Expectation[]> {
   await requireStudent(db, unit, student);
   const rows = await query<Record<string, unknown>>(db, sql`

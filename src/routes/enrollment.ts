@@ -66,6 +66,7 @@ import {
   download,
   downloadVersion,
   expectations,
+  expectationsOverview,
   replaceFile,
   requestUniform,
   requiredDocuments,
@@ -249,6 +250,10 @@ enrollment.put('/api/v1/units/:unitId/required-documents/:id', requirePermission
   const input = await parseBody(c, requiredDocumentInputSchema);
   return c.json(await updateRequiredDocument(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('id')), input));
 });
+
+enrollment.get('/api/v1/units/:unitId/document-expectations', requirePermission('documents.read'), async (c) =>
+  c.json(await expectationsOverview(c.get('db'), Number(c.req.param('unitId')))),
+);
 
 enrollment.get('/api/v1/units/:unitId/students/:studentId/document-expectations', requirePermission('documents.read'), async (c) =>
   c.json(await expectations(c.get('db'), Number(c.req.param('unitId')), Number(c.req.param('studentId')))),

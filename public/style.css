@@ -412,20 +412,20 @@ td form.panel { display: inline-block; margin: 0; padding: 0; border: 0; backgro
   #student-create-form .student-create-actions > button { width: 100%; }
 }
 @media (min-width: 391px) and (max-width: 520px) {
-  .enrollment-create-dialog { padding: 11px 13px 9px; border-radius: 10px; }
-  .enrollment-dialog-heading { gap: 10px; margin-bottom: 12px; }
-  .enrollment-dialog-heading strong { font-size: 9px; }
-  .enrollment-dialog-heading small { font-size: 7px; }
-  .enrollment-dialog-heading .icon-action { width: 18px; height: 18px; min-height: 18px; flex-basis: 18px; padding: 1px; }
-  #enrollment-create-form { gap: 9px; }
-  .enrollment-create-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 6px; }
-  .enrollment-create-fields > label { gap: 4px; font-size: 7px; }
-  .enrollment-create-fields :is(select, input) { min-height: 25px; padding: 4px 7px; font-size: 7px; }
-  #enrollment-create-form .enrollment-create-actions { display: flex; flex-wrap: nowrap; gap: 5px; padding-top: 7px; }
-  .enrollment-create-hints { font-size: 6px; }
-  .enrollment-create-hints kbd { padding: 1px 3px; }
-  #enrollment-create-form .enrollment-create-actions > button { flex: 0 0 auto; width: auto; min-width: 0; min-height: 24px; padding: 3px 8px; font-size: 7px; }
-  #enrollment-create-form .enrollment-create-actions > button[type="submit"], #enrollment-create-form .enrollment-create-actions > button.button-secondary { min-width: 0; }
+  :where(body:not(.mobile-shell-active)) .enrollment-create-dialog { padding: 11px 13px 9px; border-radius: 10px; }
+  :where(body:not(.mobile-shell-active)) .enrollment-dialog-heading { gap: 10px; margin-bottom: 12px; }
+  :where(body:not(.mobile-shell-active)) .enrollment-dialog-heading strong { font-size: 9px; }
+  :where(body:not(.mobile-shell-active)) .enrollment-dialog-heading small { font-size: 7px; }
+  :where(body:not(.mobile-shell-active)) .enrollment-dialog-heading .icon-action { width: 18px; height: 18px; min-height: 18px; flex-basis: 18px; padding: 1px; }
+  :where(body:not(.mobile-shell-active)) #enrollment-create-form { gap: 9px; }
+  :where(body:not(.mobile-shell-active)) .enrollment-create-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 6px; }
+  :where(body:not(.mobile-shell-active)) .enrollment-create-fields > label { gap: 4px; font-size: 7px; }
+  :where(body:not(.mobile-shell-active)) .enrollment-create-fields :is(select, input) { min-height: 25px; padding: 4px 7px; font-size: 7px; }
+  :where(body:not(.mobile-shell-active)) #enrollment-create-form .enrollment-create-actions { display: flex; flex-wrap: nowrap; gap: 5px; padding-top: 7px; }
+  :where(body:not(.mobile-shell-active)) .enrollment-create-hints { font-size: 6px; }
+  :where(body:not(.mobile-shell-active)) .enrollment-create-hints kbd { padding: 1px 3px; }
+  :where(body:not(.mobile-shell-active)) #enrollment-create-form .enrollment-create-actions > button { flex: 0 0 auto; width: auto; min-width: 0; min-height: 24px; padding: 3px 8px; font-size: 7px; }
+  :where(body:not(.mobile-shell-active)) #enrollment-create-form .enrollment-create-actions > button[type="submit"], :where(body:not(.mobile-shell-active)) #enrollment-create-form .enrollment-create-actions > button.button-secondary { min-width: 0; }
 }
 .row-actions > a, .row-actions > button { margin: 0; }
 .row-actions > details { display: inline-block; margin: 0; border: 0; background: transparent; }
@@ -3676,7 +3676,7 @@ html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
 .print-sheet-plan dd { margin: .15em 0 0; overflow-wrap: anywhere; }
 .stock-summary .metric::after { content: none; }
 @media screen and (min-width: 761px) {
-  html body dialog#lesson-plan-dialog {
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog {
     width: min(76rem, calc(100vw - 3rem));
     max-width: min(76rem, calc(100vw - 3rem));
     max-height: min(92dvh, 62rem);
@@ -3686,7 +3686,7 @@ html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
     border-radius: 1rem;
     background: var(--surface-secondary);
   }
-  html body dialog#lesson-plan-dialog > .enrollment-action-head {
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog > .enrollment-action-head {
     position: sticky;
     z-index: 2;
     top: 0;
@@ -3695,13 +3695,13 @@ html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
     border-bottom: 1px solid var(--separator);
     background: var(--surface-secondary);
   }
-  html body dialog#lesson-plan-dialog > .enrollment-action-head strong { font-size: 1.25rem; }
-  html body dialog#lesson-plan-dialog > .enrollment-action-head .icon-action {
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog > .enrollment-action-head strong { font-size: 1.25rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog > .enrollment-action-head .icon-action {
     width: 2.25rem;
     height: 2.25rem;
     min-height: 2.25rem;
   }
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-form {
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-form {
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
     max-width: none;
@@ -3709,56 +3709,56 @@ html body dialog.calendar-dialog .calendar-form-hints { font-size: .8125rem; }
     margin: 0;
     padding: 1.25rem 1.5rem 1.5rem;
   }
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-card {
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-card {
     gap: 1rem;
     padding: 1.25rem;
     border-radius: .875rem;
     background: var(--surface);
   }
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-card > header { gap: .3rem; }
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-card > header strong { font-size: 1.05rem; }
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-card > header small,
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-card > label,
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-card .tag-field { font-size: .875rem; }
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-card .form-grid {
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-card > header { gap: .3rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-card > header strong { font-size: 1.05rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-card > header small,
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-card > label,
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-card .tag-field { font-size: .875rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-card .form-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: start;
     gap: .9rem 1rem;
   }
-  html body dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(3),
-  html body dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(6),
-  html body dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(7),
-  html body dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(8) { grid-column: span 2; }
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-card :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(3),
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(6),
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(7),
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog #lesson-plan-form .form-grid > label:nth-child(8) { grid-column: span 2; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-card :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
     min-height: 2.65rem;
     padding: .55rem .75rem;
     border-radius: .6rem;
     font-size: .9375rem;
     background: var(--surface-secondary);
   }
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-card textarea { min-height: 6rem; }
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-card .tag-entry-input { min-height: 2.5rem; }
-  html body dialog#lesson-plan-dialog .resource-field { gap: .75rem; font-size: .9375rem; }
-  html body dialog#lesson-plan-dialog .resource-tabs { gap: .5rem; }
-  html body dialog#lesson-plan-dialog .resource-tab { min-height: 2.75rem; padding: .5rem .8rem; font-size: .875rem; }
-  html body dialog#lesson-plan-dialog .resource-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; }
-  html body dialog#lesson-plan-dialog .resource-form .file-field { grid-column: 1 / -1; }
-  html body dialog#lesson-plan-dialog #lesson-plan-form .file-field { gap: .45rem; font-size: .875rem; }
-  html body dialog#lesson-plan-dialog #lesson-plan-form .file-control {
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-card textarea { min-height: 6rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-card .tag-entry-input { min-height: 2.5rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .resource-field { gap: .75rem; font-size: .9375rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .resource-tabs { gap: .5rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .resource-tab { min-height: 2.75rem; padding: .5rem .8rem; font-size: .875rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .resource-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .resource-form .file-field { grid-column: 1 / -1; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog #lesson-plan-form .file-field { gap: .45rem; font-size: .875rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog #lesson-plan-form .file-control {
     min-height: 3rem;
     gap: .65rem;
     padding: .4rem .5rem;
     border-radius: .6rem;
   }
-  html body dialog#lesson-plan-dialog #lesson-plan-form .file-action {
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog #lesson-plan-form .file-action {
     min-height: 2.1rem;
     padding: .35rem .75rem;
     font-size: .8125rem;
   }
-  html body dialog#lesson-plan-dialog #lesson-plan-form .file-name,
-  html body dialog#lesson-plan-dialog #lesson-plan-form .file-field > small { font-size: .75rem; }
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-actions { padding-top: 1rem; }
-  html body dialog#lesson-plan-dialog .lesson-plan-editor-actions > button {
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog #lesson-plan-form .file-name,
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog #lesson-plan-form .file-field > small { font-size: .75rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-actions { padding-top: 1rem; }
+  html body:not(.mobile-shell-active) dialog#lesson-plan-dialog .lesson-plan-editor-actions > button {
     min-height: 2.75rem;
     padding: .5rem 1rem;
     font-size: .9375rem;
@@ -4216,42 +4216,141 @@ body.mobile-shell-active { --mobile-bar-height: calc(56px + env(safe-area-inset-
 .mobile-shell-active .content-frame { padding-top: 16px; }
 .mobile-shell-active .toast { bottom: calc(var(--mobile-bar-height) + 12px); }
 
+/* A largura de cada filtro pertence à grade, nunca à janela inteira. */
+.mobile-shell-active .page-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 8px;
+  align-items: center;
+}
+.mobile-shell-active .page-heading > div:first-child { flex: 1 1 auto; max-width: 100%; }
+.mobile-shell-active .page-heading h1 { overflow-wrap: anywhere; font-size: 1.5rem; }
+.mobile-shell-active .page-heading > .actions {
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mobile-shell-active .page-heading > .actions:has(.filter-panel) { display: contents; }
+.mobile-shell-active .page-heading .filter-panel {
+  order: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  flex: 1 0 100%;
+  min-width: 0;
+  gap: 10px;
+  align-items: end;
+  margin: 0;
+}
+.mobile-shell-active .page-heading .filter-panel > label {
+  width: 100%;
+  min-width: 0;
+  grid-template-rows: auto auto;
+  white-space: normal;
+  font-size: .8125rem;
+}
+.mobile-shell-active .page-heading .filter-panel :is(input:not([type=hidden]),select) {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  font-size: .9375rem;
+}
+.mobile-shell-active .heading-filters > label:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.mobile-shell-active :is(.page-heading, .row-actions, dialog > header) .icon-action {
+  min-height: 44px;
+  min-width: 44px;
+  flex-basis: 44px;
+}
+.mobile-shell-active .page-heading .icon-action { translate: none; }
+.mobile-shell-active .row-actions .icon-action { text-decoration: none; }
+.mobile-shell-active .mobile-module td.row-actions { gap: 8px; }
+
 html body.mobile-shell-active dialog[open] {
   position: fixed;
   inset: auto 0 0;
-  width: 100%;
+  box-sizing: border-box;
+  width: 90vw;
   min-width: 0;
-  max-width: 100%;
+  max-width: 90vw;
   max-height: 90dvh;
-  margin: 0;
+  margin: 0 auto;
+  transform: none;
   border-radius: 20px 20px 0 0;
-  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  padding: 26px 15px 0;
+  overflow: auto;
+  scroll-padding-block: 1rem 8rem;
   overscroll-behavior: contain;
 }
 .mobile-shell-active dialog[open]::before {
   content: "";
-  display: block;
+  position: absolute;
+  inset: 10px 0 auto;
   width: 36px;
   height: 4px;
-  margin: 8px auto;
+  margin: 0 auto;
   border-radius: 4px;
   background: var(--separator-strong);
 }
-.mobile-shell-active dialog:not(.print-dialog) :is(.form-grid, .field-grid, .settings-inline-grid, .stock-movement-fields) {
+.mobile-shell-active dialog[open]:not(:has(.actions)) { padding-bottom: max(14px,env(safe-area-inset-bottom)); }
+.mobile-shell-active dialog:not(.print-dialog) :is(form, .form-grid, .field-grid, .settings-inline-grid, .stock-movement-fields, .application-document-fields, .history-bulk-fields, .history-bulk-student-list, .enrollment-create-fields) {
   grid-template-columns: minmax(0, 1fr) !important;
+  min-width: 0;
 }
-.mobile-shell-active dialog:not(.print-dialog) :is(.form-grid, .field-grid, .settings-inline-grid, .stock-movement-fields) > * {
+.mobile-shell-active dialog:not(.print-dialog) :is(.form-grid, .field-grid, .settings-inline-grid, .stock-movement-fields, .application-document-fields, .enrollment-create-fields) > * {
   grid-column: 1 / -1 !important;
   min-width: 0;
 }
 .mobile-shell-active dialog:not(.print-dialog) .actions {
   position: sticky;
   bottom: 0;
-  z-index: 2;
-  padding-block: 8px;
+  z-index: 3;
+  padding-block: 10px max(12px,env(safe-area-inset-bottom));
+  margin-bottom: 0;
   background: var(--surface);
 }
 .mobile-shell-active dialog :is(button, input:not([type="checkbox"], [type="radio"], [type="file"]), select) { min-height: 44px; }
+.mobile-shell-active dialog:not(.print-dialog) :is(label, fieldset, .file-control) { min-width: 0; }
+.mobile-shell-active dialog:not(.print-dialog) :is(select, input:not([type=checkbox],[type=radio]),textarea) {
+  max-width: 100%;
+  min-width: 0;
+  font-size: 1rem;
+}
+.mobile-shell-active dialog:not(.print-dialog) :is(label, button, .file-action) { font-size: .875rem; }
+.mobile-shell-active dialog:not(.print-dialog) :is(small, .file-name) { font-size: .8125rem; }
+.mobile-shell-active dialog :is(.application-document-hints,.enrollment-create-hints,.participant-create-hints) { display:none; }
+.mobile-shell-active dialog .application-document-actions { flex-wrap: wrap; }
+.mobile-shell-active #history-bulk-form .history-bulk-actions,
+.mobile-shell-active dialog .application-document-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}
+.mobile-shell-active #history-bulk-form .history-bulk-actions button { min-width: 0; padding-inline: 8px; white-space: normal; }
+.mobile-shell-active dialog .history-bulk-selection-head { grid-template-columns: minmax(0,1fr); gap: 6px; }
+.mobile-shell-active dialog .history-bulk-count { display: flex; align-items: baseline; gap: 6px; }
+.mobile-shell-active dialog .history-bulk-student { min-height: 44px; }
+.mobile-shell-active dialog .history-bulk-empty { padding-inline: 0; }
+.mobile-shell-active dialog .enrollment-action-operations .row-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: 8px;
+}
+.mobile-shell-active dialog .icon-action:is([data-save-enrollment],[data-enrollment-operation]) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  white-space: normal;
+}
+.mobile-shell-active dialog [data-enrollment-operation] svg { flex: none; }
+.mobile-shell-active dialog :is([data-save-enrollment],[data-enrollment-operation])::after { content: attr(aria-label); }
 #mobile-search-sheet { padding-inline: 16px; }
 #mobile-search-sheet > header { display: flex; align-items: center; justify-content: space-between; }
 #mobile-search-sheet #page-search { display: flex; width: 100%; margin-top: .75rem; }
@@ -4311,6 +4410,14 @@ html body.mobile-shell-active dialog[open] {
   color: var(--text-secondary);
   font-weight: 700;
 }
+.mobile-shell-active .mobile-step-heading::after {
+  content: "";
+  display: block;
+  margin-top: 8px;
+  height: 5px;
+  border-radius: 6px;
+  background: linear-gradient(to right, var(--accent) var(--step-progress), var(--separator) var(--step-progress));
+}
 .mobile-shell-active .mobile-step-review {
   display: grid;
   gap: 8px;
@@ -4322,7 +4429,32 @@ html body.mobile-shell-active dialog[open] {
 }
 .mobile-step-review dt { color: var(--text-secondary); font-size: .875rem; }
 .mobile-step-review dd { margin-inline-start: 0; overflow-wrap: anywhere; }
-.mobile-shell-active .mobile-step-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mobile-shell-active .mobile-step-actions { display: flex; gap: 8px; }
+.mobile-shell-active .mobile-step-actions button { flex: 1; }
+.mobile-shell-active dialog :is(#enrollment-create-form, #lesson-plan-form).mobile-stepped-form .actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 8px;
+  padding-block: 10px max(12px, env(safe-area-inset-bottom));
+}
+.mobile-shell-active dialog :is(#enrollment-create-form, #lesson-plan-form).mobile-stepped-form .actions button {
+  min-width: 0;
+  min-height: 44px;
+  width: 100%;
+  padding-inline: 6px;
+  white-space: normal;
+}
+.mobile-shell-active dialog .mobile-stepped-form .mobile-step-actions:has(button:first-child:not([hidden])),
+.mobile-shell-active dialog .mobile-stepped-form .actions:has(.mobile-step-actions button:first-child:not([hidden])) > button {
+  grid-column: 1 / -1;
+}
+.mobile-shell-active #lesson-plan-dialog .lesson-plan-editor-card > header strong { font-size: 1rem; }
+.mobile-shell-active #lesson-plan-dialog .lesson-plan-editor-card :is(label, .tag-field) { font-size: .875rem; }
+.mobile-shell-active #lesson-plan-dialog .lesson-plan-editor-card :is(input, select, textarea) { font-size: 1rem; }
+.mobile-shell-active #lesson-plan-dialog .lesson-plan-editor-form { margin-bottom: 0; }
+.mobile-shell-active dialog .enrollment-action-head small { white-space: normal; }
+.mobile-shell-active dialog .enrollment-action-head .icon-action { min-width: 44px; }
+.mobile-shell-active .page-heading :is(button,a.button) { min-height: 44px; }
 .mobile-shell-active .mobile-stepped-form .actions {
   position: sticky;
   bottom: var(--mobile-bar-height);
@@ -4344,23 +4476,28 @@ html body.mobile-shell-active dialog[open] {
   min-height: 44px;
   min-width: 44px;
 }
+.mobile-shell-active .mobile-module .row-actions .mobile-labeled-action svg { flex: none; }
 .mobile-shell-active .mobile-module .row-actions .mobile-labeled-action {
+  flex: 1 1 8rem;
+  text-align: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-direction: column;
-  gap: 4px;
-  padding: 5px 8px;
+  flex-direction: row;
+  gap: 6px;
+  padding: 8px;
   width: auto;
   height: auto;
   max-width: 100%;
   white-space: normal;
 }
+.mobile-shell-active .mobile-module .row-actions.enrollment-actions .mobile-labeled-action { flex-basis: 100%; }
 .mobile-shell-active .mobile-action-caption {
   display: block;
-  font-size: .75rem;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
+  font-size: .8125rem;
+  line-height: 1.25;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .mobile-shell-active #document-form input[capture] { cursor: pointer; }
 
@@ -4388,3 +4525,437 @@ html body.mobile-shell-active dialog[open] {
 .mobile-shell-active .mobile-module .table-wrap :is(.row-actions, .diary-attendance) { display: flex; flex-wrap: wrap; }
 .mobile-shell-active .mobile-module .table-wrap :is(.row-actions, .empty-state, td[colspan])::before { content: none; }
 .mobile-shell-active .mobile-module .table-wrap :is(.empty-state, td[colspan]) { display: block; }
+
+.mobile-shell-active .mobile-date-field { display: grid; gap: 4px; min-width: 0; }
+.mobile-shell-active .mobile-date-field time { color: var(--text-secondary); font-size: .8125rem; }
+
+/* Inícios por perfil e portal. */
+/* Resumos do início no celular. */
+.mobile-home, .mobile-home-section { grid-template-columns: minmax(0, 1fr); }
+.mobile-home-greeting {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+}
+.mobile-home-greeting span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+.mobile-home-group, .mobile-home-indicators, .mobile-home-frequency {
+  border: 1px solid var(--separator);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 4px 12px;
+}
+.mobile-home-group > * + * { border-top: 1px solid var(--separator); }
+.mobile-home-group .mobile-home-link { overflow-wrap: anywhere; }
+.mobile-home-group .mobile-home-metric, .mobile-home-indicators .mobile-home-metric {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 6px 0;
+}
+.mobile-home-group .mobile-home-metric, .mobile-home-frequency {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  min-height: 44px;
+}
+.mobile-home-group .mobile-home-metric + .mobile-home-metric { border-top: 1px solid var(--separator); }
+.mobile-home-group .mobile-home-metric span { flex: 1; }
+.mobile-home a.mobile-home-metric:not(.mobile-insight) small { color: var(--accent); font-weight: 600; }
+.mobile-home-indicators {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 8px;
+  text-align: center;
+}
+.mobile-home-indicators .mobile-home-metric { display: flex; flex-direction: column-reverse; justify-content: end; padding: 0 4px; font-size: .875rem; }
+.mobile-home-indicators .mobile-home-metric + .mobile-home-metric { border-inline-start: 1px solid var(--separator); }
+
+.mobile-shell-active .mobile-lessons {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.mobile-shell-active .mobile-lessons h2 { margin: 0; font-size: 1.0625rem; }
+.mobile-shell-active .mobile-lessons label { display: grid; gap: 5px; min-width: 0; }
+.mobile-shell-active .mobile-lessons input { width: 100%; min-width: 0; min-height: 44px; }
+.mobile-shell-active .mobile-lesson-card,
+.mobile-shell-active .mobile-class-mean {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--separator);
+  overflow-wrap: anywhere;
+}
+.mobile-shell-active .mobile-class-mean { display: flex; justify-content: space-between; }
+.mobile-shell-active .mobile-lesson-card {
+  display: grid;
+  gap: 5px;
+  text-decoration: none;
+}
+.mobile-shell-active .mobile-lesson-card span { color: var(--text-secondary); }
+.mobile-shell-active :is(.mobile-lesson-card a,.mobile-diary-switch,.mobile-event-details summary) {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  text-decoration: underline;
+}
+.mobile-shell-active .mobile-event-details { min-width: 0; overflow-wrap: anywhere; }
+.mobile-shell-active .mobile-event-details summary { cursor: pointer; }
+.mobile-shell-active .mobile-event-details p { margin: 6px 0; white-space: pre-wrap; }
+
+/* Impressão móvel: a única região rolável fica entre o título e as ações. */
+html body.mobile-shell-active dialog.print-dialog[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  height: 90dvh;
+  min-height: 0;
+  overflow: clip;
+  scroll-padding: 0;
+}
+.mobile-shell-active .print-dialog-heading h2 { font-size: 1rem; }
+.mobile-shell-active .print-dialog-heading p { font-size: .8125rem; overflow-wrap: anywhere; }
+.mobile-shell-active .print-dialog .print-config {
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-rows: minmax(0, 1fr) auto !important;
+  gap: 0 !important;
+  overflow: hidden;
+}
+.print-mobile-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 3px 3px 12px;
+}
+.print-mobile-content > * { flex: none; }
+.print-mobile-content :is(.print-config-grid, .print-config-main) {
+  grid-template-columns: minmax(0, 1fr) !important;
+  gap: 12px;
+}
+.print-mobile-content summary {
+  display: list-item;
+  padding-block: 13px;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.mobile-shell-active .print-mobile-content :is(summary, label, legend, .print-style-options span) {
+  font-size: .875rem !important;
+}
+.print-mobile-content :is(.print-option, .print-style-options label) { min-height: 44px; }
+.print-mobile-content .print-column-list { max-height: none; overflow: visible; }
+.mobile-shell-active .print-mobile-content :is(.print-title-field input, select) {
+  min-width: 0;
+  font-size: 1rem;
+}
+.print-mobile-content .print-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px;
+  background: var(--surface-secondary);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-md);
+}
+.print-mobile-content :is(.print-preview-head, .print-preview-count) { font-size: .8125rem; color: var(--text-secondary); }
+.print-mobile-content .print-sheet-viewport { overflow: visible; padding: 0; scrollbar-gutter: auto; }
+.print-mobile-content .print-sheet[data-orientation] {
+  grid-template-rows: none;
+  aspect-ratio: auto;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 7px;
+  width: 100%;
+  min-height: min-content;
+  padding: var(--preview-margin);
+  box-shadow: none;
+  overflow-wrap: anywhere;
+  font-size: calc(.8125rem * var(--preview-font-scale, 1));
+}
+.print-mobile-content .print-sheet-title {
+  display: block;
+  font-size: calc(1rem * var(--preview-font-scale, 1));
+}
+.print-mobile-content .print-sheet :is(.print-sheet-brand, .print-sheet-meta, .print-sheet-footer, .print-sheet-footer span) {
+  color: #475569;
+  font-size: .75rem;
+  white-space: normal;
+}
+.print-mobile-content .print-sheet-footer { grid-template-columns: minmax(0,1fr); }
+.print-mobile-content .print-sample { margin: 0; border-top: 2px solid var(--preview-accent); }
+.print-mobile-content .print-sample > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding-block: 5px;
+  border-bottom: 1px solid #e5e9ef;
+}
+.print-mobile-content .print-sample dt { font-weight: 600; }
+.print-mobile-content .print-sample dd { margin: 0; }
+.print-sample-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: .8125rem; }
+.print-sample-nav button { min-width: 0; width: auto; padding-inline: 10px; font-size: .8125rem; }
+.mobile-shell-active dialog.print-dialog .print-config-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 8px;
+  padding-block: 8px max(12px, env(safe-area-inset-bottom));
+}
+.mobile-shell-active dialog.print-dialog .print-config-actions button {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  font-size: .875rem;
+}
+.print-pdf-tip {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: .8125rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+.print-mobile-content .print-style-options label { position: relative; }
+.print-share { grid-column: 1 / -1; }
+
+/* A primeira tela de acesso ainda não tem perfil nem barra de navegação. */
+.auth-mode .content-frame > .loading-state { width: 100%; }
+@media (max-width: 960px) and (pointer: coarse) {
+  .auth-mode .auth-shortcuts, .auth-mode .unit-option-meta kbd { display: none; }
+  .auth-mode .auth-card form.panel :is(input, select, textarea, button) { min-height: 44px; font-size: 16px; }
+  .auth-mode .auth-card { min-width: 0; }
+}
+.auth-code { position: relative; min-width: 0; }
+.auth-code-cells { display: none; }
+@supports (width: 1cqi) {
+  .auth-code.segmented { container-type: inline-size; overflow: hidden; padding-block: 3px; }
+  .auth-code.segmented .auth-code-cells {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); pointer-events: none;
+  }
+  .auth-code-cells > span {
+    height: 48px; margin-inline: 2px; background: var(--auth-input-bg);
+    border: 1px solid var(--auth-border-strong); border-radius: 8px;
+  }
+  .auth-code:focus-within .current { border-color: var(--auth-blue); box-shadow: 0 0 0 2px var(--focus-ring); }
+  .auth-card form.panel .auth-code.segmented .auth-otp-input {
+    position: absolute; inset: 3px auto 3px 0; width: 110%; height: 48px;
+    padding: 0 0 0 calc((100cqi / 6 - 1ch) / 2); border: 0; box-shadow: none; background: transparent;
+    font: 600 20px/1 monospace; letter-spacing: calc(100cqi / 6 - 1ch); caret-color: transparent;
+  }
+  .auth-code.segmented .auth-otp-input::placeholder { color: transparent; }
+}
+.mobile-shell-active .mobile-profile-version { color: var(--text-secondary); font-size: 13px; text-align: center; }
+.mobile-shell-active .mobile-empty-state { display: grid; justify-items: center; gap: 6px; text-align: center; }
+.mobile-shell-active .mobile-empty-state svg { width: 28px; height: 28px; color: var(--text-secondary); }
+.mobile-shell-active .mobile-empty-state small { color: var(--text-secondary); font-size: 14px; }
+
+/* Participantes: busca persistente, filtros combináveis e ações da ficha. */
+.mobile-shell-active .mobile-participant-search {
+  position: sticky;
+  top: calc(56px + env(safe-area-inset-top, 0px));
+  z-index: 4;
+  margin-bottom: 6px;
+  padding: 6px 0;
+  background: var(--bg);
+}
+.mobile-shell-active .mobile-participant-search p { margin: 4px 0; }
+.mobile-shell-active .participants-page-heading .page-heading-count {
+  display: inline-block;
+  white-space: nowrap;
+  font-size: .8rem;
+  vertical-align: middle;
+}
+.mobile-shell-active #student-filter {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.mobile-shell-active #student-filter > label { width: 100%; min-width: 0; }
+.mobile-shell-active #student-filter :is(select, input[type=text], input:not([type])) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.mobile-shell-active #student-filter .participant-chips {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.mobile-shell-active .participant-chips legend { padding: 0 0 4px; font-size: .8125rem; color: var(--text-secondary); }
+.mobile-shell-active #student-filter .participant-chip {
+  display: flex;
+  flex: 1 0 8rem;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px;
+  border: 1px solid var(--separator);
+  border-radius: 24px;
+  font-size: .8125rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.mobile-shell-active #student-filter .participant-chip:has(:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.mobile-shell-active #student-filter .participant-chip input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.mobile-shell-active .mobile-module .participant-list tr[data-category] td:first-child {
+  display: flex;
+  align-items: center;
+}
+.mobile-shell-active .mobile-module .participant-list tr[data-category] td:first-child::before { content: none; }
+.mobile-shell-active .participant-contact { display: flex; gap: 12px; flex-wrap: wrap; }
+.mobile-shell-active .participant-contact a { display: inline-flex; align-items: center; min-height: 44px; }
+.mobile-shell-active .student-profile-identity { overflow-wrap: anywhere; }
+.mobile-shell-active #student-form .participant-save-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(5rem, 25%);
+  gap: 6px;
+}
+.mobile-shell-active .participant-save-actions .student-autosave-status {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  margin: 0;
+  min-height: 18px;
+}
+.mobile-shell-active .participant-save-actions button { min-width: 0; padding-inline: 8px; }
+
+/* Matrículas, documentos e inscrições. */
+.mobile-shell-active .enrollment-status {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: .8125rem;
+  font-weight: 600;
+}
+.mobile-shell-active .enrollment-status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--status-color, var(--text-secondary));
+}
+.mobile-shell-active .enrollment-status.is-success { --status-color: var(--success); background: var(--success-soft); }
+.mobile-shell-active .enrollment-status.is-danger { --status-color: var(--danger); background: var(--danger-soft); }
+.mobile-shell-active .enrollment-status.is-warning { --status-color: var(--warning); background: var(--warning-soft); }
+.mobile-shell-active :is(.mobile-switch-student,.mobile-queue a) {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+.mobile-shell-active .mobile-queue { margin: 0 0 12px; }
+.mobile-shell-active .mobile-queue p { margin: 0; }
+.mobile-shell-active .application-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+}
+.mobile-shell-active .application-totals li {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 9px;
+  background: var(--surface);
+  border-radius: 8px;
+  border: 1px solid var(--separator);
+  font-size: .875rem;
+}
+.mobile-shell-active #application-filter {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 10px;
+}
+.mobile-shell-active #application-filter :is(label, select) { width: 100%; min-width: 0; }
+.mobile-shell-active #application-filter select { min-height: 44px; font-size: 1rem; }
+.mobile-shell-active #application-dialog :is(.application-process-grid,.application-student-grid,.application-guardian-grid),
+.mobile-shell-active #document-dialog .document-attachment-layout {
+  grid-template-columns: minmax(0,1fr);
+}
+.mobile-shell-active #application-dialog :is(.application-process-grid,.application-student-grid,.application-guardian-grid) > label {
+  grid-column: 1 / -1;
+}
+.mobile-shell-active .application-dialog-context { display: none; }
+.mobile-shell-active .enrollments-list .empty-state button { margin-top: 10px; min-height: 44px; }
+
+.mobile-shell-active .mobile-diary-save {
+  position: sticky;
+  bottom: var(--mobile-bar-height);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: var(--surface);
+  border-top: 1px solid var(--separator);
+  font-size: .875rem;
+  z-index: 3;
+}
+.mobile-shell-active .mobile-diary-save button { min-height: 44px; min-width: 6rem; }
+.mobile-shell-active .mobile-grade-error { color: var(--danger); grid-column: 1 / -1; }
+.mobile-shell-active #marks-form input[aria-invalid=true] { border-color: var(--danger); }
+.mobile-shell-active #marks-form input { scroll-margin-block: 6rem 9rem; }
+.mobile-shell-active .mobile-date-field { position: relative; }
+.mobile-shell-active .mobile-date-field time {
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  position: absolute;
+  inset: 2px 32px 2px 9px;
+  font-size: .875rem;
+  line-height: 1.2;
+  color: var(--text);
+}
+.mobile-shell-active .mobile-date-field input:not(:focus) { color: transparent; -webkit-text-fill-color: transparent; }
+.mobile-shell-active .mobile-date-field input:focus + time { visibility: hidden; }
+.mobile-shell-active #diary-filter .mobile-date-field input[type=date] { min-height: 44px; font-size: .9375rem; }
+.mobile-shell-active #lesson-record-date-filter .mobile-date-field { grid-column: 1 / -1; }
+.mobile-shell-active .mobile-module .diary-table table td { width: auto; min-width: 0; }
+.mobile-shell-active .mobile-module .table-wrap td.diary-attendance::before { flex: 0 0 100%; }
+.mobile-shell-active .diary-attendance .attendance-option {
+  flex: 1 1 6rem;
+  border: 1px solid var(--separator);
+}
+.mobile-shell-active .diary-attendance .attendance-option:has(:checked) { background: var(--accent-soft); }
+.mobile-shell-active .mobile-document-owner { margin: 0; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.mobile-shell-active .mobile-module td.row-actions .mobile-labeled-action.danger { flex-basis: 100%; }
+.mobile-shell-active .mobile-module .table-wrap .row-actions .mobile-labeled-action {
+  min-width: min(100%, 8rem);
+}
+.mobile-shell-active .mobile-home-scope { display: block; margin-top: 4px; color: var(--text-secondary); }
+.mobile-shell-active #student-form > details > summary { min-height: 44px; }
+.mobile-shell-active #student-filter select[name=age] { font-size: .875rem; padding-inline: 10px 24px; }
+.mobile-shell-active .application-document-fields .file-control { min-height: 44px; }
+.mobile-shell-active .application-document-fields .file-action { min-height: 40px; }

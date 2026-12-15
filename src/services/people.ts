@@ -49,15 +49,15 @@ function toPerson(entry: Record<string, unknown>): Person {
   };
 }
 
-function ageAtToday(birth: string | null | undefined): number | null {
+export function ageAtToday(birth: string | null | undefined): number | null {
   if (!birth) return null;
-  const date = String(birth).slice(0, 10);
+  const date = birth;
   const born = new Date(`${date}T00:00:00Z`);
   if (Number.isNaN(born.getTime()) || born.toISOString().slice(0, 10) !== date) return null;
   const today = new Date();
   let age = today.getUTCFullYear() - born.getUTCFullYear();
   if (today.getUTCMonth() < born.getUTCMonth() || (today.getUTCMonth() === born.getUTCMonth() && today.getUTCDate() < born.getUTCDate())) age -= 1;
-  return age >= 0 ? age : null;
+  return age >= 0 && age <= 125 ? age : null;
 }
 
 export function requireEducatorAge(birth: string | null | undefined): void {

@@ -125,7 +125,10 @@ async function teacherPortal(db: Database, context: AuthContext, unit: number): 
       date: lesson.lessonDate,
       startsAt: lesson.startsAt,
       endsAt: lesson.endsAt,
+      status: lesson.status,
+      classId: lesson.classId,
       className: lesson.className,
+      subjectId: lesson.subjectId,
       subjectName: lesson.subjectName,
       planId: lesson.planId,
       planStatus: lesson.planStatus,
@@ -174,14 +177,19 @@ async function countUnrecordedDiaries(db: Database, unit: number, teacher: numbe
   `) ?? 0);
 }
 
+function unitStudentCount(unit: number) {
+  return sql`(SELECT count(*) FROM people p WHERE p.unit = ${unit} AND (p.category = 'Aluno' OR EXISTS(
+    SELECT 1 FROM person_roles pr WHERE pr.person = p.id AND pr.role = 'Aluno')))`;
+}
+
 async function secretaryPortal(db: Database, unit: number): Promise<Partial<PortalView>> {
   const counts = await query<Record<string, unknown>>(db, sql`
     SELECT
-      (SELECT count(*) FROM people p WHERE p.unit = ${unit} AND (p.category = 'Aluno' OR EXISTS(
-        SELECT 1 FROM person_roles pr WHERE pr.person = p.id AND pr.role = 'Aluno'))) students,
-      (SELECT count(*) FROM enrollments e WHERE e.unit = ${unit} AND e.status = 'Ativa') activeEnrollments,
+      ${unitStudentCount(unit)} students,
+      count(*) "activeEnrollments",
       (SELECT count(*) FROM enrollment_applications a WHERE a.unit = ${unit} AND a.status IN ('Recebida','Em análise')) applications,
-      (SELECT count(*) FROM student_documents d WHERE d.unit = ${unit} AND d.status = 'Pendente') pendingDocuments
+      count(*) FILTER (WHERE e.document_status IN ('Pendente', 'Incompleto')) "pendingDocuments"
+    FROM enrollments e WHERE e.unit = ${unit} AND e.status = 'Ativa'
   `);
   return {
     counts: {
@@ -196,19 +204,21 @@ async function secretaryPortal(db: Database, unit: number): Promise<Partial<Port
 async function directorPortal(db: Database, unit: number): Promise<Partial<PortalView>> {
   const counts = await query<Record<string, unknown>>(db, sql`
     SELECT
+      ${unitStudentCount(unit)} students,
       (SELECT count(*) FROM classes c WHERE c.unit = ${unit}) classes,
       (SELECT count(DISTINCT s.teacher) FROM subjects s WHERE s.unit = ${unit} AND s.teacher IS NOT NULL) teachers,
-      (SELECT count(*) FROM enrollments e WHERE e.unit = ${unit} AND e.status = 'Ativa') activeEnrollments,
-      (SELECT count(*) FROM lesson_plans lp WHERE lp.unit = ${unit} AND lp.status IN ('ENVIADO','EM_ANALISE')) pendingPlans,
-      (SELECT count(*) FROM lesson_plans lp WHERE lp.unit = ${unit} AND lp.status = 'APROVADO') approvedPlans
+      (SELECT count(*) FROM enrollments e WHERE e.unit = ${unit} AND e.status = 'Ativa') "activeEnrollments",
+      (SELECT count(*) FROM lesson_plans lp WHERE lp.unit = ${unit} AND lp.status = 'APROVADO') "approvedPlans"
   `);
-  const queue = await reviewQueue(db, unit);
+  // Planos devolvidos aguardam o educador, não uma nova decisão da direção.
+  const queue = (await reviewQueue(db, unit)).filter(plan => plan.status !== 'DEVOLVIDO');
   return {
     counts: {
+      students: Number(counts[0]?.students ?? 0),
       classes: Number(counts[0]?.classes ?? 0),
       teachers: Number(counts[0]?.teachers ?? 0),
       activeEnrollments: Number(counts[0]?.activeEnrollments ?? 0),
-      pendingPlans: Number(counts[0]?.pendingPlans ?? 0),
+      pendingPlans: queue.length,
       approvedPlans: Number(counts[0]?.approvedPlans ?? 0),
     },
     pendingPlans: queue.map((plan) => ({

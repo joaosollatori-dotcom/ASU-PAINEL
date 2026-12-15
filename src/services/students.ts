@@ -2,6 +2,7 @@ import { exists, query, row, scalar, sql, withTransaction, type Database } from 
 import { BusinessError, NotFoundError } from '../lib/errors';
 import { clean, digits, defaulted } from '../lib/values';
 import { requireUnit } from './network';
+import { ageAtToday } from './people';
 
 export interface StudentSummary {
   id: number;
@@ -165,8 +166,6 @@ export async function search(db: Database, unit: number, queryText: string): Pro
   const queryDigits = digits(queryText);
   const rows = await query<Record<string, unknown>>(db, sql`
     SELECT p.id, p.unit, p.name, p.category, coalesce(p.birth, '') birth,
-      CASE WHEN p.birth ~ '^\\d{4}-\\d{2}-\\d{2}$'
-           THEN extract(year from age(current_date, p.birth::date))::integer END age,
       coalesce(sp.cpf, '') cpf, coalesce(sp.rg_number, '') "rgNumber",
       coalesce(p.phone, '') phone, coalesce(p.email, '') email,
       coalesce(sp.current_school, '') "currentSchool",
@@ -193,7 +192,7 @@ export async function search(db: Database, unit: number, queryText: string): Pro
     name: String(entry.name ?? ''),
     category: String(entry.category ?? ''),
     birth: String(entry.birth ?? ''),
-    age: entry.age == null ? null : Number(entry.age),
+    age: ageAtToday(String(entry.birth ?? '')),
     cpf: String(entry.cpf ?? ''),
     rgNumber: String(entry.rgNumber ?? ''),
     phone: String(entry.phone ?? ''),
@@ -246,8 +245,6 @@ export async function requireStudent(db: Database, unit: number, studentId: numb
   const found = await row<Record<string, unknown>>(db, sql`
     SELECT p.id, p.unit, p.name, p.category, coalesce(p.email, '') email, coalesce(p.phone, '') phone,
       coalesce(p.birth, '') birth,
-      CASE WHEN p.birth ~ '^\\d{4}-\\d{2}-\\d{2}$'
-           THEN extract(year from age(current_date, p.birth::date))::integer END age,
       coalesce(sp.cpf, '') cpf, coalesce(sp.rg_number, '') "rgNumber",
       coalesce(sp.rg_issuer, '') "rgIssuer", coalesce(sp.rg_state, '') "rgState", sp.rg_issued_on "rgIssuedOn",
       coalesce(sp.nationality, '') nationality, coalesce(sp.birth_place, '') "birthPlace",
@@ -279,7 +276,7 @@ function toStudent(entry: Record<string, unknown>): Student {
     email: String(entry.email ?? ''),
     phone: String(entry.phone ?? ''),
     birth: String(entry.birth ?? ''),
-    age: entry.age == null ? null : Number(entry.age),
+    age: ageAtToday(String(entry.birth ?? '')),
     cpf: String(entry.cpf ?? ''),
     rgNumber: String(entry.rgNumber ?? ''),
     rgIssuer: String(entry.rgIssuer ?? ''),
@@ -392,8 +389,8 @@ async function createStudentImpl(db: Database, unit: number, input: StudentInput
 }
 
 async function updateStudentImpl(db: Database, unit: number, studentId: number, input: StudentInput): Promise<StudentDetail> {
-  await requireStudent(db, unit, studentId);
-  validate(input);
+  const previous = await requireStudent(db, unit, studentId);
+  validate(input, false, previous.student.birth);
   await db.execute(sql`
     UPDATE people SET name = ${input.name.trim()}, email = ${clean(input.email)}, phone = ${clean(input.phone)},
       birth = ${input.birth ?? ''}
@@ -508,7 +505,11 @@ async function findGuardian(db: Database, unit: number, input: GuardianInput): P
   return null;
 }
 
-function validate(input: StudentInput, allowIncomplete = false): void {
+function validate(input: StudentInput, allowIncomplete = false, previousBirth?: string): void {
+  // Preserva a edição de outros campos em fichas com nascimento legado inválido.
+  if (input.birth && input.birth !== previousBirth && ageAtToday(input.birth) == null) {
+    throw new BusinessError('Confira a data de nascimento do aluno. Informe uma data válida, com idade entre 0 e 125 anos.');
+  }
   if (!input.birth && !allowIncomplete) throw new BusinessError('Informe a data de nascimento do aluno.');
   const cpf = digits(input.cpf);
   if (cpf !== '' && !validCpf(cpf)) throw new BusinessError('CPF do aluno inválido. Confira os 11 dígitos.');
