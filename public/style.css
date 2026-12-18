@@ -1882,6 +1882,7 @@ dialog form > button[type="button"]:hover, .form-actions > button[type="button"]
 }
 @media print {
   .sidebar, .topbar, .sidebar-backdrop, .module-tabs, .diary-tabs, .academic-tabs, form, .actions, button, .toast, .skip-link, dialog { display: none !important; }
+  #mobile-bottom-nav { display: none !important; }
   body, html { background: #fff; color: #000; }
   .app-shell { display: block; }
   .content-frame { max-width: none; padding: 0; }
@@ -4154,7 +4155,7 @@ dialog.enrollment-action-card {
   #now-install-banner, #offline-shell-notice { display: none !important; }
 }
 
-body.mobile-shell-active { --mobile-bar-height: calc(56px + env(safe-area-inset-bottom, 0px)); }
+body.mobile-shell-active { --mobile-bar-height: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .mobile-shell-active :is(.sidebar, .sidebar-backdrop, .mobile-menu-button, #theme-toggle) { display: none; }
 .mobile-shell-active .workspace { min-height: 100dvh; padding-bottom: var(--mobile-bar-height); }
 .mobile-shell-active .topbar {
@@ -4176,42 +4177,80 @@ body.mobile-shell-active { --mobile-bar-height: calc(56px + env(safe-area-inset-
 .mobile-shell-active #mobile-bottom-nav:not([hidden]) {
   position: fixed;
   z-index: 49;
-  inset: auto 0 0;
+  inset: auto auto calc(10px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
   display: flex;
-  justify-content: center;
-  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-  min-height: var(--mobile-bar-height);
-  border-top: 1px solid var(--separator);
-  background: var(--surface);
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  box-sizing: border-box;
+  width: min(560px, calc(100% - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  min-height: 64px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 74%, white);
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 12px 30px rgb(0 0 0 / .24), 0 3px 8px rgb(0 0 0 / .18), inset 0 1px 2px rgb(255 255 255 / .25);
+  translate: -50% 0;
 }
 #mobile-bottom-nav > :is(a, button) {
   display: flex;
-  flex: 1 1 0;
+  flex: 0 1 44px;
   min-width: 44px;
-  min-height: 56px;
+  min-height: 50px;
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   margin: 0;
-  padding: 2px;
-  border: 0;
-  border-radius: 0;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: transparent;
   box-shadow: none;
-  color: var(--text-secondary);
+  color: #fff;
   text-align: center;
   text-decoration: none;
-  font-size: .6875rem;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
+  font-size: .75rem;
+  line-height: 1.1;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background-color .18s ease, box-shadow .18s ease, flex-basis .18s ease;
 }
-#mobile-bottom-nav svg { width: 23px; height: 23px; flex: none; }
-#mobile-bottom-nav [aria-current] {
-  color: var(--accent);
-  background: var(--accent-soft);
+#mobile-bottom-nav svg { width: 24px; height: 24px; flex: none; }
+#mobile-bottom-nav > :is(a, button) > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+#mobile-bottom-nav > :is(a, button)[aria-current="page"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-direction: row;
+  gap: 7px;
+  padding-inline: 12px;
+  border-color: rgb(255 255 255 / .12);
+  background: #111318;
+  box-shadow: 0 3px 9px rgb(0 0 0 / .32), inset 0 1px 1px rgb(255 255 255 / .12);
+  color: #fff;
+  font-size: .8125rem;
   font-weight: 700;
-  box-shadow: inset 0 2px var(--accent);
+  white-space: nowrap;
+}
+#mobile-bottom-nav > :is(a, button)[aria-current="page"] > span { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; clip-path: none; }
+#mobile-bottom-nav > :is(a, button):focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+#mobile-bottom-nav > :is(a, button):not([aria-current]):hover { background: rgb(255 255 255 / .14); }
+@media (max-width: 359px) {
+  #mobile-bottom-nav { gap: 0; padding-inline: 4px; }
+  #mobile-bottom-nav > :is(a, button) { flex-basis: 40px; min-width: 40px; padding-inline: 5px; }
+  #mobile-bottom-nav > :is(a, button)[aria-current="page"] { gap: 5px; padding-inline: 8px; font-size: .75rem; }
+  #mobile-bottom-nav svg { width: 22px; height: 22px; }
 }
 .mobile-shell-active .content-frame { padding-top: 16px; }
 .mobile-shell-active .toast { bottom: calc(var(--mobile-bar-height) + 12px); }

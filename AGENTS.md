@@ -159,6 +159,7 @@ export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgres://...'
 ## Mobile
 
 - O shell mobile é controlado pela classe `body.mobile-shell-active`, aplicada por `renderMobileShell()` quando `mobileRouteScope()` devolve escopo (`mobileMedia` `(max-width: 960px)` + ponteiro grosso/`maxTouchPoints`) e o perfil está na matriz. A camada CSS do shell é base em `style.css` (sem `@media` de largura): a presença da classe é o único interruptor, e `mobileMedia`/`coarsePointer` reavaliados em `syncSurface` removem a classe ao voltar ao desktop. Não reembrulhar essas regras em `max-width: 960px`.
+- A barra inferior mobile é uma cápsula flutuante azul, centralizada e elevada da borda inferior; o destino atual usa cápsula escura com ícone e rótulo, os outros mantêm ícones com nomes acessíveis. Reserve espaço abaixo do conteúdo, respeite a safe area e oculte a barra na impressão.
 - Matriz de rotas mobile por perfil (`mobileRoutes` em `app.js`), sempre somada à rota `perfil`:
   - `TEACHER`: `inicio`, `aulas`, `diario`, `registros`.
   - `STUDENT` e `GUARDIAN`: `inicio`, `eventos`, `galeria`.
